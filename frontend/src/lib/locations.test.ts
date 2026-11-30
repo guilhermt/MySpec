@@ -84,6 +84,18 @@ describe("sameLocation", () => {
       { kind: "settings", section: "prd" },
       true,
     ],
+    [
+      "the graph and the conversation of the same task",
+      { kind: "task", id: "a", graph: true },
+      { kind: "task", id: "a" },
+      false,
+    ],
+    [
+      "the graph of the same task",
+      { kind: "task", id: "a", graph: true },
+      { kind: "task", id: "a", graph: true },
+      true,
+    ],
     ["the same item that left", GONE, { ...GONE, name: "other" }, true],
     ["another item that left with the same id", GONE, { ...GONE, item: "review" }, false],
   ])("%s", (_name, a, b, same) => {
@@ -115,6 +127,15 @@ describe("locationExists", () => {
     [GONE, false],
   ])("%o is %s", (location, exists) => {
     expect(locationExists(app, location)).toBe(exists);
+  });
+
+  it("has the graph of a task in implementation, and not of one in planning", () => {
+    const graph: Location = { kind: "task", id: "task-1", graph: true };
+    const inStage = (stage: string) =>
+      makeState({ repositories: [WEB], tasks: [makeTask({ stage })] });
+
+    expect(locationExists(inStage("implementation"), graph)).toBe(true);
+    expect(locationExists(inStage("plan"), graph)).toBe(false);
   });
 });
 
@@ -243,6 +264,9 @@ describe("isLocation", () => {
       false,
     ],
     ["the History on a row without an id", { kind: "history", fresh: { kind: "task" } }, false],
+    ["the graph of a task", { kind: "task", id: "task-1", graph: true }, true],
+    ["a task whose graph is false", { kind: "task", id: "task-1", graph: false }, false],
+    ["a task whose graph is a string", { kind: "task", id: "task-1", graph: "yes" }, false],
     ["a task without an id", { kind: "task" }, false],
     ["a task with a numeric id", { kind: "task", id: 1 }, false],
     ["an unknown page of Settings", { kind: "settings", section: "colors" }, false],

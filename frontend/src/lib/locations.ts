@@ -1,4 +1,5 @@
 import { boardOfRepository, findBoard } from "@/lib/boards";
+import { hasStepGraph } from "@/lib/step-graph";
 import type { PromptStage, State } from "@/lib/wails";
 import type { OlderArchived } from "@/store/app-store";
 
@@ -31,7 +32,8 @@ export type Location =
   /** history may name the item that was just archived: its row is drawn selected, and not kept in the places behind. */
   | { kind: "history"; fresh?: FreshItem }
   | { kind: "settings"; section: SettingsSection }
-  | { kind: "task"; id: string }
+  /** graph is the step graph of the task, in place of its conversation. */
+  | { kind: "task"; id: string; graph?: true }
   | { kind: "review"; id: string }
   | { kind: "discussion"; id: string }
   | { kind: "archived-task"; id: string }
@@ -122,7 +124,10 @@ export function sameLocation(a: Location, b: Location): boolean {
   if (a.kind !== b.kind || idOf(a) !== idOf(b)) {
     return false;
   }
-  return a.kind !== "gone" || b.kind !== "gone" || a.item === b.item;
+  return (
+    (a.kind !== "gone" || b.kind !== "gone" || a.item === b.item) &&
+    (a.kind !== "task" || b.kind !== "task" || (a.graph === true) === (b.graph === true))
+  );
 }
 
 function findTask(app: State | null, id: string) {
@@ -171,8 +176,10 @@ export function locationExists(
       return true;
     case "board":
       return findBoard(app, location.id) !== null;
-    case "task":
-      return findTask(app, location.id) !== null;
+    case "task": {
+      const task = findTask(app, location.id);
+      return task !== null && (location.graph !== true || hasStepGraph(task));
+    }
     case "review":
       return findReview(app, location.id) !== null;
     case "discussion":
@@ -335,8 +342,9 @@ export function isLocation(value: unknown): value is Location {
       return value.fresh === undefined || isFresh(value.fresh);
     case "settings":
       return typeof value.section === "string" && SETTINGS_SECTIONS.includes(value.section);
-    case "board":
     case "task":
+      return typeof value.id === "string" && (value.graph === undefined || value.graph === true);
+    case "board":
     case "review":
     case "discussion":
     case "archived-task":
