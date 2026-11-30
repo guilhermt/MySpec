@@ -687,6 +687,19 @@ export async function resumeInPlace(taskId: string, stage: string): Promise<stri
   return (await inPlace(() => api.resume(taskId, stage))) ?? "";
 }
 
+/**
+ * pauseTaskInPlace pauses a task in implementation, which holds every active step, from a dialog that
+ * shows the refusal; it answers it, or null.
+ */
+export function pauseTaskInPlace(taskId: string): Promise<string | null> {
+  return inPlace(() => api.pauseTask(taskId));
+}
+
+/** resumeTaskInPlace lifts the pause of a task in implementation: "" when it resumed, the reason when not. */
+export async function resumeTaskInPlace(taskId: string): Promise<string> {
+  return (await inPlace(() => api.resumeTask(taskId))) ?? "";
+}
+
 export async function retry(taskId: string, stage: string): Promise<void> {
   await run(fail(withItem("Couldn't retry", itemName(taskId)), TRY), () =>
     api.retry(taskId, stage),
@@ -756,9 +769,9 @@ export async function continueStage(taskId: string): Promise<void> {
 }
 
 /** retryStep starts a blocked step over, from the fetch. */
-export async function retryStep(taskId: string): Promise<void> {
+export async function retryStep(taskId: string, step: number): Promise<void> {
   await run(fail(`Couldn't retry the step of ${theItem(taskId)}`, cloneRemedy(taskId, TRY)), () =>
-    api.retryStep(taskId),
+    api.retryStep(taskId, step),
   );
 }
 
@@ -766,29 +779,33 @@ export async function retryStep(taskId: string): Promise<void> {
  * cleanAndStartStep throws away every change in the worktree and starts the step. Its dialog shows
  * the failure: it answers the message of the failure, or null, and leaves the app notice alone.
  */
-export function cleanAndStartStep(taskId: string): Promise<string | null> {
-  return inPlace(() => api.cleanAndStartStep(taskId));
+export function cleanAndStartStep(taskId: string, step: number): Promise<string | null> {
+  return inPlace(() => api.cleanAndStartStep(taskId, step));
 }
 
 /**
  * discardStepInPlace deletes the conversation of the step and runs it again from scratch; it
  * answers the refusal, or null.
  */
-export function discardStepInPlace(taskId: string, cleanWorktree: boolean): Promise<string | null> {
-  return inPlace(() => api.discardStep(taskId, cleanWorktree));
+export function discardStepInPlace(
+  taskId: string,
+  step: number,
+  cleanWorktree: boolean,
+): Promise<string | null> {
+  return inPlace(() => api.discardStep(taskId, step, cleanWorktree));
 }
 
 /** approveStep sends the reviewed step to be committed by the agent that wrote it. */
-export async function approveStep(taskId: string): Promise<void> {
+export async function approveStep(taskId: string, step: number): Promise<void> {
   await run(fail(`Couldn't approve the step of ${theItem(taskId)}`, TRY), () =>
-    api.approveStep(taskId),
+    api.approveStep(taskId, step),
   );
 }
 
-/** reviewStepMyself takes the review of the current step back from the agent. */
-export async function reviewStepMyself(taskId: string): Promise<void> {
+/** reviewStepMyself takes the review of a step back from the agent. */
+export async function reviewStepMyself(taskId: string, step: number): Promise<void> {
   await run(fail(`Couldn't take over the review of the step of ${theItem(taskId)}`, TRY), () =>
-    api.reviewStepMyself(taskId),
+    api.reviewStepMyself(taskId, step),
   );
 }
 
@@ -823,21 +840,23 @@ export async function reviewAgain(taskId: string): Promise<void> {
 }
 
 /** checkAgainTask reads again what the task expected after its instruction and found otherwise. */
-export async function checkAgainTask(taskId: string): Promise<void> {
-  await run(fail(`Couldn't check ${theItem(taskId)} again`, TRY), () => api.checkAgainTask(taskId));
+export async function checkAgainTask(taskId: string, stage: string): Promise<void> {
+  await run(fail(`Couldn't check ${theItem(taskId)} again`, TRY), () =>
+    api.checkAgainTask(taskId, stage),
+  );
 }
 
 /** askAgainTask sends the agent of a diverged task its instruction once more. */
-export async function askAgainTask(taskId: string): Promise<void> {
+export async function askAgainTask(taskId: string, stage: string): Promise<void> {
   await run(fail(`Couldn't ask the agent again in ${theItem(taskId)}`, TRY), () =>
-    api.askAgainTask(taskId),
+    api.askAgainTask(taskId, stage),
   );
 }
 
 /** adoptTask takes what the app found, the pull request or the report the choice names, as the expected one. */
-export async function adoptTask(taskId: string, choice: string): Promise<void> {
+export async function adoptTask(taskId: string, stage: string, choice: string): Promise<void> {
   await run(fail(`Couldn't adopt it in ${theItem(taskId)}`, TRY), () =>
-    api.adoptTask(taskId, choice),
+    api.adoptTask(taskId, stage, choice),
   );
 }
 
@@ -914,17 +933,17 @@ export function closeTaskInPlace(taskId: string): Promise<string | null> {
   return removalInPlace(taskId, () => api.closeTask(taskId));
 }
 
-/** openInEditor opens the worktree of the task in the editor of the user. */
-export async function openInEditor(taskId: string): Promise<void> {
+/** openInEditor opens the worktree of a step in the editor of the user; step 0 is the worktree of the task. */
+export async function openInEditor(taskId: string, step: number): Promise<void> {
   await run(fail(`Couldn't open ${theItem(taskId)} in the editor`, null), () =>
-    api.openInEditor(taskId),
+    api.openInEditor(taskId, step),
   );
 }
 
 /** openFileInEditor opens one changed file of the worktree in the editor of the user. */
-export async function openFileInEditor(taskId: string, path: string): Promise<void> {
+export async function openFileInEditor(taskId: string, step: number, path: string): Promise<void> {
   await run(fail(`Couldn't open ${path} in the editor`, null), () =>
-    api.openFileInEditor(taskId, path),
+    api.openFileInEditor(taskId, step, path),
   );
 }
 
@@ -1308,9 +1327,9 @@ async function removalInPlace(id: string, operation: () => Promise<void>): Promi
 export async function deleteReviewInPlace(id: string): Promise<string | null> {
   return removalInPlace(id, async () => {
     const result = await api.deleteReview(id);
-    if (result.leftover !== null) {
-      const { leftover } = result;
-      useAppStore.setState((state) => ({ leftovers: { ...state.leftovers, [id]: leftover } }));
+    const leftovers = result.leftovers ?? [];
+    if (leftovers.length > 0) {
+      useAppStore.setState((state) => ({ leftovers: { ...state.leftovers, [id]: leftovers } }));
     }
   });
 }
@@ -1322,9 +1341,9 @@ export async function deleteReviewInPlace(id: string): Promise<string | null> {
 export async function deleteTaskInPlace(taskId: string): Promise<string | null> {
   return removalInPlace(taskId, async () => {
     const result = await api.deleteTask(taskId);
-    if (result.leftover !== null) {
-      const { leftover } = result;
-      useAppStore.setState((state) => ({ leftovers: { ...state.leftovers, [taskId]: leftover } }));
+    const leftovers = result.leftovers ?? [];
+    if (leftovers.length > 0) {
+      useAppStore.setState((state) => ({ leftovers: { ...state.leftovers, [taskId]: leftovers } }));
     }
   });
 }

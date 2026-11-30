@@ -8,12 +8,12 @@ import { DiscardStepDialog } from "@/features/task/DiscardStepDialog";
 import { cardFindings } from "@/features/task/pr-findings";
 import type { TaskRequestAction, TaskRequestButton } from "@/features/task/request";
 import { RequestButtons } from "@/features/task/request-buttons";
-import { currentStepOf } from "@/features/task/step-status";
+import { divergenceOf, editorStepOf } from "@/features/task/step-status";
 import { useBornStatus } from "@/features/task/useBornStatus";
 import { useFocusAfterApproveRest } from "@/features/task/useFocusAfterApproveRest";
 import { useTaskRequest } from "@/features/task/useTaskRequest";
 import { focusFindingToDecide, focusRequest } from "@/lib/focus";
-import type { TaskSummary } from "@/lib/wails";
+import type { Step, TaskSummary } from "@/lib/wails";
 import {
   adoptTask,
   applyPRFindings,
@@ -41,17 +41,27 @@ import {
   useAppStore,
   useFlashing,
   usePrDraft,
+  useScreenStep,
 } from "@/store/app-store";
 
 // run starts what a button of the bar does; the ones that ask first open their dialog instead.
-function run(button: TaskRequestButton, task: TaskSummary, edited: PrDraft | null): Promise<void> {
+function run(
+  button: TaskRequestButton,
+  task: TaskSummary,
+  step: Step | null,
+  edited: PrDraft | null,
+): Promise<void> {
   const taskId = task.id;
   const pr = task.pr;
+  // The step on screen is the one a step button acts on, and the conversation of the divergence the
+  // one its buttons name.
+  const stepNumber = step?.number ?? 0;
+  const stage = divergenceOf(task, step)?.stage ?? "";
   switch (button.action) {
     case "openInEditor":
-      return openInEditor(taskId);
+      return openInEditor(taskId, editorStepOf(task, step));
     case "approveStep":
-      return approveStep(taskId);
+      return approveStep(taskId, stepNumber);
     case "continue":
       return continueStage(taskId);
     case "approveDraft":
@@ -76,17 +86,17 @@ function run(button: TaskRequestButton, task: TaskSummary, edited: PrDraft | nul
     case "retrySession":
       return retry(taskId, button.stage ?? "");
     case "retryStep":
-      return retryStep(taskId);
+      return retryStep(taskId, stepNumber);
     case "retryPR":
       return retryPR(taskId);
     case "changePath":
       return changeClonePath(task.repositoryId);
     case "checkAgain":
-      return checkAgainTask(taskId);
+      return checkAgainTask(taskId, stage);
     case "askAgain":
-      return askAgainTask(taskId);
+      return askAgainTask(taskId, stage);
     case "adopt":
-      return adoptTask(taskId, button.choice ?? "");
+      return adoptTask(taskId, stage, button.choice ?? "");
     default:
       return Promise.resolve();
   }
@@ -109,17 +119,49 @@ export function TaskRequest({ task, tab }: TaskRequestProps) {
   const flashing = useFlashing();
   const selectStepTab = useAppStore((state) => state.selectStepTab);
   const requestMarkerOpen = useAppStore((state) => state.requestMarkerOpen);
-  const { request, other } = useTaskRequest(task, tab);
-  const situationId = request?.situationId ?? other?.situationId ?? null;
-  const status = useBornStatus(situationId, request?.status ?? other?.status ?? "");
-  const step = currentStepOf(task);
+  const openSituation = useAppStore((state) => state.openSituation);
+  const { request, other, otherStep } = useTaskRequest(task, tab);
+  const step = useScreenStep(task.id);
+  const situationId = request?.situationId ?? other?.situationId ?? otherStep?.situationId ?? null;
+  const status = useBornStatus(
+    situationId,
+    request?.status ?? other?.status ?? otherStep?.status ?? "",
+  );
+  const goToStep =
+    otherStep === null
+      ? undefined
+      : {
+          note: otherStep.label,
+          goLabel: otherStep.goLabel,
+          goTooltip: `Show step ${otherStep.place.step}`,
+          onGo: () => openSituation(task.id, otherStep.place),
+        };
 
   const approveRest = useFocusAfterApproveRest(request);
   const ended = endedBy({ kind: "closeTask" }, task);
 
   if (request === null) {
     if (other === null) {
-      return null;
+      // Only another step asks: its note leads the bar and Go to step N is the one way out.
+      if (otherStep === null || goToStep === undefined) {
+        return null;
+      }
+      return (
+        <div className="shrink-0 px-(--space-6) pt-(--space-2)">
+          <OtherConversationBar
+            failed={otherStep.failed}
+            label={otherStep.label}
+            status={status}
+            time={otherStep.time}
+            goLabel={goToStep.goLabel}
+            goTooltip={goToStep.goTooltip}
+            onGo={goToStep.onGo}
+            {...(flashing.has(otherStep.situationId)
+              ? { flash: otherStep.failed ? "error" : "wait" }
+              : {})}
+          />
+        </div>
+      );
     }
     return (
       <div className="shrink-0 px-(--space-6) pt-(--space-2)">
@@ -132,6 +174,7 @@ export function TaskRequest({ task, tab }: TaskRequestProps) {
           goTooltip={`Show the ${other.goTab}'s conversation`}
           onGo={() => selectStepTab(task.id, other.slot, other.goTab)}
           {...(flashing.has(other.situationId) ? { flash: other.failed ? "error" : "wait" } : {})}
+          {...(goToStep !== undefined ? { otherStep: goToStep } : {})}
         />
       </div>
     );
@@ -172,7 +215,7 @@ export function TaskRequest({ task, tab }: TaskRequestProps) {
       if (button.action === "approveRest" && pass !== undefined) {
         await approveRest(() => approveRestOfPRFindings(task.id, pass));
       } else {
-        await run(button, task, edited);
+        await run(button, task, step, edited);
       }
     } finally {
       setRunning(null);
@@ -200,6 +243,7 @@ export function TaskRequest({ task, tab }: TaskRequestProps) {
           ? { progressTooltip: request.progressTooltip }
           : {})}
         {...(flash !== undefined ? { flash } : {})}
+        {...(goToStep !== undefined ? { otherStep: goToStep } : {})}
         actions={RequestButtons({
           buttons: request.actions,
           running,

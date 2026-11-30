@@ -21,7 +21,7 @@ function pendingDeletion() {
   vi.mocked(api.deleteReview).mockImplementationOnce(
     () =>
       new Promise((resolve, reject) => {
-        finish = (error) => (error === undefined ? resolve({ leftover: null }) : reject(error));
+        finish = (error) => (error === undefined ? resolve({ leftovers: [] }) : reject(error));
       }),
   );
   return (error?: Error) => finish(error);
@@ -63,13 +63,13 @@ describe("DeleteReviewDialog", () => {
 
   it("deletes the review, keeps what stayed on disk by its id and closes", async () => {
     const leftover = makeLeftover();
-    vi.mocked(api.deleteReview).mockResolvedValueOnce({ leftover });
+    vi.mocked(api.deleteReview).mockResolvedValueOnce({ leftovers: [leftover] });
     const { user, onOpenChange } = dialog();
 
     await user.click(screen.getByRole("button", { name: "Delete review" }));
 
     expect(api.deleteReview).toHaveBeenCalledWith("review-1");
-    expect(useAppStore.getState().leftovers).toEqual({ "review-1": leftover });
+    expect(useAppStore.getState().leftovers).toEqual({ "review-1": [leftover] });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 

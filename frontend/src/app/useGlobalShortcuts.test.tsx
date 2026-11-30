@@ -17,6 +17,7 @@ import {
   makeReviewSummary,
   makeSituation,
   makeState,
+  makeStep,
   makeTask,
   makeTaskConversation,
 } from "@/test/wails-mock";
@@ -117,6 +118,80 @@ describe("useGlobalShortcuts", () => {
       "aria-selected",
       "true",
     );
+  });
+
+  // twoStepsState is a task with the steps 1 and 2 running, each waiting for a reply.
+  function twoStepsState() {
+    const reply = (step: number, startedAt: string) =>
+      makeSituation({
+        id: `s-step-${step}`,
+        kind: "question",
+        startedAt,
+        place: { kind: "step", stage: "", step },
+      });
+    return makeState({
+      tasks: [
+        makeTask({
+          stage: "implementation",
+          currentStep: 1,
+          activeSteps: [1, 2],
+          worktreePath: "/worktrees/add-login",
+          steps: [
+            makeStep({ number: 1, status: "implementing", worktreePath: "/worktrees/step-1" }),
+            makeStep({ number: 2, status: "implementing", worktreePath: "/worktrees/step-2" }),
+          ],
+          situations: [reply(1, "2026-09-05T10:00:00Z"), reply(2, "2026-09-05T10:05:00Z")],
+        }),
+      ],
+    });
+  }
+
+  it("leaves out only the situation on screen on Ctrl+J: the other step of the task opens", async () => {
+    vi.mocked(api.getState).mockResolvedValue(twoStepsState());
+    const { user } = renderWithStore(<App />, { ui: { location: TASK } });
+    await screen.findByRole("button", { name: "More actions" });
+    await vi.waitFor(() => expect(useAppStore.getState().openStep["task-1"]).toBe(1));
+
+    await user.keyboard("{Control>}j{/Control}");
+
+    await vi.waitFor(() => expect(useAppStore.getState().openStep["task-1"]).toBe(2));
+    expect(useAppStore.getState().location).toEqual(TASK);
+
+    // Now step 2 is on screen, so the next one is step 1 again.
+    await user.keyboard("{Control>}j{/Control}");
+
+    await vi.waitFor(() => expect(useAppStore.getState().openStep["task-1"]).toBe(1));
+  });
+
+  it("opens the worktree of the step on screen on Ctrl+E", async () => {
+    vi.mocked(api.getState).mockResolvedValue(twoStepsState());
+    renderWithStore(<App />, { ui: { location: TASK, openStep: { "task-1": 2 } } });
+    await screen.findByRole("button", { name: "More actions" });
+
+    act(() => {
+      press({ key: "e", ctrlKey: true });
+    });
+
+    expect(api.openInEditor).toHaveBeenCalledWith("task-1", 2);
+  });
+
+  it("leaves Ctrl+E alone while the step on screen has no place yet", async () => {
+    const state = twoStepsState();
+    const [task] = state.tasks ?? [];
+    if (task === undefined) {
+      throw new Error("the state has no task");
+    }
+    task.steps = [makeStep({ number: 1, status: "preparing", worktreePath: "" })];
+    task.activeSteps = [1];
+    vi.mocked(api.getState).mockResolvedValue(state);
+    renderWithStore(<App />, { ui: { location: TASK } });
+    await screen.findByRole("button", { name: "More actions" });
+
+    act(() => {
+      press({ key: "e", ctrlKey: true });
+    });
+
+    expect(api.openInEditor).not.toHaveBeenCalled();
   });
 
   it("opens the next entry on Ctrl+J from the page of an item that left", async () => {
@@ -462,7 +537,7 @@ describe("useGlobalShortcuts", () => {
     });
 
     expect(event?.defaultPrevented).toBe(true);
-    expect(api.openInEditor).toHaveBeenCalledWith("task-1");
+    expect(api.openInEditor).toHaveBeenCalledWith("task-1", 0);
   });
 
   it("leaves Ctrl+E alone on a task without a worktree", async () => {

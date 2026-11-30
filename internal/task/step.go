@@ -18,11 +18,14 @@ const (
 	StepStarted    StepStatus = "started"    // the session of the step exists
 	StepCommitting StepStatus = "committing" // the commit prompt was sent, waiting for the commit
 	StepDone       StepStatus = "done"       // the branch has a commit past StartCommit
+	// StepConflicted: its commit did not go onto the branch of the task
+	// cleanly; the implementer resolves the conflict in its place.
+	StepConflicted StepStatus = "conflicted"
 )
 
 // stepStatuses lists every status a step run may carry.
 var stepStatuses = []StepStatus{
-	StepPreparing, StepBlocked, StepStarted, StepCommitting, StepDone,
+	StepPreparing, StepBlocked, StepStarted, StepCommitting, StepDone, StepConflicted,
 }
 
 // BlockReason says why a step could not start.
@@ -82,6 +85,42 @@ type StepRun struct {
 	// Fallback is why a step that started under the agent review is reviewed
 	// by the user; "" while its mode holds.
 	Fallback ReviewFallback
+
+	// The conflict of the step, while it is conflicted, and what the review of
+	// its resolution needs after it.
+	ConflictCommit   string   // the commit of the step that conflicted
+	ConflictBase     string   // the commit the step had started on, from which its work is taken again
+	ConflictFiles    []string // the paths in conflict, sorted; kept until the step is done or discarded
+	ConflictAsked    bool     // the app asked the implementer to resolve it
+	ResolutionReview bool     // agent review: the next pass reviews the resolution
+	ConflictPasses   int      // passes that reviewed a resolution, which count as no round
+
+	// InTaskWorktree marks a step that was already running in the worktree of
+	// the task when steps got worktrees of their own: it finishes there. It is
+	// set only by the migration that introduced the places, and cleared when
+	// the step starts over or is done.
+	InTaskWorktree bool
+}
+
+// Active reports whether the step has started and is not done: it is being
+// prepared, blocked, running, waiting for its commit or resolving a conflict.
+func (r StepRun) Active() bool {
+	switch r.Status {
+	case StepPreparing, StepBlocked, StepStarted, StepCommitting, StepConflicted:
+		return true
+	case StepDone:
+		return false
+	}
+	return false
+}
+
+// clearConflict forgets the conflict of the step, but not the passes that
+// reviewed a resolution, which keep the rounds of its review counted right.
+func (r *StepRun) clearConflict() {
+	r.ConflictCommit, r.ConflictBase = "", ""
+	r.ConflictFiles = nil
+	r.ConflictAsked = false
+	r.ResolutionReview = false
 }
 
 // shortSHALen is how many characters of a commit sha the app shows.

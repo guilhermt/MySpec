@@ -363,8 +363,8 @@ func TestDeletingAReviewTakesItOutOfTheState(t *testing.T) {
 		t.Fatalf("DeleteReview() = %v, want nil", err)
 	}
 
-	if result.Leftover != nil {
-		t.Errorf("leftover = %+v, want nil: the review had no worktree", result.Leftover)
+	if len(result.Leftovers) != 0 {
+		t.Errorf("leftovers = %+v, want none: the review had no worktree", result.Leftovers)
 	}
 	if reviews := f.state.GetState().Reviews; len(reviews) != 0 {
 		t.Errorf("reviews = %+v, want none left", reviews)

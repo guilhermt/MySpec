@@ -2,6 +2,7 @@ package attention
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/guilhermt/myspec/internal/divergence"
@@ -18,8 +19,8 @@ type Input struct {
 	Steps     []flow.StepState
 	PR        *flow.PullRequest // nil outside the PR stage
 	Sessions  map[session.Key]session.Summary
-	// Divergence is the one the task has open; nil for none.
-	Divergence *divergence.Divergence
+	// Divergences are the ones the task has open, one per conversation at most.
+	Divergences []divergence.Divergence
 }
 
 // Derive lists the situations of one task: one per place at most, the most
@@ -34,7 +35,7 @@ func Derive(in Input) []Found {
 		return stepSituations(in)
 	case task.StagePR:
 		if in.PR != nil {
-			return prSituations(in.Task, *in.PR, in.Divergence)
+			return prSituations(in.Task, *in.PR, divergenceWhere(in.Divergences, isPRStage))
 		}
 	}
 	return nil
@@ -103,29 +104,47 @@ func stageSituation(in Input) (Found, bool) {
 	return newFound(t, place, KindReply, sessionBody(KindReply, placeName(place, false))), true
 }
 
+// isPRStage says whether a conversation belongs to the PR stage.
+func isPRStage(stage string) bool {
+	return stage == session.PRStage || stage == session.PRReviewStage || stage == session.PRFixStage
+}
+
+// divergenceWhere is the first divergence whose conversation is one the match
+// accepts; nil for none.
+func divergenceWhere(list []divergence.Divergence, match func(stage string) bool) *divergence.Divergence {
+	for i := range list {
+		if match(list[i].Stage) {
+			return &list[i]
+		}
+	}
+	return nil
+}
+
 // stepSituations are the situations of a task in implementation, the ones of
-// its current step, the one that runs or runs next: the step and its reviewer
-// are places of their own, each with one situation at most.
+// its active steps: the step and its reviewer are places of their own, each
+// with one situation at most.
 func stepSituations(in Input) []Found {
-	index := flow.CurrentIndex(in.Steps)
-	if index < 0 {
-		return nil
-	}
-	step := in.Steps[index]
 	var situations []Found
-	if found, ok := stepSituation(in.Task, step, in.Sessions, in.Divergence); ok {
-		situations = append(situations, found)
-	}
-	if found, ok := reviewerSituation(in.Task, step, in.Divergence); ok {
-		situations = append(situations, found)
+	for _, n := range flow.ActiveNumbers(in.Steps) {
+		index := slices.IndexFunc(in.Steps, func(st flow.StepState) bool { return st.Step.Number == n })
+		step := in.Steps[index]
+		if found, ok := stepSituation(in.Task, step,
+			divergenceWhere(in.Divergences, func(stage string) bool { return stage == session.StepStage(n) })); ok {
+			situations = append(situations, found)
+		}
+		if found, ok := reviewerSituation(in.Task, step,
+			divergenceWhere(in.Divergences, func(stage string) bool { return stage == session.StepReviewStage(n) })); ok {
+			situations = append(situations, found)
+		}
 	}
 	return situations
 }
 
-// stepSituation is the situation of the current step of a task in
-// implementation, in the conversation that implements it.
+// stepSituation is the situation of an active step of a task in
+// implementation, in the conversation that implements it. A step resolving a
+// conflict has none: the agent works.
 func stepSituation(
-	t task.Task, step flow.StepState, sessions map[session.Key]session.Summary, d *divergence.Divergence,
+	t task.Task, step flow.StepState, d *divergence.Divergence,
 ) (Found, bool) {
 	n := step.Step.Number
 	place := Place{Kind: PlaceStep, Step: n}
@@ -137,8 +156,8 @@ func stepSituation(
 		}
 		return newFound(t, place, KindStepBlocked, stepBlockedBody(n, reason)), true
 	}
-	if sum, open := sessions[session.Key{TaskID: t.ID, Stage: session.StepStage(n)}]; open {
-		if kind, decided := sessionKind(sum); decided {
+	if step.ImplementerStage != "" {
+		if kind, decided := sessionKind(step.Implementer); decided {
 			if kind == "" {
 				return Found{}, false
 			}

@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import { loadingSteps, type PillModel, stepperOf } from "@/features/task/stepper";
 import type { Place, PullRequest, Situation, Step, TaskSummary } from "@/lib/wails";
 import {
+  implementerOf,
   makePRCheck,
   makePRImplementer,
   makePullRequest,
   makeSituation,
   makeStep,
+  makeStepImplementer,
   makeStepReviewer,
   makeTask,
   makeTextPRReport,
@@ -33,7 +35,7 @@ function inStep(n: number, step: Partial<Step>, task: Partial<TaskSummary> = {})
     stage: "implementation",
     reviewMode: "agent",
     currentStep: n,
-    steps: steps(n, step),
+    steps: steps(n, { implementer: implementerOf(n, task), ...step }),
     ...task,
   });
 }
@@ -44,7 +46,7 @@ function oneShot(step: Partial<Step>, task: Partial<TaskSummary> = {}): TaskSumm
     stage: "implementation",
     reviewMode: "agent",
     currentStep: 1,
-    steps: [makeStep({ reviewMode: "agent", ...step })],
+    steps: [makeStep({ reviewMode: "agent", implementer: implementerOf(1, task), ...step })],
     ...task,
   });
 }
@@ -407,7 +409,11 @@ describe("stepperOf, the pill", () => {
     ],
     [
       "paused in a pass, the reviewer's pause",
-      inStep(3, { status: "agent_review", reviewPass: 2, reviewer: reviewer("paused", PAUSED_AT) }),
+      inStep(
+        3,
+        { status: "agent_review", reviewPass: 2, reviewer: reviewer("paused", PAUSED_AT) },
+        { pausedAt: PAUSED_AT },
+      ),
       pill("Implementation", "paused since 14:52", {
         position: "3/7",
         qualifier: "pass 2",
@@ -553,7 +559,11 @@ describe("stepperOf, the name and the tooltip", () => {
     ],
     [
       "a pause with its time",
-      inStep(3, { status: "agent_review", reviewPass: 2, reviewer: reviewer("paused", PAUSED_AT) }),
+      inStep(
+        3,
+        { status: "agent_review", reviewPass: 2, reviewer: reviewer("paused", PAUSED_AT) },
+        { pausedAt: PAUSED_AT },
+      ),
       "Progress · Implementation 3/7 · pass 2 · paused since 14:52",
       [
         "✓ PRD  ✓ Tech spec  ✓ Plan  ● Implementation 3/7 · pass 2  ○ PR  ○ PR review  ○ Closing",
@@ -644,6 +654,103 @@ function shown(task: TaskSummary): string {
 }
 
 // The nine scenes of the mock (§4.2, "As nove cenas"), on the reference task.
+describe("stepperOf, two active steps", () => {
+  const two = (
+    fields: Partial<TaskSummary> = {},
+    first: Partial<Step> = {},
+    second: Partial<Step> = {},
+  ) =>
+    makeTask({
+      stage: "implementation",
+      reviewMode: "agent",
+      currentStep: 4,
+      activeSteps: [4, 5],
+      steps: [
+        ...[1, 2, 3].map((number) => makeStep({ number, status: "done" })),
+        makeStep({
+          number: 4,
+          status: "implementing",
+          reviewMode: "agent",
+          implementer: makeStepImplementer({ sessionStage: "step:4" }),
+          ...first,
+        }),
+        makeStep({
+          number: 5,
+          status: "implementing",
+          reviewMode: "agent",
+          implementer: makeStepImplementer({ sessionStage: "step:5" }),
+          ...second,
+        }),
+        makeStep({ number: 6 }),
+        makeStep({ number: 7 }),
+      ],
+      ...fields,
+    });
+  const workingSession = makeStepImplementer({ sessionStatus: "working" });
+
+  it("counts the committed steps and says how many are active", () => {
+    const { pill } = stepperOf(two(), NOW);
+
+    expect(pill).toEqual(
+      expect.objectContaining({ name: "Implementation", position: "3/7", qualifier: "2 active" }),
+    );
+  });
+
+  it("works when any active step works, whichever is on screen", () => {
+    const task = two({}, {}, { implementer: { ...workingSession, sessionStage: "step:5" } });
+
+    expect(stepperOf(task, NOW).pill).toMatchObject({
+      glyph: "work",
+      state: "Implementer working",
+    });
+  });
+
+  it("prepares the worktree only while every active step does", () => {
+    const preparing = two({}, { status: "preparing" }, { status: "preparing" });
+    const mixed = two({}, { status: "preparing" }, {});
+
+    expect(stepperOf(preparing, NOW).pill.state).toBe("preparing the worktree");
+    expect(stepperOf(mixed, NOW).pill.state).toBe("idle");
+  });
+
+  it("follows the step the user put on screen when none works", () => {
+    const task = two(
+      {},
+      {},
+      {
+        status: "agent_review",
+        reviewer: makeStepReviewer({ sessionStage: "step_review:5", sessionStatus: "working" }),
+      },
+    );
+
+    expect(stepperOf(task, NOW, 4).pill.state).toBe("Reviewer working");
+  });
+
+  it("takes the glyph of the most severe situation of any step, and names each step", () => {
+    const task = two({
+      situations: [situation("question", "waiting", place("step", "", 5))],
+    });
+    const { pill, label, tooltip } = stepperOf(task, NOW);
+
+    expect(pill).toMatchObject({ glyph: "wait", state: "waiting for you: question in Step 5" });
+    const detail =
+      "Implementation, 3 of 7 steps committed, 2 active: step 4 implementing, step 5 waits for you: question";
+    expect(label).toBe(`Progress · ${detail}`);
+    expect(tooltip).toEqual([
+      "✓ PRD  ✓ Tech spec  ✓ Plan  ● Implementation 3/7 · 2 active  ○ PR  ○ PR review  ○ Closing",
+      detail,
+    ]);
+  });
+
+  it("says the pause of the task with its time", () => {
+    const task = two({ pausedAt: PAUSED_AT });
+    const { pill, tooltip } = stepperOf(task, NOW);
+
+    expect(pill).toMatchObject({ glyph: "paused", state: "paused since 14:52", position: "3/7" });
+    expect(tooltip.at(-1)).toBe("Paused since 14:52");
+  });
+});
+
 describe("stepperOf, the nine scenes", () => {
   it.each<[string, TaskSummary, string]>([
     [

@@ -71,7 +71,17 @@ describe("ChangedFilesCard", () => {
 
     await user.click(row(/bucket\.go/));
 
-    expect(api.openFileInEditor).toHaveBeenCalledWith("task-1", "internal/limit/bucket.go");
+    expect(api.openFileInEditor).toHaveBeenCalledWith("task-1", 0, "internal/limit/bucket.go");
+  });
+
+  it("opens a file in the worktree of the step that owns the card", async () => {
+    const { user } = renderWithStore(
+      <ChangedFilesCard taskId="task-1" step={5} review={makeReview({ files: FILES })} />,
+    );
+
+    await user.click(row(/bucket\.go/));
+
+    expect(api.openFileInEditor).toHaveBeenCalledWith("task-1", 5, "internal/limit/bucket.go");
   });
 
   it("says a deleted file has nothing to open, and opens nothing", async () => {
@@ -178,6 +188,6 @@ describe("ChangedFilesCard", () => {
 
     await user.keyboard("{Enter}");
 
-    expect(api.openFileInEditor).toHaveBeenCalledWith("task-1", "internal/limit/bucket.go");
+    expect(api.openFileInEditor).toHaveBeenCalledWith("task-1", 0, "internal/limit/bucket.go");
   });
 });

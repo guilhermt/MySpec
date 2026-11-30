@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 
+	"github.com/guilhermt/myspec/internal/divergence"
 	"github.com/guilhermt/myspec/internal/gh"
 	"github.com/guilhermt/myspec/internal/session"
 	"github.com/guilhermt/myspec/internal/task"
@@ -37,3 +38,13 @@ func PRResolved(pass task.PRPass) bool { return prResolved(pass) }
 
 // ChecksGreen exposes checksGreen to the external tests of the package.
 func ChecksGreen(c gh.PRChecks) bool { return checksGreen(c) }
+
+// SlotOf exposes slotOf to the external tests of the package.
+func SlotOf(stage string) string { return slotOf(stage) }
+
+// Diverge exposes diverge to the external tests of the package.
+func (s *Service) Diverge(
+	ctx context.Context, t task.Task, stage string, kind divergence.Kind, facts divergence.Facts,
+) {
+	s.diverge(ctx, t, stage, kind, facts)
+}

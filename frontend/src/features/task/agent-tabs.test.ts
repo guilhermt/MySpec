@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type AgentTabModel, agentTabsOf, prAgentTabsOf } from "@/features/task/agent-tabs";
 import type { PullRequest, Situation, Step, TaskSummary } from "@/lib/wails";
 import {
+  implementerOf,
   makePRImplementer,
   makePullRequest,
   makeRunningTask,
@@ -208,7 +209,12 @@ describe("agentTabsOf", () => {
       ],
     ],
   ])("draws %s", (_, current, currentStep, chosen, tabs) => {
-    expect(agentTabsOf(current, currentStep, chosen, NOW)).toEqual(tabs);
+    const shown = {
+      ...currentStep,
+      implementer: currentStep.implementer ?? implementerOf(currentStep.number, current),
+    };
+
+    expect(agentTabsOf(current, shown, chosen, NOW)).toEqual(tabs);
   });
 
   it.each<[string, Partial<Step>]>([

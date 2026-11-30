@@ -29,7 +29,7 @@ type Deps struct {
 	Log       *slog.Logger
 	// OnChange says a new reading landed and differs from the one before it;
 	// it may be nil.
-	OnChange func(taskID string)
+	OnChange func(itemID string)
 }
 
 // Service keeps every worktree under review under watch and holds the last
@@ -37,13 +37,13 @@ type Deps struct {
 type Service struct {
 	worktrees Worktrees
 	log       *slog.Logger
-	onChange  func(taskID string)
+	onChange  func(itemID string)
 
 	fs *fswatch.Watcher
 
 	mu     sync.Mutex
-	items  map[string]*tracked
-	owners map[string]string // watched directory -> the task that watches it
+	items  map[Key]*tracked
+	owners map[string]Key // watched directory -> the worktree that watches it
 	closed bool
 }
 
@@ -70,8 +70,8 @@ func New(deps Deps) (*Service, error) {
 		worktrees: deps.Worktrees,
 		log:       log,
 		onChange:  deps.OnChange,
-		items:     map[string]*tracked{},
-		owners:    map[string]string{},
+		items:     map[Key]*tracked{},
+		owners:    map[string]Key{},
 	}
 	fsw, err := fswatch.New(s.handle, func(err error) { s.log.Warn("review watcher failed", "error", err) })
 	if err != nil {
@@ -81,18 +81,18 @@ func New(deps Deps) (*Service, error) {
 	return s, nil
 }
 
-// Track puts the worktree of a task under watch and says whether its numbers
+// Track puts a worktree under watch and says whether its numbers
 // matter now. It is idempotent: a call that changes nothing reads nothing.
 // The first call, and every call that turns a task active or moves it to
 // another worktree, reads the worktree at once.
-func (s *Service) Track(taskID string, wt worktree.Worktree, active bool) {
+func (s *Service) Track(key Key, wt worktree.Worktree, active bool) {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
 		return
 	}
 
-	item, found := s.items[taskID]
+	item, found := s.items[key]
 	moved := found && item.wt.Path != wt.Path
 	if found && !moved && item.active == active {
 		s.mu.Unlock()
@@ -103,11 +103,11 @@ func (s *Service) Track(taskID string, wt worktree.Worktree, active bool) {
 	switch {
 	case !found:
 		item = &tracked{wt: wt, group: s.fs.Open()}
-		s.items[taskID] = item
+		s.items[key] = item
 	case moved:
 		// Another worktree: the one it was reading no longer says anything
 		// about the review, and neither does its reading.
-		dropped = s.releaseLocked(taskID, item)
+		dropped = s.releaseLocked(key, item)
 		item.wt, item.group = wt, s.fs.Open()
 		item.snap, item.read = Snapshot{}, false
 	}
@@ -116,22 +116,22 @@ func (s *Service) Track(taskID string, wt worktree.Worktree, active bool) {
 	s.mu.Unlock()
 
 	if moved {
-		s.remove(taskID, dropped)
+		s.remove(key, dropped)
 	}
 	if !found || moved {
-		s.watch(taskID, wt)
+		s.watch(key, wt)
 	}
 	if activated {
-		s.read(taskID)
+		s.read(key)
 	}
 }
 
 // Refresh reads the worktree of a task now, ignoring the debounce, and
 // returns what it found. It is what the flow uses when it has to decide on a
 // reading that is certainly newer than the last event.
-func (s *Service) Refresh(taskID string) (Snapshot, bool) {
+func (s *Service) Refresh(key Key) (Snapshot, bool) {
 	s.mu.Lock()
-	item, ok := s.items[taskID]
+	item, ok := s.items[key]
 	if !ok || s.closed {
 		s.mu.Unlock()
 		return Snapshot{}, false
@@ -139,34 +139,51 @@ func (s *Service) Refresh(taskID string) (Snapshot, bool) {
 	s.disarmLocked(item)
 	s.mu.Unlock()
 
-	return s.read(taskID), true
+	return s.read(key), true
 }
 
 // Snapshot is the last reading of the worktree of a task.
-func (s *Service) Snapshot(taskID string) (Snapshot, bool) {
+func (s *Service) Snapshot(key Key) (Snapshot, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	item, ok := s.items[taskID]
+	item, ok := s.items[key]
 	if !ok || !item.read {
 		return Snapshot{}, false
 	}
 	return clone(item.snap), true
 }
 
-// Forget stops watching the worktree of a task and drops its reading.
-func (s *Service) Forget(taskID string) {
+// ForgetItem forgets every worktree of an item: its own and the place of each
+// of its steps.
+func (s *Service) ForgetItem(itemID string) {
 	s.mu.Lock()
-	item, ok := s.items[taskID]
+	var keys []Key
+	for key := range s.items {
+		if key.Item == itemID {
+			keys = append(keys, key)
+		}
+	}
+	s.mu.Unlock()
+
+	for _, key := range keys {
+		s.Forget(key)
+	}
+}
+
+// Forget stops watching a worktree and drops its reading.
+func (s *Service) Forget(key Key) {
+	s.mu.Lock()
+	item, ok := s.items[key]
 	if !ok {
 		s.mu.Unlock()
 		return
 	}
-	dropped := s.releaseLocked(taskID, item)
-	delete(s.items, taskID)
+	dropped := s.releaseLocked(key, item)
+	delete(s.items, key)
 	s.mu.Unlock()
 
-	s.remove(taskID, dropped)
+	s.remove(key, dropped)
 }
 
 // Close stops the watcher and every wait in flight.
@@ -176,8 +193,8 @@ func (s *Service) Close() error {
 	for _, item := range s.items {
 		s.disarmLocked(item)
 	}
-	s.items = map[string]*tracked{}
-	s.owners = map[string]string{}
+	s.items = map[Key]*tracked{}
+	s.owners = map[string]Key{}
 	s.mu.Unlock()
 
 	if err := s.fs.Close(); err != nil {
@@ -189,9 +206,9 @@ func (s *Service) Close() error {
 // read runs git status over the worktree of a task, keeps what it found and
 // reports it when it differs from the reading before. A failure is the whole
 // snapshot: the interface says what git said instead of an old number.
-func (s *Service) read(taskID string) Snapshot {
+func (s *Service) read(key Key) Snapshot {
 	s.mu.Lock()
-	item, ok := s.items[taskID]
+	item, ok := s.items[key]
 	if !ok || s.closed {
 		s.mu.Unlock()
 		return Snapshot{}
@@ -205,7 +222,7 @@ func (s *Service) read(taskID string) Snapshot {
 	snap := Snapshot{ReadAt: time.Now()}
 	status, err := s.worktrees.Status(ctx, wt)
 	if err != nil {
-		s.log.Warn("review read failed", "task", taskID, "path", wt.Path, "error", err)
+		s.log.Warn("review read failed", "task", key.Item, "path", wt.Path, "error", err)
 		snap.Err = err.Error()
 	} else {
 		snap.Head = status.Head
@@ -221,7 +238,7 @@ func (s *Service) read(taskID string) Snapshot {
 	}
 
 	s.mu.Lock()
-	item, ok = s.items[taskID]
+	item, ok = s.items[key]
 	if !ok || s.closed || item.wt.Path != wt.Path {
 		// The task was forgotten or moved while git ran: this reading is about
 		// a worktree nobody is watching any more.
@@ -233,7 +250,7 @@ func (s *Service) read(taskID string) Snapshot {
 	s.mu.Unlock()
 
 	if report && s.onChange != nil {
-		s.onChange(taskID)
+		s.onChange(key.Item)
 	}
 	return snap
 }
@@ -259,21 +276,21 @@ func clone(snap Snapshot) Snapshot {
 // the index of a linked worktree lives, and the directories of the files git
 // tracks. An ignored directory has no tracked file, so node_modules and dist
 // stay out with no check of their own.
-func (s *Service) dirsOf(taskID string, wt worktree.Worktree) []string {
+func (s *Service) dirsOf(key Key, wt worktree.Worktree) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
 	defer cancel()
 
 	var dirs []string
 	gitDir, err := s.worktrees.GitDir(ctx, wt)
 	if err != nil {
-		s.log.Warn("review git directory failed", "task", taskID, "path", wt.Path, "error", err)
+		s.log.Warn("review git directory failed", "task", key.Item, "path", wt.Path, "error", err)
 	} else {
 		dirs = append(dirs, gitDir)
 	}
 
 	files, err := s.worktrees.TrackedFiles(ctx, wt)
 	if err != nil {
-		s.log.Warn("review tracked files failed", "task", taskID, "path", wt.Path, "error", err)
+		s.log.Warn("review tracked files failed", "task", key.Item, "path", wt.Path, "error", err)
 		return dirs
 	}
 
@@ -292,11 +309,11 @@ func (s *Service) dirsOf(taskID string, wt worktree.Worktree) []string {
 
 // releaseLocked drops the wait of a task and the directories it owned, and
 // hands back their group, for the caller to forget outside the mutex.
-func (s *Service) releaseLocked(taskID string, item *tracked) *fswatch.Group {
+func (s *Service) releaseLocked(key Key, item *tracked) *fswatch.Group {
 	s.disarmLocked(item)
 
 	for _, dir := range item.dirs {
-		if s.owners[dir] == taskID {
+		if s.owners[dir] == key {
 			delete(s.owners, dir)
 		}
 	}

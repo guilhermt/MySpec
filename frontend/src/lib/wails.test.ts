@@ -220,6 +220,10 @@ describe("narrowing", () => {
     expect(asDiscussionStatus("diverged")).toBe("diverged");
     expect(asAppKind("again")).toBe("again");
     expect(asAppKind("drafts_correction")).toBe("drafts_correction");
+    expect(asAppKind("conflict")).toBe("conflict");
+    expect(asAppKind("resolution_pass")).toBe("resolution_pass");
+    expect(asMarkerType("conflict")).toBe("conflict");
+    expect(asMarkerType("conflict_resolved")).toBe("conflict_resolved");
     for (const kind of [
       "commit_missing",
       "report_missing",
@@ -234,6 +238,8 @@ describe("narrowing", () => {
       "pr_not_opened",
       "push_rejected",
       "drafts_unreadable",
+      "conflict_unresolved",
+      "merge_failed",
     ]) {
       expect(asDivergenceKind(kind)).toBe(kind);
     }
@@ -288,6 +294,7 @@ describe("narrowing", () => {
     expect(asStepStatus("nothing_to_commit")).toBe("nothing_to_commit");
     expect(asStepStatus("review_failed")).toBe("review_failed");
     expect(asStepStatus("committing")).toBe("committing");
+    expect(asStepStatus("resolving_conflict")).toBe("resolving_conflict");
     expect(asStepStatus("done")).toBe("done");
     expect(asPRStatus("preparing")).toBe("preparing");
     expect(asPRStatus("blocked")).toBe("blocked");
@@ -637,28 +644,28 @@ describe("api", () => {
     await wails.api.backToStage("task-1", "prd");
     await wails.api.discardStage("task-1", "tech_spec");
     await wails.api.continueStage("task-1");
-    await wails.api.retryStep("task-1");
-    await wails.api.cleanAndStartStep("task-1");
-    await wails.api.discardStep("task-1", true);
+    await wails.api.retryStep("task-1", 2);
+    await wails.api.cleanAndStartStep("task-1", 2);
+    await wails.api.discardStep("task-1", 2, true);
     await wails.api.setStageModel("task-1", "plan", "claude-fable-5-1", "high");
     await wails.api.setStepModel("task-1", 2, "claude-opus-5-5[1m]", "xhigh");
     await wails.api.setSessionModel("task-1", "prd", "claude-sonnet-5", "low");
     await wails.api.setReviewMode("task-1", "agent");
     await wails.api.setStepReviewMode("task-1", 2, "manual");
-    await wails.api.reviewStepMyself("task-1");
+    await wails.api.reviewStepMyself("task-1", 2);
     await wails.api.setPRReviewMode("task-1", "agent");
     await wails.api.reviewPRMyself("task-1");
-    await wails.api.openInEditor("task-1");
-    await wails.api.approveStep("task-1");
-    await wails.api.openFileInEditor("task-1", "src/login.ts");
+    await wails.api.openInEditor("task-1", 2);
+    await wails.api.approveStep("task-1", 2);
+    await wails.api.openFileInEditor("task-1", 2, "src/login.ts");
     await wails.api.openPR("task-1", "Log in", "why");
     await wails.api.approvePR("task-1");
     await wails.api.reviewAgain("task-1");
     await wails.api.discardDraft("task-1");
     await wails.api.retryPR("task-1");
-    await wails.api.checkAgainTask("task-1");
-    await wails.api.askAgainTask("task-1");
-    await wails.api.adoptTask("task-1", "12");
+    await wails.api.checkAgainTask("task-1", "step:2");
+    await wails.api.askAgainTask("task-1", "step:2");
+    await wails.api.adoptTask("task-1", "pr", "12");
     await wails.api.refreshPR("task-1");
     await wails.api.closeTask("task-1");
     await wails.api.previewDelete("task-1");

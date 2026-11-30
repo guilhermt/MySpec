@@ -24,7 +24,13 @@ import {
 import { useTreeKeyboard } from "@/features/sidebar/useTreeKeyboard";
 import { nextWaiting } from "@/lib/situations";
 import { cn } from "@/lib/utils";
-import { useAppStore, useFlashing, useOpenItemId, useRepositoryFilter } from "@/store/app-store";
+import {
+  useAppStore,
+  useFlashing,
+  useOnScreenSituationId,
+  useOpenItemId,
+  useRepositoryFilter,
+} from "@/store/app-store";
 
 /** RAIL_WORDS is what the foot of a block says without a clock: the state in one word. */
 const RAIL_WORDS: Partial<Record<RowTone, string>> = {
@@ -236,6 +242,7 @@ export function SidebarRail() {
   const filter = useRepositoryFilter();
   const flashing = useFlashing();
   const openItemId = useOpenItemId();
+  const onScreenSituationId = useOnScreenSituationId();
   const toggleSidebarRail = useAppStore((state) => state.toggleSidebarRail);
   const now = useNow(60_000, true);
 
@@ -245,7 +252,7 @@ export function SidebarRail() {
   const entries: TreeEntry[] = groups.flatMap((group) =>
     group.rows.map((row) => ({ kind: "item", id: row.id, level: 2, parentId: group.id, row })),
   );
-  const nextId = nextWaiting(app, openItemId)?.itemId ?? null;
+  const nextId = nextWaiting(app, onScreenSituationId)?.itemId ?? null;
   const { tabIndexOf, onKeyDown, onFocus, onBlur } = useTreeKeyboard(entries, openItemId);
 
   return (

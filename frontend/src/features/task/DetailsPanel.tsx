@@ -28,6 +28,7 @@ import { ModelsPopover } from "@/features/task/ModelsPopover";
 import { PanelDocument } from "@/features/task/PanelDocument";
 import { ReviewModePopover } from "@/features/task/ReviewModePopover";
 import { screenSession } from "@/features/task/task-session";
+import { COMPOSER } from "@/lib/focus";
 import { choiceLabel, choiceOf, type ModelChoice } from "@/lib/models";
 import { displayPath } from "@/lib/paths";
 import { checkDuration, checkRows, checksSummary, prChecks } from "@/lib/pull-requests";
@@ -54,6 +55,7 @@ import {
   useModelCatalog,
   useOpenStepTab,
   useRepository,
+  useScreenStep,
 } from "@/store/app-store";
 
 /** MINUTE is how often the times of the panel are read again. */
@@ -84,12 +86,19 @@ export function DetailsPanel({ task }: DetailsPanelProps) {
   const clearPanelDocument = useAppStore((state) => state.clearPanelDocument);
   const repository = useRepository(task.repositoryId);
   const tab = useOpenStepTab(task.id);
+  const screenStep = useScreenStep(task.id);
   const now = useNow(MINUTE, true);
   // The file of the report open, the one a marker of the conversation asked for at first.
   const [openFile, setOpenFile] = useState<string | null>(asked);
   // The last report opened is the row the focus returns to on the way back.
   const [lastReport, setLastReport] = useState<string | null>(asked);
-  const model = detailsOf(task, repository, screenSession(task, tab)?.stage ?? null, tab);
+  const model = detailsOf(
+    task,
+    repository,
+    screenSession(task, tab, screenStep)?.stage ?? null,
+    tab,
+    screenStep,
+  );
   // A report the task no longer has falls back to the list.
   const open = openFile === null ? null : reportOf(model, openFile);
 
@@ -220,6 +229,7 @@ interface StepRowProps {
 
 /** StepRow is one step in Details: committed, the current one, or one still to start. */
 function StepRow({ task, row, now, reports, conversations, oneShot = false }: StepRowProps) {
+  const selectStep = useAppStore((state) => state.selectStep);
   const number = row.kind === "not_started" ? row.step.number : row.number;
   const title = row.kind === "not_started" ? row.step.title : row.title;
   const name = oneShot ? "Implementation" : `${number} · ${title}`;
@@ -254,11 +264,23 @@ function StepRow({ task, row, now, reports, conversations, oneShot = false }: St
   }
 
   if (row.kind === "current") {
-    const mode = <span className="font-medium text-brand-ink">{`now · ${row.mode}`}</span>;
+    const text = [row.now ? "now" : "", row.status, row.mode].filter((part) => part !== "");
+    const mode = (
+      <span className={row.now ? "font-medium text-brand-ink" : undefined}>{text.join(" · ")}</span>
+    );
     return (
-      <li aria-current="step">
+      <li {...(row.now ? { "aria-current": "step" as const } : {})}>
         <PanelRow
           glyph={row.glyph !== null && <StateGlyph state={row.glyph} size="sm" />}
+          {...(row.parallel
+            ? {
+                onClick: () => {
+                  selectStep(task.id, row.number);
+                  document.querySelector<HTMLElement>(COMPOSER)?.focus();
+                },
+                label: `Open step ${row.number}`,
+              }
+            : {})}
           meta={
             row.fallbackReason === "" ? (
               mode
@@ -606,6 +628,17 @@ function TaskFacts({ task, facts, now }: TaskFactsProps) {
             Per stage
           </Chip>
         </Fact>
+        {facts.stepWorktree !== null && (
+          <Fact label="Step worktree">
+            <span className="font-mono">{displayPath(facts.stepWorktree.path)}</span>
+            {facts.stepWorktree.branch !== "" && (
+              <>
+                {" · "}
+                <span className="font-mono">{facts.stepWorktree.branch}</span>
+              </>
+            )}
+          </Fact>
+        )}
         {facts.worktree !== "" && (
           <>
             <Fact label="Branch">

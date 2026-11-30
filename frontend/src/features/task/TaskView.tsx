@@ -28,7 +28,7 @@ import { cardFindings } from "@/features/task/pr-findings";
 import { screenSituationKindOf, screenStageOf } from "@/features/task/request";
 import { useFocusRescue } from "@/features/task/request-focus";
 import { StepPane } from "@/features/task/StepPane";
-import { currentStepOf, hasStepSession } from "@/features/task/step-status";
+import { hasStepSession } from "@/features/task/step-status";
 import { TaskComposer } from "@/features/task/TaskComposer";
 import { TaskHeader } from "@/features/task/TaskHeader";
 import { TaskRequest } from "@/features/task/TaskRequest";
@@ -53,6 +53,7 @@ import {
   useEarlierConversation,
   useOpenStepTab,
   usePanel,
+  useScreenStep,
   useSubagentConversation,
   useSubagentReturn,
   useTask,
@@ -125,8 +126,8 @@ export function PRTop({ task, pr }: { task: TaskSummary; pr: PullRequest }) {
 }
 
 // sessionOpenOf says the process of the conversation of a stage is alive, so a task of it can be stopped.
-function sessionOpenOf(task: TaskSummary, tab: StepTab, stage: string): boolean {
-  const session = screenSession(task, tab);
+function sessionOpenOf(task: TaskSummary, step: Step | null, tab: StepTab, stage: string): boolean {
+  const session = screenSession(task, tab, step);
   return session?.stage === stage && session.processRunning;
 }
 
@@ -225,13 +226,15 @@ export function TaskView({ taskId }: TaskViewProps) {
 
   const implementing = task !== null && asTaskStage(task.stage) === "implementation";
   const opening = task !== null && asTaskStage(task.stage) === "pr";
-  const step = task !== null && implementing ? currentStepOf(task) : null;
+  const step = useScreenStep(taskId);
+  const chosen = useAppStore((state) => state.openStep[taskId]);
+  const selectStep = useAppStore((state) => state.selectStep);
   const pr = task === null ? null : prOf(task);
   // The conversation on screen is the one of the stage the task is in: the tab
   // of the step that runs in the implementation stage, the pull request in the
   // PR one. Both open a session of their own only once they get that far. Past
   // its review, the pull request reads the conversation of the review, closed.
-  const stage = task === null ? "" : screenStageOf(task, stepTab);
+  const stage = task === null ? "" : screenStageOf(task, step, stepTab);
   const hasConversation =
     task !== null && (implementing ? hasStepSession(step) : opening ? stage !== "" : true);
   // A conversation that couldn't be read is settled too: the focus lands without it.
@@ -243,11 +246,25 @@ export function TaskView({ taskId }: TaskViewProps) {
     task === null
       ? null
       : implementing
-        ? stepPlaceOf(task)
+        ? stepPlaceOf(task, step)
         : opening && pr !== null
           ? prPlaceOf(task, pr, hasReviewConversation(task))
           : null;
   usePlaceAnnouncement(taskId, placeView);
+  // The step on screen is fixed when the task opens, so the screen doesn't jump to another step when
+  // the situations change; when the step fixed is committed, the next one is fixed the same way.
+  const activeSteps = task?.activeSteps;
+  const stepNumber = step?.number;
+  useEffect(() => {
+    if (
+      implementing &&
+      stepNumber !== undefined &&
+      chosen !== stepNumber &&
+      (chosen === undefined || !(activeSteps ?? []).includes(chosen))
+    ) {
+      selectStep(taskId, stepNumber);
+    }
+  }, [implementing, taskId, stepNumber, chosen, activeSteps, selectStep]);
   const rescue = useRef<HTMLElement>(null);
   useFocusRescue(rescue);
 
@@ -315,7 +332,7 @@ export function TaskView({ taskId }: TaskViewProps) {
             stage={subagent.stage}
             toolUseId={subagent.toolUseId}
             voice={voiceOf(subagent.stage)}
-            sessionOpen={sessionOpenOf(task, stepTab, subagent.stage)}
+            sessionOpen={sessionOpenOf(task, step, stepTab, subagent.stage)}
           />
         ) : earlier !== null && earlierReady ? (
           <EarlierConversation
@@ -344,7 +361,7 @@ export function TaskView({ taskId }: TaskViewProps) {
               stage={task.stage}
               session={task}
               anchor={subagentReturn}
-              replyWaiting={screenSituationKindOf(task, stepTab) === "reply"}
+              replyWaiting={screenSituationKindOf(task, step, stepTab) === "reply"}
             />
             <TaskRequest task={task} tab={stepTab} />
             <BackgroundWork

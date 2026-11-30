@@ -75,6 +75,22 @@ func passMessage(reply, path string) string {
 		path + "`."
 }
 
+// resolutionPassMessage is what the app tells the reviewer of a step once the
+// implementer resolved the conflict of the step with the branch of the task: what
+// it said, and where the report of the pass over the resolution goes.
+func resolutionPassMessage(reply string, files []string, path string) string {
+	quoted := make([]string, len(files))
+	for i, file := range files {
+		quoted[i] = "`" + file + "`"
+	}
+	return "The commit of this step conflicted with the branch of the task, which moved on while the step ran. " +
+		"MySpec applied the work of the step again on the current branch of the task, and the implementer " +
+		"resolved the conflict in these files: " + strings.Join(quoted, ", ") + ". Its response:\n\n" + reply +
+		"\n\nReview the step again, as the instructions of this session say, with an eye on the resolution: the " +
+		"step must still do what it set out to do, and nothing the branch brought may be lost. Write the report " +
+		"of this pass to `" + path + "`."
+}
+
 // stepReviewInfo is what the session that reviews a step needs to know: the
 // worktree and the file of the step, the report of the pass it is about to
 // write and what the implementer said last.
@@ -104,7 +120,7 @@ func agentState(state *StepState, run task.StepRun, implementerIdle bool, snap r
 	case run.ReportedPass > 0:
 		// Also the moment between the implementer coming to rest and the pass
 		// the evaluation that follows asks for.
-		state.Status, state.ReviewRound = StepAddressingReview, run.ReportedPass
+		state.Status, state.ReviewRound = StepAddressingReview, run.ReportedPass-run.ConflictPasses
 	default:
 		state.Status = StepImplementing
 	}
@@ -125,7 +141,7 @@ func (s *Service) openStepReviewer(
 	}
 }
 
-// evaluateAgentReview drives the agent review of the current step of a task
+// evaluateAgentReview drives the agent review of a step of a task
 // once its implementer rests: it asks for a pass, or acts on the report a pass
 // left behind. A reviewer that works, asks, is paused or failed is where the
 // step waits, and so is a turn of the implementer that failed, and a divergence
@@ -143,10 +159,10 @@ func (s *Service) evaluateAgentReview(
 		return
 	}
 	if run.ReviewPass > run.ReportedPass {
-		s.evaluateStepReport(ctx, t, step, run.ReviewPass)
+		s.evaluateStepReport(ctx, t, step, run, run.ReviewPass)
 		return
 	}
-	if _, diverged := s.divergences.Get(t.ID); diverged {
+	if s.slotDiverged(t.ID, stepSlot(step.Number)) {
 		return
 	}
 	if snap.Total == 0 {
@@ -159,7 +175,7 @@ func (s *Service) evaluateAgentReview(
 		s.log.Error("ask step review pass failed", "task", t.ID, "step", step.Number, "error", err)
 		return
 	}
-	s.askStepPass(ctx, t, step, wt, run, repo)
+	s.askStepPass(ctx, t, step, wt, run, repo, run.ResolutionReview)
 }
 
 // evaluateStepReport looks for the report of the pass under way, which the
@@ -167,7 +183,9 @@ func (s *Service) evaluateAgentReview(
 // divergences about it and is acted on, unless the step has another divergence;
 // one that isn't, can't be read or could be one of several files is the
 // divergence of the step, and the user decides.
-func (s *Service) evaluateStepReport(ctx context.Context, t task.Task, step task.Step, pass int) {
+func (s *Service) evaluateStepReport(
+	ctx context.Context, t task.Task, step task.Step, run task.StepRun, pass int,
+) {
 	res, err := task.ResolveStepReport(t, step.Number, pass)
 	if err != nil {
 		s.log.Error("resolve step review report failed", "task", t.ID, "step", step.Number, "pass", pass, "error", err)
@@ -177,14 +195,14 @@ func (s *Service) evaluateStepReport(ctx context.Context, t task.Task, step task
 	facts := divergence.Facts{Pass: pass, Path: stepReportName(step.Number, pass)}
 	switch res.Resolution {
 	case prreport.ResolutionFound:
-		if err := s.divergences.Clear(ctx, t.ID, reportKinds...); err != nil {
+		if err := s.clearSlot(ctx, t.ID, stepSlot(step.Number), reportKinds...); err != nil {
 			s.log.Error("clear divergence failed", "task", t.ID, "step", step.Number, "error", err)
 			return
 		}
-		if _, diverged := s.divergences.Get(t.ID); diverged {
+		if s.slotDiverged(t.ID, stepSlot(step.Number)) {
 			return
 		}
-		s.actOnStepReport(ctx, t, step, res.Report)
+		s.actOnStepReport(ctx, t, step, run, res.Report)
 	case prreport.ResolutionMissing:
 		s.diverge(ctx, t, stage, divergence.KindReportMissing, facts)
 	case prreport.ResolutionUnreadable:
@@ -207,12 +225,12 @@ func stepReportName(number, pass int) string {
 // it is when the app asks for it the first time, and a send that fails brings
 // the divergence back. The caller holds the lock of the task.
 func (s *Service) askStepReportAgain(ctx context.Context, d divergence.Divergence) error {
-	t, step, run, err := s.currentStepOf(d.ItemID)
+	number, _ := session.ParseStepReviewStage(d.Stage)
+	t, step, run, err := s.activeStepOf(d.ItemID, number)
 	if err != nil {
 		return err
 	}
-	if run == nil || run.Status != task.StepStarted || d.Stage != session.StepReviewStage(step.Number) ||
-		run.ReviewPass <= run.ReportedPass {
+	if run == nil || run.Status != task.StepStarted || run.ReviewPass <= run.ReportedPass {
 		return fmt.Errorf("ask again about step %d of task %s: %w", step.Number, d.ItemID, ErrStepNotStarted)
 	}
 	pass := run.ReviewPass
@@ -230,7 +248,7 @@ func (s *Service) askStepReportAgain(ctx context.Context, d divergence.Divergenc
 	if _, err := s.tasks.SetStepPass(ctx, d.ItemID, step.Number, pass); err != nil {
 		return err
 	}
-	if err := s.divergences.Clear(ctx, d.ItemID, reportKinds...); err != nil {
+	if err := s.clearSlot(ctx, d.ItemID, stepSlot(step.Number), reportKinds...); err != nil {
 		return err
 	}
 	message := session.AppMessage{
@@ -266,10 +284,11 @@ func (s *Service) adoptStepReport(d divergence.Divergence, choice string) error 
 
 // askStepPass asks the reviewer of a step for the pass after the last report:
 // the first one opens its conversation with the prompt, and every later one is
-// a message of the app in it.
+// a message of the app in it. A pass over the resolution of a conflict says so
+// in its message, and counts as no round of the review.
 func (s *Service) askStepPass(
 	ctx context.Context, t task.Task, step task.Step, wt worktree.Worktree,
-	run task.StepRun, repo repository.Repository,
+	run task.StepRun, repo repository.Repository, resolution bool,
 ) {
 	pass := run.ReportedPass + 1
 	reply := implementerReply(s.sessions.LastReply(stepKey(t.ID, step.Number)))
@@ -279,40 +298,67 @@ func (s *Service) askStepPass(
 		s.log.Error("record step review pass failed", "task", t.ID, "step", step.Number, "error", err)
 		return
 	}
+	if resolution {
+		if _, err := s.tasks.SetStepResolutionAsked(ctx, t.ID, step.Number); err != nil {
+			s.log.Error("record step resolution pass failed", "task", t.ID, "step", step.Number, "error", err)
+			s.undoStepPass(ctx, t.ID, step.Number, run, false)
+			return
+		}
+	}
 	var err error
-	if run.ReviewPass == 0 {
+	switch {
+	case run.ReviewPass == 0:
+		// The first pass reviews the whole step, resolution or not.
 		err = s.sessions.Start(ctx, stepReviewInfo(t, step, wt, pass, reply, repo), false)
-	} else {
+	case resolution:
+		message := resolutionPassMessage(reply, run.ConflictFiles, t.StepReportPath(step.Number, pass))
+		err = s.sessions.SendFromApp(ctx, stepReviewKey(t.ID, step.Number), session.AppMessage{
+			Text: message, Kind: session.AppResolutionPass, Pass: pass, Count: len(run.ConflictFiles),
+		})
+	default:
 		message := passMessage(reply, t.StepReportPath(step.Number, pass))
 		err = s.sessions.SendFromApp(ctx, stepReviewKey(t.ID, step.Number), session.AppMessage{
 			Text: message, Kind: session.AppPass, Pass: pass,
 		})
 	}
 	if err != nil {
-		if _, setErr := s.tasks.SetStepPass(ctx, t.ID, step.Number, run.ReviewPass); setErr != nil {
-			s.log.Error("record step review pass failed", "task", t.ID, "step", step.Number, "error", setErr)
-		}
+		s.undoStepPass(ctx, t.ID, step.Number, run, resolution)
 		s.log.Error("ask step review pass failed", "task", t.ID, "step", step.Number, "pass", pass, "error", err)
 		return
 	}
-	s.log.Info("step review pass asked", "task", t.ID, "step", step.Number, "pass", pass)
+	s.log.Info("step review pass asked", "task", t.ID, "step", step.Number, "pass", pass, "resolution", resolution)
+}
+
+// undoStepPass takes back the records of a pass whose request did not reach the
+// reviewer, so that the next evaluation asks for it again.
+func (s *Service) undoStepPass(ctx context.Context, id string, number int, run task.StepRun, resolution bool) {
+	if _, err := s.tasks.SetStepPass(ctx, id, number, run.ReviewPass); err != nil {
+		s.log.Error("record step review pass failed", "task", id, "step", number, "error", err)
+	}
+	if resolution {
+		if _, err := s.tasks.SetStepResolutionUnasked(ctx, id, number); err != nil {
+			s.log.Error("record step resolution pass failed", "task", id, "step", number, "error", err)
+		}
+	}
 }
 
 // actOnStepReport does what the report of the pass under way says: a clean
 // one gets the step committed, one with changes goes to the implementer, and
 // one with changes after the last round hands the step to the user.
-func (s *Service) actOnStepReport(ctx context.Context, t task.Task, step task.Step, report task.ReviewReport) {
+func (s *Service) actOnStepReport(
+	ctx context.Context, t task.Task, step task.Step, run task.StepRun, report task.ReviewReport,
+) {
 	switch {
 	case report.Clean:
 		s.commitReviewedStep(ctx, t, step, report)
-	case report.Pass > MaxReviewRounds:
+	case report.Pass-run.ConflictPasses > MaxReviewRounds:
 		if err := s.fallBack(ctx, t.ID, step.Number, task.FallbackRoundsExhausted); err != nil {
 			s.log.Error("record step review fallback failed", "task", t.ID, "step", step.Number, "error", err)
 			return
 		}
 		s.recordStepReport(ctx, t.ID, step.Number, report)
 	default:
-		s.deliverStepReport(ctx, t, step, report)
+		s.deliverStepReport(ctx, t, step, run, report)
 	}
 }
 
@@ -343,7 +389,9 @@ func (s *Service) commitReviewedStep(ctx context.Context, t task.Task, step task
 
 // deliverStepReport hands a report with changes to the implementer of a step,
 // which starts the round of that report.
-func (s *Service) deliverStepReport(ctx context.Context, t task.Task, step task.Step, report task.ReviewReport) {
+func (s *Service) deliverStepReport(
+	ctx context.Context, t task.Task, step task.Step, run task.StepRun, report task.ReviewReport,
+) {
 	content, err := s.tasks.ReadArtifact(t.ID, task.StepReviewsDirName+"/"+report.File)
 	if err != nil {
 		s.log.Error("read step review report failed", "task", t.ID, "step", step.Number, "error", err)
@@ -352,7 +400,7 @@ func (s *Service) deliverStepReport(ctx context.Context, t task.Task, step task.
 	message := session.AppMessage{
 		Text: reportMessage(t.StepReportPath(step.Number, report.Pass), content),
 		Kind: session.AppReport, Pass: report.Pass,
-		Round: report.Pass, Rounds: MaxReviewRounds, Count: report.Findings,
+		Round: report.Pass - run.ConflictPasses, Rounds: MaxReviewRounds, Count: report.Findings,
 	}
 	if err := s.sessions.SendFromApp(ctx, stepKey(t.ID, step.Number), message); err != nil {
 		s.log.Error("send step review report failed", "task", t.ID, "step", step.Number, "error", err)
@@ -382,15 +430,15 @@ func (s *Service) fallBack(ctx context.Context, id string, number int, reason ta
 	return nil
 }
 
-// ReviewStepMyself takes the review of the current step of a task back from
-// the agent: the user reviews it from here on, and a pass under way is cut
-// short without a report.
-func (s *Service) ReviewStepMyself(ctx context.Context, id string) error {
+// ReviewStepMyself takes the review of a step of a task back from the agent:
+// the user reviews it from here on, and a pass under way is cut short without a
+// report.
+func (s *Service) ReviewStepMyself(ctx context.Context, id string, number int) error {
 	l := s.lockOf(id)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	t, step, run, err := s.currentStepOf(id)
+	t, step, run, err := s.activeStepOf(id, number)
 	if err != nil {
 		return err
 	}
@@ -401,7 +449,7 @@ func (s *Service) ReviewStepMyself(ctx context.Context, id string) error {
 		return err
 	}
 	// The pass under way is cut short: no report is owed any more.
-	if err := s.divergences.Clear(ctx, id, reportKinds...); err != nil {
+	if err := s.clearSlot(ctx, id, stepSlot(step.Number), reportKinds...); err != nil {
 		return err
 	}
 	key := stepReviewKey(id, step.Number)

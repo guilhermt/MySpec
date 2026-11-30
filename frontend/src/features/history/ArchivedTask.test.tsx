@@ -323,7 +323,7 @@ describe("ArchivedTask, Delete…", () => {
     let finish: () => void = () => {};
     vi.mocked(api.deleteTask).mockReturnValueOnce(
       new Promise((resolve) => {
-        finish = () => resolve({ leftover: null });
+        finish = () => resolve({ leftovers: [] });
       }),
     );
     const { user } = await openDialog();

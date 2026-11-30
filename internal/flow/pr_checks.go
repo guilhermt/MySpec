@@ -3,6 +3,8 @@ package flow
 import (
 	"context"
 
+	"github.com/guilhermt/myspec/internal/review"
+
 	"github.com/guilhermt/myspec/internal/gh"
 	"github.com/guilhermt/myspec/internal/session"
 	"github.com/guilhermt/myspec/internal/task"
@@ -121,7 +123,7 @@ func (s *Service) endWaitForClosedPR(ctx context.Context, id string, state task.
 		s.log.Error("record done pull request failed", "task", id, "error", err)
 		return
 	}
-	s.review.Forget(id)
+	s.review.Forget(review.ItemKey(id))
 	for _, key := range []session.Key{prReviewKey(id), prFixKey(id)} {
 		if err := s.sessions.Close(ctx, key); err != nil {
 			s.log.Error("close pr review session failed", "task", id, "stage", key.Stage, "error", err)

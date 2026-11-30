@@ -17,10 +17,13 @@ var epoch = time.Date(2026, time.October, 1, 10, 0, 0, 0, time.UTC)
 
 // fakeStore keeps the rows in memory.
 type fakeStore struct {
-	rows    map[string]divergence.Row
+	rows    map[string]divergence.Row // by item and stage, as rowKey writes it
 	failPut error
 	failDel error
 }
+
+// rowKey is where the fake keeps the row of a conversation of an item.
+func rowKey(itemID, stage string) string { return itemID + "|" + stage }
 
 func newFakeStore() *fakeStore { return &fakeStore{rows: map[string]divergence.Row{}} }
 
@@ -36,15 +39,27 @@ func (f *fakeStore) PutDivergence(_ context.Context, row divergence.Row) error {
 	if f.failPut != nil {
 		return f.failPut
 	}
-	f.rows[row.ItemID] = row
+	f.rows[rowKey(row.ItemID, row.Stage)] = row
 	return nil
 }
 
-func (f *fakeStore) DeleteDivergence(_ context.Context, itemID string) error {
+func (f *fakeStore) DeleteDivergence(_ context.Context, itemID, stage string) error {
 	if f.failDel != nil {
 		return f.failDel
 	}
-	delete(f.rows, itemID)
+	delete(f.rows, rowKey(itemID, stage))
+	return nil
+}
+
+func (f *fakeStore) DeleteDivergences(_ context.Context, itemID string) error {
+	if f.failDel != nil {
+		return f.failDel
+	}
+	for key, row := range f.rows {
+		if row.ItemID == itemID {
+			delete(f.rows, key)
+		}
+	}
 	return nil
 }
 
@@ -97,7 +112,7 @@ func TestOpenRecordsTheDivergence(t *testing.T) {
 
 	want := commitMissing(2)
 	want.StartedAt = epoch
-	got, ok := f.svc.Get("task-1")
+	got, ok := f.svc.Get("task-1", "step:3")
 	if !ok {
 		t.Fatal("Get() found nothing, want the divergence")
 	}
@@ -136,38 +151,65 @@ func TestOpenNewFactsOfTheSameKindKeepWhenItStarted(t *testing.T) {
 		t.Fatal("Open(new facts) = false, want true")
 	}
 
-	got, _ := f.svc.Get("task-1")
+	got, _ := f.svc.Get("task-1", "step:3")
 	if !got.StartedAt.Equal(epoch) || got.Facts.Files != 5 {
 		t.Errorf("Get() = started %v, files %d, want started %v, files 5", got.StartedAt, got.Facts.Files, epoch)
 	}
 }
 
-func TestOpenAnotherKindOrStageStartsAgain(t *testing.T) {
+func TestOpenAnotherKindStartsAgain(t *testing.T) {
 	t.Parallel()
-	for name, mutate := range map[string]func(*divergence.Divergence){
-		"kind":  func(d *divergence.Divergence) { d.Kind = divergence.KindReportMissing },
-		"stage": func(d *divergence.Divergence) { d.Stage = "step:4" },
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t)
-			mustOpen(t, f, commitMissing(2))
-			f.now = epoch.Add(time.Hour)
+	f := newFixture(t)
+	mustOpen(t, f, commitMissing(2))
+	f.now = epoch.Add(time.Hour)
 
-			next := commitMissing(2)
-			mutate(&next)
-			if !mustOpen(t, f, next) {
-				t.Fatal("Open() = false, want true")
-			}
+	next := commitMissing(2)
+	next.Kind = divergence.KindReportMissing
+	if !mustOpen(t, f, next) {
+		t.Fatal("Open() = false, want true")
+	}
 
-			got, _ := f.svc.Get("task-1")
-			if !got.StartedAt.Equal(f.now) {
-				t.Errorf("StartedAt = %v, want %v", got.StartedAt, f.now)
-			}
-			if len(f.store.rows) != 1 {
-				t.Errorf("rows = %d, want 1: an item has one divergence", len(f.store.rows))
-			}
-		})
+	got, _ := f.svc.Get("task-1", "step:3")
+	if !got.StartedAt.Equal(f.now) || got.Kind != divergence.KindReportMissing {
+		t.Errorf("Get() = %v of %s, want %s started at %v", got.Kind, got.StartedAt, divergence.KindReportMissing, f.now)
+	}
+	if len(f.store.rows) != 1 {
+		t.Errorf("rows = %d, want 1: a conversation has one divergence", len(f.store.rows))
+	}
+}
+
+func TestEachConversationOfAnItemHasItsOwnDivergence(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	mustOpen(t, f, commitMissing(2))
+	f.now = epoch.Add(time.Hour)
+	other := commitMissing(1)
+	other.Stage = "step:4"
+	mustOpen(t, f, other)
+
+	if len(f.store.rows) != 2 {
+		t.Errorf("rows = %d, want 2: one per conversation", len(f.store.rows))
+	}
+	stages := make([]string, 0, 2)
+	for _, d := range f.svc.List("task-1") {
+		stages = append(stages, d.Stage)
+	}
+	if diff := cmp.Diff([]string{"step:3", "step:4"}, stages); diff != "" {
+		t.Errorf("List() stages mismatch (-want +got):\n%s", diff)
+	}
+
+	if err := f.svc.Clear(t.Context(), "task-1", "step:3"); err != nil {
+		t.Fatalf("Clear() = %v, want nil", err)
+	}
+	if _, ok := f.svc.Get("task-1", "step:4"); !ok {
+		t.Error("Get(step:4) found nothing, want it to outlast the clear of step:3")
+	}
+
+	if err := f.svc.ClearItem(t.Context(), "task-1"); err != nil {
+		t.Fatalf("ClearItem() = %v, want nil", err)
+	}
+	if got := f.svc.List("task-1"); len(got) != 0 || len(f.store.rows) != 0 {
+		t.Errorf("List() = %v with %d rows, want none after ClearItem", got, len(f.store.rows))
 	}
 }
 
@@ -179,7 +221,7 @@ func TestOpenWhenTheStoreFailsKeepsTheCache(t *testing.T) {
 	if _, err := f.svc.Open(t.Context(), commitMissing(2)); err == nil {
 		t.Fatal("Open() = nil, want the error")
 	}
-	if _, ok := f.svc.Get("task-1"); ok {
+	if _, ok := f.svc.Get("task-1", "step:3"); ok {
 		t.Error("Get() found a divergence the store never kept")
 	}
 	if len(f.changed) != 0 {
@@ -203,11 +245,11 @@ func TestClear(t *testing.T) {
 			f := newFixture(t)
 			mustOpen(t, f, commitMissing(2))
 
-			if err := f.svc.Clear(t.Context(), "task-1", tc.kinds...); err != nil {
+			if err := f.svc.Clear(t.Context(), "task-1", "step:3", tc.kinds...); err != nil {
 				t.Fatalf("Clear() = %v, want nil", err)
 			}
 
-			if _, ok := f.svc.Get("task-1"); ok != tc.wantAfter {
+			if _, ok := f.svc.Get("task-1", "step:3"); ok != tc.wantAfter {
 				t.Errorf("Get() found = %v, want %v", ok, tc.wantAfter)
 			}
 			if len(f.store.rows) == 1 != tc.wantAfter {
@@ -224,7 +266,7 @@ func TestClearWithNothingToClearIsQuiet(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 
-	if err := f.svc.Clear(t.Context(), "task-1"); err != nil {
+	if err := f.svc.Clear(t.Context(), "task-1", "step:3"); err != nil {
 		t.Fatalf("Clear() = %v, want nil", err)
 	}
 	if len(f.changed) != 0 {
@@ -238,10 +280,10 @@ func TestClearWhenTheStoreFailsKeepsTheDivergence(t *testing.T) {
 	mustOpen(t, f, commitMissing(2))
 	f.store.failDel = errors.New("disk")
 
-	if err := f.svc.Clear(t.Context(), "task-1"); err == nil {
+	if err := f.svc.Clear(t.Context(), "task-1", "step:3"); err == nil {
 		t.Fatal("Clear() = nil, want the error")
 	}
-	if _, ok := f.svc.Get("task-1"); !ok {
+	if _, ok := f.svc.Get("task-1", "step:3"); !ok {
 		t.Error("Get() found nothing, want the divergence the store still has")
 	}
 }
@@ -251,16 +293,17 @@ func TestGetReturnsACopy(t *testing.T) {
 	f := newFixture(t)
 	d := divergence.Divergence{
 		ItemID: "task-1", Stage: "pr", Kind: divergence.KindPRsAmbiguous,
-		Facts: divergence.Facts{PRs: []divergence.PR{{Number: 1}}, Candidates: []string{"a"}},
+		Facts: divergence.Facts{PRs: []divergence.PR{{Number: 1}}, Candidates: []string{"a"}, Conflicts: []string{"x.go"}},
 	}
 	mustOpen(t, f, d)
 
-	got, _ := f.svc.Get("task-1")
+	got, _ := f.svc.Get("task-1", "pr")
 	got.Facts.PRs[0].Number = 99
 	got.Facts.Candidates[0] = "z"
+	got.Facts.Conflicts[0] = "y.go"
 
-	again, _ := f.svc.Get("task-1")
-	if again.Facts.PRs[0].Number != 1 || !slices.Equal(again.Facts.Candidates, []string{"a"}) {
+	again, _ := f.svc.Get("task-1", "pr")
+	if again.Facts.PRs[0].Number != 1 || !slices.Equal(again.Facts.Candidates, []string{"a"}) || !slices.Equal(again.Facts.Conflicts, []string{"x.go"}) {
 		t.Errorf("Get() = %+v, want the cache untouched", again.Facts)
 	}
 }
@@ -272,7 +315,7 @@ func TestForgetDropsOnlyTheCache(t *testing.T) {
 
 	f.svc.Forget("task-1")
 
-	if _, ok := f.svc.Get("task-1"); ok {
+	if _, ok := f.svc.Get("task-1", "step:3"); ok {
 		t.Error("Get() found the divergence of a forgotten item")
 	}
 }
@@ -290,12 +333,12 @@ func TestLoadReadsTheRowsAndDropsWhatItCannotRead(t *testing.T) {
 		t.Fatalf("Load() = %v, want nil", err)
 	}
 
-	got, ok := f.svc.Get("ok")
+	got, ok := f.svc.Get("ok", "pr")
 	if !ok || got.Kind != divergence.KindPushRejected || got.Facts.Branch != "b" || got.Stage != "pr" {
 		t.Errorf("Get(ok) = %+v, %v, want the push_rejected of branch b", got, ok)
 	}
 	for _, id := range []string{"unknown", "broken"} {
-		if _, found := f.svc.Get(id); found {
+		if _, found := f.svc.Get(id, "pr"); found {
 			t.Errorf("Get(%s) found a divergence, want it dropped", id)
 		}
 	}

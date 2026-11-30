@@ -6,13 +6,16 @@ import {
   earlierPlace,
   reportOf,
 } from "@/features/task/details";
+import { screenStepOf } from "@/features/task/step-status";
 import type { PullRequest, TaskSummary } from "@/lib/wails";
 import type { StepTab } from "@/store/app-store";
 import {
   makePRReport,
   makePullRequest,
   makeRepository,
+  makeSituation,
   makeStep,
+  makeStepImplementer,
   makeStepReviewer,
   makeTask,
   makeTaskCard,
@@ -102,6 +105,9 @@ describe("detailsOf, Steps", () => {
       number: 3,
       title: "Wire the API",
       glyph: "work",
+      now: true,
+      parallel: false,
+      status: "",
       mode: "Agent",
       fallbackReason: "",
       reports: [
@@ -409,8 +415,87 @@ describe("earlierPlace and backTarget of the implementer of the review", () => {
     const task = makeTask({ stage: "pr" });
 
     expect(earlierPlace(task, "pr_fix")).toBe("PR review · Implementer");
-    expect(backTarget(task, "pr_fix")).toBe("the implementer of the PR review");
-    expect(backTarget(task, "pr_review")).toBe("the PR review");
+    expect(backTarget(task, "pr_fix", null)).toBe("the implementer of the PR review");
+    expect(backTarget(task, "pr_review", null)).toBe("the PR review");
+  });
+});
+
+describe("detailsOf, two active steps", () => {
+  const working = { sessionStatus: "working" } as const;
+  const two = makeTask({
+    stage: "implementation",
+    reviewMode: "agent",
+    currentStep: 3,
+    activeSteps: [3, 4],
+    situations: [
+      makeSituation({
+        kind: "question",
+        group: "waiting",
+        place: { kind: "step", stage: "", step: 4 },
+      }),
+    ],
+    steps: [
+      committed(1),
+      committed(2),
+      makeStep({
+        number: 3,
+        title: "Wire the API",
+        status: "implementing",
+        worktreePath: "/wt/3",
+        branch: "task/3",
+        implementer: makeStepImplementer(working),
+      }),
+      makeStep({
+        number: 4,
+        title: "Add the limits",
+        status: "agent_review",
+        reviewMode: "agent",
+        reports: [{ pass: 1, file: "4-1.md", clean: false, findings: -1 }],
+        worktreePath: "/wt/4",
+        branch: "task/4",
+        implementer: makeStepImplementer({ sessionStage: "step:4" }),
+      }),
+      makeStep({ number: 5 }),
+    ],
+  });
+
+  it("lists a current row for each active step, now only on the one on screen", () => {
+    const rows = detailsOf(two, null, "step:3", "implementer", screenStepOf(two, 3)).steps?.rows;
+
+    expect(rows?.[2]).toMatchObject({
+      kind: "current",
+      number: 3,
+      now: true,
+      parallel: true,
+      status: "Implementing",
+      glyph: "work",
+    });
+    expect(rows?.[3]).toMatchObject({
+      kind: "current",
+      number: 4,
+      now: false,
+      parallel: true,
+      status: "Agent review",
+      // The glyph is the one of the situation of that step.
+      glyph: "wait",
+      mode: "Agent",
+      reports: [{ file: "step-reviews/4-1.md" }],
+    });
+    expect(rows?.[4]).toMatchObject({ kind: "not_started" });
+  });
+
+  it("follows the step the user put on screen", () => {
+    const rows = detailsOf(two, null, "step:4", "implementer", screenStepOf(two, 4)).steps?.rows;
+
+    expect(rows?.[2]).toMatchObject({ number: 3, now: false });
+    expect(rows?.[3]).toMatchObject({ number: 4, now: true });
+  });
+
+  it("tells the place of the step on screen next to the worktree of the task", () => {
+    const facts = detailsOf(two, null, "step:4", "implementer", screenStepOf(two, 4)).task;
+
+    expect(facts.stepWorktree).toEqual({ path: "/wt/4", branch: "task/4" });
+    expect(detailsOf(two, null, null).task.stepWorktree).toBeNull();
   });
 });
 
@@ -433,6 +518,7 @@ describe("detailsOf, Task", () => {
       branch: "rate-limit",
       base: "dev",
       worktree: "/home/dev/worktrees/rate-limit",
+      stepWorktree: null,
       startedAt: STRUCTURED.createdAt,
     });
   });
@@ -473,7 +559,12 @@ describe("earlierPlace", () => {
 
 describe("backTarget", () => {
   it.each<[string, TaskSummary, string | null, string]>([
-    ["a step", makeTask({ stage: "implementation", currentStep: 3 }), "step:3", "step 3"],
+    [
+      "a step",
+      makeTask({ stage: "implementation", currentStep: 3, steps: [makeStep({ number: 3 })] }),
+      "step:3",
+      "step 3",
+    ],
     [
       "a One-Shot implementation",
       makeTask({ mode: "one_shot", stage: "implementation", currentStep: 1 }),
@@ -488,7 +579,24 @@ describe("backTarget", () => {
     ["the pull request, drafting", makeTask({ stage: "pr" }), "pr", "the pull request"],
     ["the pull request, done", makeTask({ stage: "pr" }), null, "the pull request"],
   ])("goes back to %s", (_, task, screen, target) => {
-    expect(backTarget(task, screen)).toBe(target);
+    expect(backTarget(task, screen, screenStepOf(task, undefined))).toBe(target);
+  });
+});
+
+describe("backTarget of two active steps", () => {
+  it("names the step on screen", () => {
+    const task = makeTask({
+      stage: "implementation",
+      currentStep: 3,
+      activeSteps: [3, 4],
+      steps: [
+        makeStep({ number: 3, status: "implementing" }),
+        makeStep({ number: 4, status: "implementing" }),
+      ],
+    });
+
+    expect(backTarget(task, null, screenStepOf(task, 4))).toBe("step 4");
+    expect(backTarget(task, null, screenStepOf(task, undefined))).toBe("step 3");
   });
 });
 

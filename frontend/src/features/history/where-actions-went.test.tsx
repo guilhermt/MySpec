@@ -858,7 +858,7 @@ function pageOfLeft(item: "task" | "review", leftover: ReturnType<typeof makeLef
   const location = { kind: "gone", item, id: "x-1", name: "add-login", boardId: "" } as const;
   return renderWithStore(<GoneView location={location} />, {
     state: makeState(),
-    ui: { location, ...(leftover === null ? {} : { leftovers: { "x-1": leftover } }) },
+    ui: { location, ...(leftover === null ? {} : { leftovers: { "x-1": [leftover] } }) },
   });
 }
 

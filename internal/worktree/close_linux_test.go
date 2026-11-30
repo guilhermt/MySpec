@@ -27,11 +27,12 @@ func TestPurgeReportsTheFolderGitCouldNotRemove(t *testing.T) {
 	wt := f.ensure(t)
 	lockDir(t, filepath.Dir(wt.Path))
 
-	left, kept := f.svc.Purge(t.Context(), f.task.ID)
+	lefts, kept := f.svc.Purge(t.Context(), f.task.ID)
 
-	if !kept {
-		t.Fatal("Purge() left nothing behind, want the worktree that stayed")
+	if !kept || len(lefts) != 1 {
+		t.Fatalf("Purge() = %+v, want the worktree that stayed", lefts)
 	}
+	left := lefts[0]
 	if left.Path != wt.Path || !left.PathKept {
 		t.Errorf("Path = %q, kept = %v, want the folder %q kept", left.Path, left.PathKept, wt.Path)
 	}
@@ -115,7 +116,7 @@ func TestPurgeSaysWhatStayedOfEachPart(t *testing.T) {
 			wt := f.ensure(t)
 			tt.hold(t, f, wt)
 
-			left, kept := f.svc.Purge(t.Context(), f.task.ID)
+			lefts, kept := f.svc.Purge(t.Context(), f.task.ID)
 
 			if kept != (tt.pathKept || tt.branchKept) {
 				t.Fatalf("Purge() kept = %v, want %v", kept, tt.pathKept || tt.branchKept)
@@ -123,6 +124,7 @@ func TestPurgeSaysWhatStayedOfEachPart(t *testing.T) {
 			if !kept {
 				return
 			}
+			left := lefts[0]
 			if left.RepoPath != f.repo.Path || left.Path != wt.Path || left.Branch != wt.Branch {
 				t.Errorf("Purge() = %+v, want the clone, the folder and the branch of the worktree", left)
 			}

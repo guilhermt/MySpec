@@ -19,8 +19,8 @@ import * as $models from "./models.js";
  * path of a candidate or the number of a pull request, "" when the divergence
  * has one way out.
  */
-export function Adopt(taskID: string, choice: string): $CancellablePromise<void> {
-    return $Call.ByID(830764200, taskID, choice);
+export function Adopt(taskID: string, stage: string, choice: string): $CancellablePromise<void> {
+    return $Call.ByID(830764200, taskID, stage, choice);
 }
 
 /**
@@ -64,19 +64,19 @@ export function ApproveRestOfPRFindings(taskID: string, pass: number): $Cancella
 }
 
 /**
- * ApproveStep approves the review of the current step of a task and asks the
- * agent to commit what is staged.
+ * ApproveStep approves the review of a step of a task and asks the agent to
+ * commit what is staged.
  */
-export function ApproveStep(taskID: string): $CancellablePromise<void> {
-    return $Call.ByID(3269304029, taskID);
+export function ApproveStep(taskID: string, step: number): $CancellablePromise<void> {
+    return $Call.ByID(3269304029, taskID, step);
 }
 
 /**
- * AskAgain sends the agent the instruction the divergence of a task is about
- * once more.
+ * AskAgain sends the agent the instruction the divergence of a conversation of
+ * a task is about once more.
  */
-export function AskAgain(taskID: string): $CancellablePromise<void> {
-    return $Call.ByID(247314225, taskID);
+export function AskAgain(taskID: string, stage: string): $CancellablePromise<void> {
+    return $Call.ByID(247314225, taskID, stage);
 }
 
 /**
@@ -89,18 +89,18 @@ export function BackToStage(taskID: string, stage: string): $CancellablePromise<
 
 /**
  * CheckAgain reads the real state of a task again after the user sorted out
- * what the app found otherwise than it expected.
+ * what the app found otherwise than it expected in the conversation stage.
  */
-export function CheckAgain(taskID: string): $CancellablePromise<void> {
-    return $Call.ByID(1369392222, taskID);
+export function CheckAgain(taskID: string, stage: string): $CancellablePromise<void> {
+    return $Call.ByID(1369392222, taskID, stage);
 }
 
 /**
  * CleanAndStartStep throws away every change of the worktree of a step blocked
  * by a dirty one and prepares it again.
  */
-export function CleanAndStartStep(taskID: string): $CancellablePromise<void> {
-    return $Call.ByID(4154159802, taskID);
+export function CleanAndStartStep(taskID: string, step: number): $CancellablePromise<void> {
+    return $Call.ByID(4154159802, taskID, step);
 }
 
 /**
@@ -170,11 +170,11 @@ export function DiscardStage(taskID: string, stage: string): $CancellablePromise
 }
 
 /**
- * DiscardStep throws away the conversation of the current step and starts it
- * over, optionally cleaning its worktree first.
+ * DiscardStep throws away the conversation of a step and starts it over,
+ * optionally cleaning its worktree first.
  */
-export function DiscardStep(taskID: string, cleanWorktree: boolean): $CancellablePromise<void> {
-    return $Call.ByID(216385730, taskID, cleanWorktree);
+export function DiscardStep(taskID: string, step: number, cleanWorktree: boolean): $CancellablePromise<void> {
+    return $Call.ByID(216385730, taskID, step, cleanWorktree);
 }
 
 /**
@@ -210,18 +210,19 @@ export function Interrupt(taskID: string, stage: string): $CancellablePromise<vo
 }
 
 /**
- * OpenFileInEditor opens one file of the worktree of a task in the editor, in
- * the window of that worktree.
+ * OpenFileInEditor opens one file of the worktree of a step of a task in the
+ * editor, in the window of that worktree; step 0 is the worktree of the task.
  */
-export function OpenFileInEditor(taskID: string, path: string): $CancellablePromise<void> {
-    return $Call.ByID(1486307698, taskID, path);
+export function OpenFileInEditor(taskID: string, step: number, path: string): $CancellablePromise<void> {
+    return $Call.ByID(1486307698, taskID, step, path);
 }
 
 /**
- * OpenInEditor opens the worktree of a task in the editor.
+ * OpenInEditor opens the worktree of a step of a task in the editor; step 0 is
+ * the worktree of the task.
  */
-export function OpenInEditor(taskID: string): $CancellablePromise<void> {
-    return $Call.ByID(1075572732, taskID);
+export function OpenInEditor(taskID: string, step: number): $CancellablePromise<void> {
+    return $Call.ByID(1075572732, taskID, step);
 }
 
 /**
@@ -245,6 +246,14 @@ export function OpenPRFindingInEditor(taskID: string, pass: number, $number: num
  */
 export function Pause(taskID: string, stage: string): $CancellablePromise<void> {
     return $Call.ByID(2312621456, taskID, stage);
+}
+
+/**
+ * PauseTask pauses a task in implementation: every session of its active steps
+ * stops, and no step starts until ResumeTask.
+ */
+export function PauseTask(taskID: string): $CancellablePromise<void> {
+    return $Call.ByID(3218081797, taskID);
 }
 
 /**
@@ -285,6 +294,14 @@ export function Resume(taskID: string, stage: string): $CancellablePromise<void>
 }
 
 /**
+ * ResumeTask lifts the pause of a task in implementation: the sessions of its
+ * active steps resume, and the steps released start.
+ */
+export function ResumeTask(taskID: string): $CancellablePromise<void> {
+    return $Call.ByID(1012394048, taskID);
+}
+
+/**
  * Retry clears the last error of a task and starts its process again.
  */
 export function Retry(taskID: string, stage: string): $CancellablePromise<void> {
@@ -302,8 +319,8 @@ export function RetryPR(taskID: string): $CancellablePromise<void> {
  * RetryStep prepares a blocked step again, which is what the user asks for
  * after fixing whatever git complained about.
  */
-export function RetryStep(taskID: string): $CancellablePromise<void> {
-    return $Call.ByID(3942932222, taskID);
+export function RetryStep(taskID: string, step: number): $CancellablePromise<void> {
+    return $Call.ByID(3942932222, taskID, step);
 }
 
 /**
@@ -323,11 +340,10 @@ export function ReviewPRMyself(taskID: string): $CancellablePromise<void> {
 }
 
 /**
- * ReviewStepMyself takes the review of the current step of a task back from
- * the agent.
+ * ReviewStepMyself takes the review of a step of a task back from the agent.
  */
-export function ReviewStepMyself(taskID: string): $CancellablePromise<void> {
-    return $Call.ByID(4291051464, taskID);
+export function ReviewStepMyself(taskID: string, step: number): $CancellablePromise<void> {
+    return $Call.ByID(4291051464, taskID, step);
 }
 
 /**

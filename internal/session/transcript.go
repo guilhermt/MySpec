@@ -85,6 +85,8 @@ const (
 	AppOpen             AppKind = "open"              // open the pull request
 	AppPRPass           AppKind = "pr_pass"           // the next pass of the pull request review
 	AppApply            AppKind = "apply"             // apply the approved findings
+	AppConflict         AppKind = "conflict"          // resolve the conflict of the step with the branch of the task
+	AppResolutionPass   AppKind = "resolution_pass"   // the pass of the step reviewer over the resolution of a conflict
 )
 
 // AppMessage is a message the app sends the agent on the user's behalf.
@@ -94,7 +96,7 @@ type AppMessage struct {
 	Pass   int // report, pass, pr_pass, again
 	Round  int // report: the round; correction: the attempt
 	Rounds int // report: MaxReviewRounds; correction: MaxCorrections
-	Count  int // report: findings (-1 unknown); correction: problems; apply: approved findings
+	Count  int // report: findings (-1 unknown); correction: problems; apply: approved findings; conflict and resolution_pass: files in conflict
 }
 
 // AssistantEntry is one content block of an assistant message.
@@ -269,6 +271,8 @@ const (
 	MarkerChecksRead        MarkerType = "checks_read"
 	MarkerDraftApproved     MarkerType = "draft_approved"
 	MarkerChangesApproved   MarkerType = "changes_approved"
+	MarkerConflict          MarkerType = "conflict"
+	MarkerConflictResolved  MarkerType = "conflict_resolved"
 	MarkerPaused            MarkerType = "paused"
 	MarkerPlanInvalid       MarkerType = "plan_invalid"
 	MarkerDivergence        MarkerType = "divergence"
@@ -357,6 +361,7 @@ type MarkerEntry struct {
 	Conflict bool          `json:"conflict"` // checks_read
 	Title    string        `json:"title"`    // draft_approved
 	Files    int           `json:"files"`    // changes_approved
+	Paths    []string      `json:"paths"`    // conflict: the paths in conflict; conflict_resolved carries their number in Count
 	Problems []PlanProblem `json:"problems"` // plan_invalid
 
 	Divergence *divergence.Mark `json:"divergence,omitempty"` // divergence: what the app expected and found otherwise

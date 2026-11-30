@@ -2,8 +2,42 @@ import type { DeletionLine, DeletionPreviewProps } from "@/components/system/Del
 import { ICONS } from "@/components/system/icons";
 import { taskSessions } from "@/features/sidebar/sessions";
 import { displayPath, displayPaths } from "@/lib/paths";
-import { counted, lowerFirst } from "@/lib/situations";
-import { asTaskMode, type DeletePreview, type Step, type TaskSummary } from "@/lib/wails";
+import { counted, listed, lowerFirst } from "@/lib/situations";
+import {
+  asTaskMode,
+  asTaskStage,
+  type DeletePreview,
+  type Step,
+  type TaskSummary,
+} from "@/lib/wails";
+
+/** stepTurns is the roles of a step whose turn runs, with the step named when more than one is active. */
+function stepTurns(task: TaskSummary): string[] {
+  const steps = task.steps ?? [];
+  const active = task.activeSteps ?? [];
+  const several = active.length > 1;
+  return steps.flatMap((step) => {
+    const suffix = several ? ` of step ${step.number}` : "";
+    return [
+      step.implementer?.turnRunning ? `implementer${suffix}` : "",
+      step.reviewer?.turnRunning ? `reviewer${suffix}` : "",
+    ].filter((role) => role !== "");
+  });
+}
+
+/**
+ * uncommittedFiles is how many uncommitted files the deletion of a task would lose: the worktree of
+ * the task and the places of its steps together.
+ */
+export function uncommittedFiles(preview: DeletePreview): number {
+  const own = preview.worktree?.dirty ? preview.worktree.files : 0;
+  return (preview.steps ?? []).reduce((sum, place) => sum + place.files, own);
+}
+
+/** unreadPlaces reports whether git could not read the place of some step. */
+export function unreadPlaces(preview: DeletePreview): boolean {
+  return (preview.steps ?? []).some((place) => place.error !== "");
+}
 
 /** PreviewReading is the reading of what a deletion destroys: under way, done or failed. */
 export type PreviewReading =
@@ -13,6 +47,9 @@ export type PreviewReading =
 
 /** interruptedSessions are the conversations of the task with a turn running, by the role that speaks in them. */
 export function interruptedSessions(task: TaskSummary): string[] {
+  if (asTaskStage(task.stage) === "implementation") {
+    return stepTurns(task);
+  }
   return taskSessions(task)
     .filter((session) => session.working)
     .map((session) => lowerFirst(session.role));
@@ -23,33 +60,53 @@ export function interruptedSentence(role: string): string {
   return `The ${role}'s answer in progress is interrupted.`;
 }
 
-// worktreeLines is the line of the worktree: removed, with the uncommitted files git counted, or
-// unreadable, with what git said, in place of the count it couldn't make.
+// worktreeLines is the line of the worktree: removed, with the uncommitted files git counted in
+// every place it could read, or unreadable, with what git said, in place of the count it couldn't
+// make. The places of the steps git read keep their line when the worktree of the task is unread.
 function worktreeLines(preview: DeletePreview): DeletionLine[] {
   const worktree = preview.worktree;
-  if (worktree === null) {
-    return [];
-  }
-  if (worktree.error !== "") {
-    return [
-      {
+  const places = preview.steps ?? [];
+  const unread: DeletionLine[] = places
+    .filter((place) => place.error !== "")
+    .map((place) => ({
+      icon: "blocked",
+      text: `Couldn't read the worktree of step ${place.step}`,
+      detail: `${displayPaths(place.error)}. Deleting still removes it.`,
+    }));
+  const readable = places.filter((place) => place.error === "");
+  const files = uncommittedFiles(preview);
+  const tag = files > 0 ? { tag: counted(files, "uncommitted file") } : {};
+  const steps = `step${readable.length === 1 ? "" : "s"} ${listed(readable.map((place) => String(place.step)))}`;
+  const ownRead = worktree !== null && worktree.error === "";
+  const lines: DeletionLine[] = [];
+  if (ownRead) {
+    lines.push({
+      icon: ICONS.folder,
+      text:
+        readable.length === 0
+          ? "The worktree is removed"
+          : `The worktree and the worktree${readable.length === 1 ? "" : "s"} of ${steps} are removed`,
+      ...tag,
+      detail: displayPath(worktree.path),
+      detailMono: true,
+    });
+  } else {
+    if (worktree !== null) {
+      lines.push({
         icon: "blocked",
         text: "Couldn't read the worktree",
         detail: `${displayPaths(worktree.error)}. Deleting still removes it.`,
-      },
-    ];
+      });
+    }
+    if (readable.length > 0) {
+      lines.push({
+        icon: ICONS.folder,
+        text: `The worktree${readable.length === 1 ? "" : "s"} of ${steps} ${readable.length === 1 ? "is" : "are"} removed`,
+        ...tag,
+      });
+    }
   }
-  return [
-    {
-      icon: ICONS.folder,
-      text: "The worktree is removed",
-      ...(worktree.dirty && worktree.files > 0
-        ? { tag: `${counted(worktree.files, "uncommitted file")}` }
-        : {}),
-      detail: displayPath(worktree.path),
-      detailMono: true,
-    },
-  ];
+  return [...lines, ...unread];
 }
 
 function branchLine(preview: DeletePreview): DeletionLine[] {
@@ -144,11 +201,25 @@ export interface DiscardStepTexts {
   readError: string | null;
 }
 
-/** checkboxDescription says what the Also clean the worktree box does, checked or not, from what the worktree holds. */
-export function checkboxDescription(reading: PreviewReading, clean: boolean): string {
-  if (reading.kind === "ready") {
-    const worktree = reading.preview.worktree;
-    const files = worktree?.dirty ? worktree.files : 0;
+// stepFiles is how many uncommitted files the place of a step holds, null when it can't be told: the
+// place has no reading, or git couldn't read it. A step with no place of its own, from before
+// the places, holds what the worktree of the task holds.
+function stepFiles(preview: DeletePreview, step: Step): number | null {
+  const place = (preview.steps ?? []).find((each) => each.step === step.number);
+  if (place !== undefined) {
+    return place.error === "" ? place.files : null;
+  }
+  const worktree = preview.worktree;
+  if (worktree?.error !== undefined && worktree.error !== "") {
+    return null;
+  }
+  return worktree?.dirty ? worktree.files : 0;
+}
+
+/** checkboxDescription says what the Also clean the worktree box does, checked or not, from what the worktree of the step holds. */
+export function checkboxDescription(reading: PreviewReading, clean: boolean, step: Step): string {
+  const files = reading.kind === "ready" ? stepFiles(reading.preview, step) : null;
+  if (files !== null) {
     if (files === 0) {
       return "The worktree has no uncommitted changes.";
     }
@@ -186,7 +257,7 @@ export function discardStepTexts(
     title: `Discard ${subject} and start over?`,
     body,
     confirm: oneShot ? "Discard the implementation" : "Discard step",
-    checkboxDescription: checkboxDescription(reading, clean),
+    checkboxDescription: checkboxDescription(reading, clean, step),
     readError:
       reading.kind === "failed"
         ? `Couldn't count the uncommitted files: ${displayPaths(reading.error)}`

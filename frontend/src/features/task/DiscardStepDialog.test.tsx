@@ -10,6 +10,7 @@ import {
   makeRunningTask,
   makeState,
   makeStep,
+  makeStepImplementer,
   makeStepReviewer,
   makeTask,
 } from "@/test/wails-mock";
@@ -26,7 +27,12 @@ function previewing(preview: Partial<DeletePreview>) {
 }
 
 function dialog(onOpenChange = vi.fn(), overrides: Partial<Step> = {}, taskOverrides = {}) {
-  const step = makeStep({ number: 3, status: "awaiting_review", ...overrides });
+  const step = makeStep({
+    number: 3,
+    status: "awaiting_review",
+    worktreePath: WORKTREE.path,
+    ...overrides,
+  });
   const task = makeTask({
     stage: "implementation",
     steps: [step],
@@ -53,7 +59,7 @@ describe("DiscardStepDialog", () => {
     expect(await screen.findByRole("checkbox", { name: "Also clean the worktree" })).toBeChecked();
     await user.click(screen.getByRole("button", { name: "Discard step" }));
 
-    expect(api.discardStep).toHaveBeenCalledWith("task-1", true);
+    expect(api.discardStep).toHaveBeenCalledWith("task-1", 3, true);
   });
 
   it("leaves the worktree alone when the user unchecks the box", async () => {
@@ -63,7 +69,7 @@ describe("DiscardStepDialog", () => {
     await user.click(await screen.findByRole("checkbox", { name: "Also clean the worktree" }));
     await user.click(screen.getByRole("button", { name: "Discard step" }));
 
-    expect(api.discardStep).toHaveBeenCalledWith("task-1", false);
+    expect(api.discardStep).toHaveBeenCalledWith("task-1", 3, false);
   });
 
   it("counts the uncommitted files in the description of the box, which changes with it", async () => {
@@ -116,11 +122,11 @@ describe("DiscardStepDialog", () => {
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Discard step" }));
 
-    expect(api.discardStep).toHaveBeenCalledWith("task-1", true);
+    expect(api.discardStep).toHaveBeenCalledWith("task-1", 3, true);
   });
 
   it("asks nothing of git for a task without a worktree", async () => {
-    dialog(vi.fn(), {}, { worktreePath: "" });
+    dialog(vi.fn(), { worktreePath: "" }, { worktreePath: "" });
 
     expect(await screen.findByText("The worktree has no uncommitted changes.")).toBeVisible();
     expect(api.previewDelete).not.toHaveBeenCalled();
@@ -159,11 +165,38 @@ describe("DiscardStepDialog", () => {
 
   it("says the answer in progress that is interrupted", async () => {
     previewing({});
-    dialog(vi.fn(), {}, { sessionStatus: "working" });
+    dialog(vi.fn(), { implementer: makeStepImplementer({ turnRunning: true }) });
 
     expect(
       await screen.findByText("The implementer's answer in progress is interrupted."),
     ).toBeVisible();
+  });
+
+  it("counts the files of the place of the step, not the ones of the other step", async () => {
+    previewing({
+      worktree: { ...WORKTREE, files: 9 },
+      steps: [
+        { step: 3, path: "/wt/step-3", files: 2, error: "" },
+        { step: 4, path: "/wt/step-4", files: 5, error: "" },
+      ],
+    });
+    const { user } = dialog(vi.fn(), { worktreePath: "/wt/step-3" });
+
+    const box = await screen.findByRole("checkbox", { name: "Also clean the worktree" });
+    expect(box).toHaveAccessibleDescription("Discards the 2 uncommitted files in the worktree.");
+    await user.click(box);
+    expect(box).toHaveAccessibleDescription(
+      "The 2 uncommitted files stay, and the step starts blocked until the worktree is clean.",
+    );
+  });
+
+  it("says nothing of the count when git couldn't read the place of the step", async () => {
+    previewing({ steps: [{ step: 3, path: "/wt/step-3", files: 0, error: "locked" }] });
+    dialog(vi.fn(), { worktreePath: "/wt/step-3" });
+
+    expect(
+      await screen.findByRole("checkbox", { name: "Also clean the worktree" }),
+    ).toHaveAccessibleDescription("Discards every uncommitted change in the worktree.");
   });
 
   it("closes and asks for the focus on the task once the step starts over", async () => {
@@ -292,7 +325,7 @@ describe("DiscardStepDialog", () => {
     expect(within(list).queryByText(/Other step/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Stop and discard" }));
 
-    await waitFor(() => expect(api.discardStep).toHaveBeenCalledWith("task-1", true));
+    await waitFor(() => expect(api.discardStep).toHaveBeenCalledWith("task-1", 3, true));
     expect(api.stopTasks).toHaveBeenCalledWith("task-1", "step:3", ["a"]);
   });
 });

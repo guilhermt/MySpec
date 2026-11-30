@@ -715,15 +715,27 @@ func (m *memDivergenceStore) PutDivergence(_ context.Context, row divergence.Row
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.rows[row.ItemID] = row
+	m.rows[row.ItemID+"|"+row.Stage] = row
 	return nil
 }
 
-func (m *memDivergenceStore) DeleteDivergence(_ context.Context, itemID string) error {
+func (m *memDivergenceStore) DeleteDivergence(_ context.Context, itemID, stage string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	delete(m.rows, itemID)
+	delete(m.rows, itemID+"|"+stage)
+	return nil
+}
+
+func (m *memDivergenceStore) DeleteDivergences(_ context.Context, itemID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for key, row := range m.rows {
+		if row.ItemID == itemID {
+			delete(m.rows, key)
+		}
+	}
 	return nil
 }
 

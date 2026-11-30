@@ -133,7 +133,7 @@ export function PRPane({ task, pr, tab }: PRPaneProps) {
               {...(onImplementer ? {} : { after: anchors })}
               {...(closed ? { readOnly: true } : {})}
               {...activityOf(pr)}
-              replyWaiting={screenSituationKindOf(task, tab) === "reply"}
+              replyWaiting={screenSituationKindOf(task, null, tab) === "reply"}
             />
             {request}
             <BackgroundWork

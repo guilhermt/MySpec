@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/guilhermt/myspec/internal/review"
+
 	"github.com/guilhermt/myspec/internal/divergence"
 	"github.com/guilhermt/myspec/internal/git"
 	"github.com/guilhermt/myspec/internal/prompts"
@@ -43,12 +45,12 @@ func (s *Service) Apply(ctx context.Context, id string) error {
 	if err = s.setPhase(ctx, id, prreview.PhaseApplying); err != nil {
 		return err
 	}
-	s.watch.Track(id, wt, true)
+	s.watch.Track(review.ItemKey(id), wt, true)
 	if err = s.sessions.SendFromApp(ctx, sessionKey(id), session.AppMessage{
 		Text: prreport.ApplyMessage(last.Number, prreview.ReportFindings(last.Findings)), Kind: session.AppApply, Count: len(approved),
 	}); err != nil {
 		// The fix never reached the agent: the findings are the user's again.
-		s.watch.Forget(id)
+		s.watch.Forget(review.ItemKey(id))
 		if backErr := s.setPhase(ctx, id, prreview.PhaseNone); backErr != nil {
 			s.log.Error("record review phase failed", "review", id, "error", backErr)
 		}
@@ -134,7 +136,7 @@ func (s *Service) evaluateApply(ctx context.Context, id string, wt worktree.Work
 	}
 	switch stored.Phase {
 	case prreview.PhaseApplying:
-		s.watch.Track(id, wt, idle)
+		s.watch.Track(review.ItemKey(id), wt, idle)
 		if idle {
 			s.evaluateApplied(ctx, stored, wt)
 		}
@@ -156,7 +158,7 @@ func (s *Service) evaluateApply(ctx context.Context, id string, wt worktree.Work
 // nothing left to change, as by hand after a missing commit, goes up as the
 // commit of the pass.
 func (s *Service) evaluateApplied(ctx context.Context, stored prreview.Review, wt worktree.Worktree) {
-	snap, read := s.watch.Refresh(stored.ID)
+	snap, read := s.watch.Refresh(review.ItemKey(stored.ID))
 	if !read || snap.Err != "" {
 		return
 	}
@@ -188,7 +190,7 @@ func (s *Service) evaluateApplied(ctx context.Context, stored prreview.Review, w
 // up to the pull request, which the app pushes itself.
 func (s *Service) evaluateCommit(ctx context.Context, stored prreview.Review, wt worktree.Worktree) {
 	// Decide on a reading newer than the turn, not on one the debounce owes.
-	snap, read := s.watch.Refresh(stored.ID)
+	snap, read := s.watch.Refresh(review.ItemKey(stored.ID))
 	if !read || snap.Err != "" {
 		return
 	}
@@ -197,7 +199,7 @@ func (s *Service) evaluateCommit(ctx context.Context, stored prreview.Review, wt
 			s.log.Error("record review phase failed", "review", stored.ID, "error", err)
 			return
 		}
-		s.watch.Track(stored.ID, wt, true)
+		s.watch.Track(review.ItemKey(stored.ID), wt, true)
 		s.diverge(ctx, stored, divergence.KindCommitMissing, divergence.Facts{
 			Branch: stored.HeadBranch, Commit: task.ShortSHA(s.commitBaseOf(stored)), Files: snap.Total,
 		})
@@ -224,7 +226,7 @@ func (s *Service) commitMade(ctx context.Context, stored prreview.Review, wt wor
 	}
 	s.clearDivergence(ctx, id)
 	s.markCommit(ctx, id, wt, head, stored.Number)
-	s.watch.Forget(id)
+	s.watch.Forget(review.ItemKey(id))
 	s.log.Info("review commit made", "review", id, "commit", head)
 	s.notify(id)
 	s.spawnPush(id)

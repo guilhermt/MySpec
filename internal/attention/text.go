@@ -539,6 +539,14 @@ func divergenceBody(d divergence.Divergence, step int) string {
 		return "MySpec couldn't push " + f.Branch + ": origin has commits it doesn't."
 	case divergence.KindDraftsUnreadable:
 		return "drafts.md still can't be read" + reasonPart(f.Reason)
+	case divergence.KindConflictUnresolved:
+		files := "1 file"
+		if len(f.Conflicts) != 1 {
+			files = fmt.Sprintf("%d files", len(f.Conflicts))
+		}
+		return fmt.Sprintf("Step %d: the conflict is still there in %s.", step, files)
+	case divergence.KindMergeFailed:
+		return fmt.Sprintf("Step %d: its commit couldn't go onto the branch of the task%s", step, reasonPart(f.Reason))
 	default:
 		return "The work isn't as MySpec expected."
 	}

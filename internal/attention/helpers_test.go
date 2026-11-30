@@ -48,6 +48,9 @@ func stageInput(stage task.Stage, a task.Artifacts, sum ...session.Summary) atte
 // second one when one is given.
 func stepInput(second flow.StepState, sum ...session.Summary) attention.Input {
 	second.Step = task.Step{Number: 2, File: "2-login-form.md", Title: "Login form"}
+	if len(sum) > 0 {
+		second.ImplementerStage, second.Implementer = session.StepStage(2), sum[0]
+	}
 	in := attention.Input{
 		Task: task.Task{ID: taskID, Name: taskName, Stage: task.StageImplementation},
 		Steps: []flow.StepState{
@@ -58,9 +61,6 @@ func stepInput(second flow.StepState, sum ...session.Summary) attention.Input {
 			second,
 		},
 		Sessions: map[session.Key]session.Summary{},
-	}
-	if len(sum) > 0 {
-		in.Sessions[session.Key{TaskID: taskID, Stage: session.StepStage(2)}] = sum[0]
 	}
 	return in
 }

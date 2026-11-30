@@ -37,12 +37,16 @@ import {
   answerQuestionInPlace,
   interrupt,
   resumeInPlace,
+  resumeTaskInPlace,
   sendMessageInPlace,
   setSessionModel,
 } from "@/store/actions";
-import { useAppStore, useAttachments, useDraft } from "@/store/app-store";
+import { useAppStore, useAttachments, useDraft, useTask } from "@/store/app-store";
 
 const NO_CHOICES: QuestionChoices = {};
+
+/** STEP_STAGE matches the conversations of a step, its implementer and its reviewer. */
+const STEP_STAGE = /^step(_review)?:\d+$/;
 const NO_CHIPS: QuickReply[] = [];
 const NO_STARTERS: readonly ComposerStarter[] = [];
 
@@ -169,6 +173,9 @@ export function Composer({
 
   const who = context.who ?? (voiceInSentence(voiceOf(stage)) || "agent");
   const paused = asSessionStatus(session.sessionStatus) === "paused";
+  // A conversation of a step of a paused task is held by the pause of the task: sending lifts it,
+  // which resumes every step, never this session alone.
+  const taskPaused = (useTask(taskId)?.pausedAt ?? "") !== "" && STEP_STAGE.test(stage);
   const turnRunning = session.turnRunning;
   const empty = draft.trim() === "" && attachments.length === 0;
   const placeholder = placeholderOf({
@@ -185,15 +192,18 @@ export function Composer({
     who,
   });
 
-  // deliver sends a text as a message, resuming a paused session first, and stops there when it
-  // doesn't resume; the text of the field stays until it is sent.
+  // deliver sends a text as a message, resuming a paused session (or the paused task of a step)
+  // first, and stops there when it doesn't resume; the text of the field stays until it is sent.
   const deliver = async (text: string, clears: boolean) => {
     setSending(true);
     setError("");
     const sent = clears ? attachments : [];
     const failure =
-      (paused ? await resumeInPlace(taskId, stage) : "") ||
-      (await sendMessageInPlace(taskId, stage, text, sent));
+      (taskPaused
+        ? await resumeTaskInPlace(taskId)
+        : paused
+          ? await resumeInPlace(taskId, stage)
+          : "") || (await sendMessageInPlace(taskId, stage, text, sent));
     setSending(false);
     setError(failure);
     if (failure === "" && clears) {

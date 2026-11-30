@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/guilhermt/myspec/internal/review"
+
 	"github.com/guilhermt/myspec/internal/divergence"
 	"github.com/guilhermt/myspec/internal/prreport"
 	"github.com/guilhermt/myspec/internal/prreview"
@@ -50,7 +52,7 @@ func (s *Service) diverge(ctx context.Context, stored prreview.Review, kind dive
 // clearDivergence ends the divergence of a review, only when it is one of
 // kinds if any are given.
 func (s *Service) clearDivergence(ctx context.Context, id string, kinds ...divergence.Kind) {
-	if err := s.divergences.Clear(ctx, id, kinds...); err != nil {
+	if err := s.divergences.Clear(ctx, id, session.ReviewStage, kinds...); err != nil {
 		s.log.Error("clear divergence failed", "review", id, "error", err)
 	}
 }
@@ -67,7 +69,7 @@ func (s *Service) reopen(ctx context.Context, d divergence.Divergence) {
 // what the user asks for after sorting a divergence out by hand. A push the
 // remote rejected is tried again. It returns at once.
 func (s *Service) CheckAgain(ctx context.Context, id string) error {
-	d, ok := s.divergences.Get(id)
+	d, ok := s.divergences.Get(id, session.ReviewStage)
 	if !ok {
 		return fmt.Errorf("check review %s again: %w", id, ErrNoDivergence)
 	}
@@ -89,7 +91,7 @@ func (s *Service) AskAgain(ctx context.Context, id string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	d, ok := s.divergences.Get(id)
+	d, ok := s.divergences.Get(id, session.ReviewStage)
 	if !ok {
 		return fmt.Errorf("ask review %s again: %w", id, ErrNoDivergence)
 	}
@@ -113,7 +115,7 @@ func (s *Service) Adopt(ctx context.Context, id, choice string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	d, ok := s.divergences.Get(id)
+	d, ok := s.divergences.Get(id, session.ReviewStage)
 	if !ok {
 		return fmt.Errorf("adopt in review %s: %w", id, ErrNoDivergence)
 	}
@@ -141,7 +143,7 @@ func (s *Service) askReportAgain(ctx context.Context, d divergence.Divergence) e
 	if !sum.Idle {
 		return fmt.Errorf("ask review %s again: %w", d.ItemID, ErrBusy)
 	}
-	if err = s.divergences.Clear(ctx, d.ItemID, reportKinds...); err != nil {
+	if err = s.divergences.Clear(ctx, d.ItemID, session.ReviewStage, reportKinds...); err != nil {
 		return err
 	}
 	// The same pass, with the same instructions: the reviewer is asked for the
@@ -191,7 +193,7 @@ func (s *Service) askCommitAgain(ctx context.Context, d divergence.Divergence) e
 		return fmt.Errorf("ask review %s again: %w", d.ItemID, err)
 	}
 	ref := stored.Reference(repo.FullName())
-	snap, read := s.watch.Snapshot(d.ItemID)
+	snap, read := s.watch.Snapshot(review.ItemKey(d.ItemID))
 	if stored.Phase != prreview.PhaseApplying || !read || !snap.Ready() {
 		return fmt.Errorf("ask review %s again about the commit: %w", ref, ErrNotReady)
 	}
@@ -202,7 +204,7 @@ func (s *Service) askCommitAgain(ctx context.Context, d divergence.Divergence) e
 	if !sum.Idle {
 		return fmt.Errorf("ask review %s again: %w", ref, ErrBusy)
 	}
-	if err = s.divergences.Clear(ctx, d.ItemID, divergence.KindCommitMissing); err != nil {
+	if err = s.divergences.Clear(ctx, d.ItemID, session.ReviewStage, divergence.KindCommitMissing); err != nil {
 		return err
 	}
 	if err = s.askCommit(ctx, stored, wt, ref, snap.Total); err != nil {
@@ -231,7 +233,7 @@ func (s *Service) askApplyAgain(ctx context.Context, d divergence.Divergence) er
 	if !sum.Idle {
 		return fmt.Errorf("ask review %s again: %w", d.ItemID, ErrBusy)
 	}
-	if err = s.divergences.Clear(ctx, d.ItemID, divergence.KindNoChanges); err != nil {
+	if err = s.divergences.Clear(ctx, d.ItemID, session.ReviewStage, divergence.KindNoChanges); err != nil {
 		return err
 	}
 	err = s.sessions.SendFromApp(ctx, sessionKey(d.ItemID), session.AppMessage{
@@ -242,7 +244,7 @@ func (s *Service) askApplyAgain(ctx context.Context, d divergence.Divergence) er
 		s.reopen(ctx, d)
 		return err
 	}
-	s.watch.Track(d.ItemID, wt, false)
+	s.watch.Track(review.ItemKey(d.ItemID), wt, false)
 	s.log.Info("review fixes asked again", "review", d.ItemID, "pass", last.Number)
 	s.notify(d.ItemID)
 	return nil
@@ -262,10 +264,10 @@ func (s *Service) adoptNoChanges(ctx context.Context, d divergence.Divergence) e
 	if err := s.setPhase(ctx, d.ItemID, prreview.PhaseNone); err != nil {
 		return err
 	}
-	if err := s.divergences.Clear(ctx, d.ItemID, divergence.KindNoChanges); err != nil {
+	if err := s.divergences.Clear(ctx, d.ItemID, session.ReviewStage, divergence.KindNoChanges); err != nil {
 		return err
 	}
-	s.watch.Forget(d.ItemID)
+	s.watch.Forget(review.ItemKey(d.ItemID))
 	s.log.Info("review pass adopted as applied", "review", d.ItemID, "pass", stored.ReportedPass)
 	s.notify(d.ItemID)
 	return nil

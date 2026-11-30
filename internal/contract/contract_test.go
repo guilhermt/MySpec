@@ -56,7 +56,7 @@ func TestTheContractOfEachRole(t *testing.T) {
 			"step push", commit,
 			[]contract.Action{act(contract.KindPush, "push")},
 			true,
-			"This is outside what this stage does: MySpec pushes task/x itself when it opens the pull request.",
+			"This is outside what this stage does: MySpec pushes the branch of the task itself when it opens the pull request.",
 		},
 		{
 			"step amend", commit,
@@ -211,7 +211,7 @@ func TestTheContractOfEachRole(t *testing.T) {
 			"the first action outside decides", commit,
 			[]contract.Action{act(contract.KindLocal, "add"), act(contract.KindPush, "push"), act(contract.KindTag, "tag")},
 			true,
-			"This is outside what this stage does: MySpec pushes task/x itself when it opens the pull request.",
+			"This is outside what this stage does: MySpec pushes the branch of the task itself when it opens the pull request.",
 		},
 	}
 	for _, tc := range cases {

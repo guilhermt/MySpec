@@ -93,6 +93,7 @@ func TestCreateTaskAddsTheTaskToTheState(t *testing.T) {
 		Steps:         []bindings.Step{},
 		PlanProblems:  []bindings.PlanProblem{},
 		Situations:    []bindings.Situation{},
+		ActiveSteps:   []int{},
 		Models:        startedTaskModels(models.Factory()),
 		Conversations: got.Conversations,
 		CreatedAt:     got.CreatedAt,
@@ -878,13 +879,13 @@ func TestTheWaysOutOfADivergenceReportWhatTheUserGotWrong(t *testing.T) {
 	f, _, id := createdTask(t)
 
 	const nothing = "There is nothing out of place in this task any more."
-	if err := f.tasks.CheckAgain(id); err == nil || err.Error() != nothing {
+	if err := f.tasks.CheckAgain(id, "step:1"); err == nil || err.Error() != nothing {
 		t.Errorf("CheckAgain() error = %v, want %q", err, nothing)
 	}
-	if err := f.tasks.AskAgain(id); err == nil || err.Error() != nothing {
+	if err := f.tasks.AskAgain(id, "step:1"); err == nil || err.Error() != nothing {
 		t.Errorf("AskAgain() error = %v, want %q", err, nothing)
 	}
-	if err := f.tasks.Adopt(id, ""); err == nil || err.Error() != nothing {
+	if err := f.tasks.Adopt(id, "step:1", ""); err == nil || err.Error() != nothing {
 		t.Errorf("Adopt() error = %v, want %q", err, nothing)
 	}
 }
@@ -1071,11 +1072,16 @@ func TestPlanWrittenReachesImplementation(t *testing.T) {
 	if summary.CurrentStep != 1 {
 		t.Errorf("currentStep = %d, want 1", summary.CurrentStep)
 	}
-	wt := worktree.Path(f.dataDir, "dev", "web", "login-screen")
+	place := worktree.Path(f.dataDir, "dev", "web", "login-screen_step-1")
+	implementer := summary.Steps[0].Implementer
+	if implementer == nil || implementer.SessionStage != "step:1" {
+		t.Fatalf("implementer = %+v, want the conversation of step 1", implementer)
+	}
 	want := []bindings.Step{
 		{
 			Number: 1, File: "1-first.md", Title: "First",
-			Status: "awaiting_review", WorktreePath: wt,
+			Status: "awaiting_review", WorktreePath: place, Branch: "login-screen_step-1",
+			Implementer: implementer, Conflicts: []string{},
 			// The step wrote hello.txt and nobody has staged it yet.
 			Review: &bindings.Review{
 				Files: []bindings.ReviewFile{{Path: "hello.txt", Kind: "untracked"}},
@@ -1086,7 +1092,7 @@ func TestPlanWrittenReachesImplementation(t *testing.T) {
 		},
 		{
 			Number: 2, File: "2-second.md", Title: "Second",
-			Status: "not_started", WorktreePath: wt,
+			Status: "not_started", Conflicts: []string{},
 			Model: "claude-opus-5-5[1m]", Effort: "high", ModelEditable: true,
 			ReviewMode: "manual", ReviewModeEditable: true, Reports: []bindings.StepReport{},
 		},
@@ -1096,18 +1102,25 @@ func TestPlanWrittenReachesImplementation(t *testing.T) {
 	}
 }
 
-func TestAStepRunsInTheWorktreeOfItsTask(t *testing.T) {
+func TestAStepRunsInAWorktreeOfItsOwn(t *testing.T) {
 	t.Parallel()
 
 	f, clone, id := plannedTask(t)
 	step := f.waitReviewed(t, id, 1)
 
-	wt := worktree.Path(f.dataDir, "dev", "web", "login-screen")
+	taskWT := worktree.Path(f.dataDir, "dev", "web", "login-screen")
+	wt := worktree.Path(f.dataDir, "dev", "web", "login-screen_step-1")
 	if step.WorktreePath != wt {
-		t.Errorf("worktreePath = %q, want %q", step.WorktreePath, wt)
+		t.Errorf("worktreePath = %q, want the place of the step %q", step.WorktreePath, wt)
 	}
 	if _, err := os.Stat(wt); err != nil {
-		t.Errorf("Stat(%s) = %v, want the worktree to exist", wt, err)
+		t.Errorf("Stat(%s) = %v, want the place to exist", wt, err)
+	}
+	if _, err := os.Stat(taskWT); err != nil {
+		t.Errorf("Stat(%s) = %v, want the worktree of the task to exist too", taskWT, err)
+	}
+	if !hasBranch(t, clone, "login-screen_step-1") {
+		t.Error("the branch of the place does not exist in the repository")
 	}
 	if !hasBranch(t, clone, "login-screen") {
 		t.Error("the branch of the task does not exist in the repository")
@@ -1143,7 +1156,7 @@ func TestDiscardingAStepBlocksOnTheWorkItLeftBehind(t *testing.T) {
 
 	// The step wrote hello.txt, so its worktree is dirty and starting over
 	// without cleaning it cannot go through.
-	if err := f.tasks.DiscardStep(id, false); err != nil {
+	if err := f.tasks.DiscardStep(id, 1, false); err != nil {
 		t.Fatalf("DiscardStep(%s, false) = %v, want nil", id, err)
 	}
 	step := f.waitStep(t, id, 1, "blocked")
@@ -1154,13 +1167,13 @@ func TestDiscardingAStepBlocksOnTheWorkItLeftBehind(t *testing.T) {
 		t.Errorf("detail = %q, want it to name the file git listed", step.Block.Detail)
 	}
 
-	if err := f.tasks.CleanAndStartStep(id); err != nil {
+	if err := f.tasks.CleanAndStartStep(id, 1); err != nil {
 		t.Fatalf("CleanAndStartStep(%s) = %v, want nil", id, err)
 	}
 	f.waitReviewed(t, id, 1)
 
 	// The new session ran the step file again, in the cleaned worktree.
-	path := filepath.Join(worktree.Path(f.dataDir, "dev", "web", "login-screen"), "hello.txt")
+	path := filepath.Join(worktree.Path(f.dataDir, "dev", "web", "login-screen_step-1"), "hello.txt")
 	if _, err := os.Stat(path); err != nil {
 		t.Errorf("Stat(%s) = %v, want the file written again", path, err)
 	}
@@ -1179,18 +1192,18 @@ func TestStepOperationsReportWhatTheUserGotWrong(t *testing.T) {
 	}{
 		{
 			name: "retry a step that is not blocked",
-			call: func() error { return f.tasks.RetryStep(id) },
+			call: func() error { return f.tasks.RetryStep(id, 1) },
 			want: "The step isn't blocked.",
 		},
 		{
 			name: "clean a step that is not blocked by a dirty worktree",
-			call: func() error { return f.tasks.CleanAndStartStep(id) },
+			call: func() error { return f.tasks.CleanAndStartStep(id, 1) },
 			want: "The worktree isn't what blocks the step.",
 		},
 		{
 			// The task runs its steps in the mode it was created with, manual.
 			name: "take over the review of a step the agent isn't reviewing",
-			call: func() error { return f.tasks.ReviewStepMyself(id) },
+			call: func() error { return f.tasks.ReviewStepMyself(id, 1) },
 			want: "The agent isn't reviewing this step.",
 		},
 		{
@@ -1247,14 +1260,14 @@ func TestOpenInEditorOpensTheWorktreeOfTheTask(t *testing.T) {
 	t.Parallel()
 
 	f, _, id := createdTask(t)
-	if err := f.tasks.OpenInEditor(id); err == nil || err.Error() != "The worktree doesn't exist yet." {
+	if err := f.tasks.OpenInEditor(id, 0); err == nil || err.Error() != "The worktree doesn't exist yet." {
 		t.Errorf("OpenInEditor() error = %v, want the missing worktree notice", err)
 	}
 
 	planned, _, plannedID := plannedTask(t)
 	planned.waitStep(t, plannedID, 1, "awaiting_review")
 
-	if err := planned.tasks.OpenInEditor(plannedID); err != nil {
+	if err := planned.tasks.OpenInEditor(plannedID, 0); err != nil {
 		t.Fatalf("OpenInEditor(%s) = %v, want nil", plannedID, err)
 	}
 	want := []string{worktree.Path(planned.dataDir, "dev", "web", "login-screen")}
@@ -1271,7 +1284,7 @@ func TestApprovingAStepSendsTheCommitPromptToTheAgent(t *testing.T) {
 	f.waitReviewed(t, id, 1)
 
 	// The step wrote hello.txt; staging it is the user reading it.
-	wt := worktree.Path(f.dataDir, "dev", "web", "login-screen")
+	wt := worktree.Path(f.dataDir, "dev", "web", "login-screen_step-1")
 	gittest.Run(t, wt, "add", "hello.txt")
 
 	step := f.waitStep(t, id, 1, "ready_to_approve")
@@ -1285,7 +1298,7 @@ func TestApprovingAStepSendsTheCommitPromptToTheAgent(t *testing.T) {
 		t.Errorf("review mismatch (-want +got):\n%s", diff)
 	}
 
-	if err := f.tasks.ApproveStep(id); err != nil {
+	if err := f.tasks.ApproveStep(id, 1); err != nil {
 		t.Fatalf("ApproveStep(%s) = %v, want nil", id, err)
 	}
 	// The fake agent answers without committing, so the branch stays where it
@@ -1311,7 +1324,7 @@ func TestApprovingAStepThatIsNotWholeReadTellsTheUser(t *testing.T) {
 	// The step wrote a file nobody has staged: there is nothing to approve.
 	f.waitReviewed(t, id, 1)
 
-	err := f.tasks.ApproveStep(id)
+	err := f.tasks.ApproveStep(id, 1)
 	if err == nil || err.Error() != "Stage every changed file before approving." {
 		t.Errorf("ApproveStep() error = %v, want the unfinished review notice", err)
 	}
@@ -1326,7 +1339,7 @@ func TestOpenFileInEditorOpensTheFileInTheWindowOfTheWorktree(t *testing.T) {
 	f, _, id := plannedTask(t)
 	f.waitReviewed(t, id, 1)
 
-	if err := f.tasks.OpenFileInEditor(id, "hello.txt"); err != nil {
+	if err := f.tasks.OpenFileInEditor(id, 0, "hello.txt"); err != nil {
 		t.Fatalf("OpenFileInEditor(%s) = %v, want nil", id, err)
 	}
 	wt := worktree.Path(f.dataDir, "dev", "web", "login-screen")
@@ -1353,7 +1366,7 @@ func TestOpenFileInEditorRefusesWhatIsNotOfTheTask(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		err := f.tasks.OpenFileInEditor(id, tt.path)
+		err := f.tasks.OpenFileInEditor(id, 0, tt.path)
 		if err == nil || err.Error() != "This file is not in the worktree of the task." {
 			t.Errorf("%s: error = %v, want the outside notice", tt.name, err)
 		}
@@ -1370,7 +1383,7 @@ func TestOpenFileInEditorNeedsAWorktree(t *testing.T) {
 	t.Parallel()
 
 	f, _, id := createdTask(t)
-	err := f.tasks.OpenFileInEditor(id, "hello.txt")
+	err := f.tasks.OpenFileInEditor(id, 0, "hello.txt")
 	if err == nil || err.Error() != "The worktree doesn't exist yet." {
 		t.Errorf("OpenFileInEditor() error = %v, want the missing worktree notice", err)
 	}
@@ -1405,8 +1418,8 @@ func TestDeleteTaskRemovesTheWorktrees(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DeleteTask(%s) = %v, want nil", id, err)
 	}
-	if result.Leftover != nil {
-		t.Errorf("leftover = %+v, want nothing left behind", result.Leftover)
+	if len(result.Leftovers) != 0 {
+		t.Errorf("leftovers = %+v, want nothing left behind", result.Leftovers)
 	}
 	if tasks := f.state.GetState().Tasks; len(tasks) != 0 {
 		t.Errorf("state has %d tasks, want none", len(tasks))
@@ -1430,9 +1443,9 @@ func TestPreviewDeleteSaysWhatTheDeletionWouldDestroy(t *testing.T) {
 	if preview.Worktree == nil || preview.Worktree.Path != want {
 		t.Errorf("worktree = %+v, want the one of the task", preview.Worktree)
 	}
-	// The step wrote a file the user has not committed yet.
-	if !preview.Worktree.Dirty || preview.Worktree.Files == 0 {
-		t.Errorf("worktree = %+v, want the work it holds counted", preview.Worktree)
+	// The step wrote a file the user has not committed yet, in its place.
+	if len(preview.Steps) != 1 || preview.Steps[0].Step != 1 || preview.Steps[0].Files == 0 {
+		t.Errorf("steps = %+v, want the place of step 1 with the work it holds counted", preview.Steps)
 	}
 	if preview.Branch == nil || preview.Branch.Name != "login-screen" {
 		t.Errorf("branch = %+v, want the branch of the task", preview.Branch)

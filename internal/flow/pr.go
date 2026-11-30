@@ -167,9 +167,9 @@ func (s *Service) prState(t task.Task, run task.PRRun, art task.PRArtifacts) Pul
 	if pr.Pass = currentPassPtr(passes); pr.Pass != nil {
 		pr.Unreadable = s.unreadable(t.ID)
 	}
-	snap, read := s.review.Snapshot(t.ID)
+	snap, read := s.review.Snapshot(review.ItemKey(t.ID))
 	pr.Review = reading(snap, read)
-	if d, ok := s.divergences.Get(t.ID); ok && isPRStage(d.Stage) {
+	if d, ok := s.divergenceOfSlot(t.ID, prSlot); ok {
 		pr.Divergence = &d
 	}
 	pr.Mode = PRReviewModeOf(t, &pr)
@@ -413,7 +413,7 @@ func (s *Service) beginPR(ctx context.Context, t task.Task) error {
 	}
 	// The steps are over: what is watched from here on is the review of the pull
 	// request, and it is tracked again when a pass asks for changes.
-	s.review.Forget(t.ID)
+	s.review.Forget(review.ItemKey(t.ID))
 	if _, err := s.tasks.SetPRRun(ctx, t.ID, task.PRPreparing, nil); err != nil {
 		return err
 	}
@@ -668,7 +668,7 @@ var recordedKinds = slices.Concat(
 
 // clearDivergence ends the divergences of a kind a task has.
 func (s *Service) clearDivergence(ctx context.Context, id string, kinds ...divergence.Kind) {
-	if err := s.divergences.Clear(ctx, id, kinds...); err != nil {
+	if err := s.clearSlot(ctx, id, prSlot, kinds...); err != nil {
 		s.log.Error("clear divergence failed", "task", id, "error", err)
 	}
 }
@@ -814,10 +814,10 @@ func (s *Service) evaluatePR(ctx context.Context, t task.Task) {
 				s.log.Error("ask pr review again failed", "task", t.ID, "error", err)
 			}
 		}
-		s.review.Forget(t.ID)
+		s.review.Forget(review.ItemKey(t.ID))
 	case task.PRPreparing, task.PRBlocked, task.PRClosed:
 		// Nothing of these is the user's to review.
-		s.review.Forget(t.ID)
+		s.review.Forget(review.ItemKey(t.ID))
 	}
 	if run.Status == task.PRClosed {
 		s.archive(ctx, t)
@@ -919,7 +919,7 @@ func (s *Service) evaluateReview(ctx context.Context, t task.Task, run task.PRRu
 	restReviewer := sum.Idle || (structured && !pass.Sent() && pausedAtRest(sum))
 	fixer, fixerOpen := s.sessions.Summary(prFixKey(t.ID))
 	working := fixerWorking(fixer, fixerOpen)
-	s.review.Track(t.ID, wt, restReviewer && !working)
+	s.review.Track(review.ItemKey(t.ID), wt, restReviewer && !working)
 	if !sum.Idle || working {
 		return
 	}
@@ -977,7 +977,7 @@ func (s *Service) passDue(ctx context.Context, t task.Task, wt worktree.Worktree
 	s.clearDivergence(ctx, t.ID, divergence.KindCommitMissing)
 	// A pass that changed nothing is answered by the commit as well.
 	s.clearDivergence(ctx, t.ID, divergence.KindNoChanges)
-	if _, diverged := s.divergences.Get(t.ID); diverged {
+	if s.slotDiverged(t.ID, prSlot) {
 		// Any other divergence, such as a rejected push, leaves the head off the
 		// remote: neither the checks nor a pass are read of it.
 		return
@@ -1021,7 +1021,7 @@ func (s *Service) evaluateCleanPR(
 		// fallback of the agent review with changes in the loop, or a change by
 		// hand.
 		fixer, fixerOpen := s.sessions.Summary(prFixKey(t.ID))
-		s.review.Track(t.ID, wt, reviewer.Idle && !fixerWorking(fixer, fixerOpen))
+		s.review.Track(review.ItemKey(t.ID), wt, reviewer.Idle && !fixerWorking(fixer, fixerOpen))
 		return
 	}
 	s.finishReview(ctx, t, run, prReviewKey(t.ID))
@@ -1038,7 +1038,7 @@ func (s *Service) evaluatePRCommit(ctx context.Context, t task.Task, run task.PR
 	}
 	// The commit turn is over: decide on a reading newer than it, not on one
 	// the debounce still owes.
-	snap, read := s.review.Refresh(t.ID)
+	snap, read := s.review.Refresh(review.ItemKey(t.ID))
 	if !read || snap.Err != "" {
 		return task.PRRun{}, false
 	}
@@ -1154,7 +1154,7 @@ func (s *Service) finishReview(ctx context.Context, t task.Task, run task.PRRun,
 		s.log.Error("record done pull request failed", "task", t.ID, "error", err)
 		return
 	}
-	s.review.Forget(t.ID)
+	s.review.Forget(review.ItemKey(t.ID))
 	if err := s.sessions.Close(ctx, key); err != nil {
 		s.log.Error("close pr review session failed", "task", t.ID, "error", err)
 	}
@@ -1422,7 +1422,7 @@ func (s *Service) tearDownPR(ctx context.Context, t task.Task) error {
 		return nil
 	}
 	s.abortPRWork(t.ID)
-	s.review.Forget(t.ID)
+	s.review.Forget(review.ItemKey(t.ID))
 
 	// A PR stage started again later begins from nothing this one left.
 	s.setPassAsked(t.ID, "")
@@ -1435,7 +1435,7 @@ func (s *Service) tearDownPR(ctx context.Context, t task.Task) error {
 	if err := s.tasks.ClearPRRun(ctx, t.ID); err != nil {
 		return err
 	}
-	if err := s.divergences.Clear(ctx, t.ID); err != nil {
+	if err := s.divergences.ClearItem(ctx, t.ID); err != nil {
 		return err
 	}
 	if err := s.tasks.RemoveArtifacts(ctx, t.ID, task.StagePR); err != nil {
@@ -1573,7 +1573,7 @@ func (s *Service) OpenPR(ctx context.Context, id, title, body string) error {
 		return err
 	}
 	s.sessions.MarkDraftApproved(ctx, key, title)
-	if err := s.divergences.Clear(ctx, id, openedKinds...); err != nil {
+	if err := s.clearSlot(ctx, id, prSlot, openedKinds...); err != nil {
 		s.log.Error("clear divergence failed", "task", id, "error", err)
 	}
 	s.log.Info("pull request opening", "task", id)
@@ -1611,7 +1611,7 @@ func (s *Service) ApprovePR(ctx context.Context, id string) error {
 	} else if run.Status != task.PRReviewing || !hasReport || last.Clean {
 		return fmt.Errorf("approve the review of task %s: %w", id, ErrStepNotReady)
 	}
-	snap, read := s.review.Snapshot(id)
+	snap, read := s.review.Snapshot(review.ItemKey(id))
 	if !read || snap.Err != "" || !snap.Ready() {
 		return fmt.Errorf("approve the review of task %s: %w", id, ErrStepNotReady)
 	}
@@ -1630,7 +1630,7 @@ func (s *Service) ApprovePR(ctx context.Context, id string) error {
 	if _, err := s.tasks.SetPRRun(ctx, id, task.PRCommitting, nil); err != nil {
 		return err
 	}
-	previous, hadPrevious := s.divergences.Get(id)
+	previous, hadPrevious := s.divergenceOfSlot(id, prSlot)
 	s.clearDivergence(ctx, id, divergence.KindCommitMissing)
 	app := session.AppMessage{Text: message, Kind: session.AppCommit}
 	approved := func() { s.sessions.MarkChangesApproved(ctx, prFixKey(id), snap.Total) }
@@ -1783,7 +1783,7 @@ func (s *Service) DiscardDraft(ctx context.Context, id string) error {
 	if _, err := s.tasks.SetPRRun(ctx, id, task.PRPreparing, nil); err != nil {
 		return err
 	}
-	if err := s.divergences.Clear(ctx, id); err != nil {
+	if err := s.clearSlot(ctx, id, prSlot); err != nil {
 		return err
 	}
 	s.log.Info("draft discarded", "task", id)

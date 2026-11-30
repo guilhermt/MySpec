@@ -7,6 +7,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/guilhermt/myspec/internal/review"
+
 	"github.com/guilhermt/myspec/internal/models"
 	"github.com/guilhermt/myspec/internal/prreview"
 	"github.com/guilhermt/myspec/internal/pulls"
@@ -244,7 +246,7 @@ func (s *Service) end(ctx context.Context, stored prreview.Review, detail pulls.
 	if err := s.sessions.DiscardTask(ctx, stored.ID); err != nil {
 		s.log.Error("discard review session failed", "review", stored.ID, "error", err)
 	}
-	s.watch.Forget(stored.ID)
+	s.watch.Forget(review.ItemKey(stored.ID))
 	if err := s.worktrees.Remove(ctx, stored.ID); err != nil {
 		s.log.Warn("remove review worktree failed", "review", stored.ID, "error", err)
 	}
@@ -298,7 +300,7 @@ func (s *Service) Sync(ctx context.Context) {
 		if stored.Phase == prreview.PhaseApplying || stored.Phase == prreview.PhaseCommitting {
 			// Only the cycle of the fixes reads the worktree; the evaluation that
 			// follows says whether the numbers matter now.
-			s.watch.Track(stored.ID, wt, false)
+			s.watch.Track(review.ItemKey(stored.ID), wt, false)
 		}
 	}
 	for _, stored := range active {

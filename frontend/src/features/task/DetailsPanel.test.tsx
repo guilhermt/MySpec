@@ -14,6 +14,7 @@ import {
   makeRepository,
   makeState,
   makeStep,
+  makeStepImplementer,
   makeStepReviewer,
   makeTask,
   makeTaskCard,
@@ -236,6 +237,75 @@ describe("DetailsPanel, Steps", () => {
 
     expect(screen.getByText("Follows the task")).toBeInTheDocument();
     expect(screen.getByText("Follows Implementation")).toBeInTheDocument();
+  });
+});
+
+describe("DetailsPanel, two active steps", () => {
+  const TWO: TaskSummary = {
+    ...STRUCTURED,
+    currentStep: 3,
+    activeSteps: [3, 4],
+    steps: (STRUCTURED.steps ?? []).map((step) =>
+      step.number === 3
+        ? {
+            ...step,
+            status: "implementing",
+            reviewer: null,
+            worktreePath: "/wt/3",
+            branch: "task/3",
+            implementer: makeStepImplementer({ sessionStatus: "working" }),
+          }
+        : step.number === 4
+          ? {
+              ...step,
+              status: "agent_review",
+              reviewPass: 1,
+              worktreePath: "/wt/4",
+              branch: "task/4",
+              reports: [{ pass: 1, file: "4-1.md", clean: false, findings: -1 }],
+              implementer: makeStepImplementer({ sessionStage: "step:4" }),
+            }
+          : step,
+    ),
+  };
+
+  it("lists each active step with its status, now on the one on screen only", () => {
+    details(TWO);
+
+    const rows = within(group(/^Steps/)).getAllByRole("listitem");
+    const current = rows.filter((row) => /^[34] · /.test(row.firstElementChild?.textContent ?? ""));
+    expect(current.map((row) => row.firstElementChild?.textContent)).toEqual([
+      "3 · Wire the APInow · Implementing · Agent",
+      "4 · Add the limitsAgent review · Agent",
+    ]);
+    expect(rows.filter((row) => row.getAttribute("aria-current") === "step")).toHaveLength(1);
+  });
+
+  it("puts a step on screen from its row and gives the focus back to the composer", async () => {
+    const field = document.createElement("textarea");
+    field.id = "composer-input";
+    document.body.append(field);
+    const { user } = details(TWO);
+
+    await user.click(screen.getByRole("button", { name: "Open step 4" }));
+
+    expect(useAppStore.getState().openStep["task-1"]).toBe(4);
+    expect(field).toHaveFocus();
+    field.remove();
+  });
+
+  it("tells the place of the step on screen", () => {
+    details(TWO);
+
+    expect(facts(group("Task"))["Step worktree"]).toBe("/wt/3 · task/3");
+  });
+
+  it("lists the reports under the active step that has them", () => {
+    details(TWO);
+
+    const rows = within(group(/^Steps/)).getAllByRole("listitem");
+    const fourth = rows.find((row) => row.textContent?.startsWith("4 · Add the limits"));
+    expect(fourth).toHaveTextContent("Review 1 · changes");
   });
 });
 

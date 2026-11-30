@@ -38,6 +38,7 @@ import {
   makeSituation,
   makeState,
   makeStep,
+  makeStepImplementer,
   makeStepReviewer,
   makeTask,
   makeTaskCard,
@@ -546,6 +547,100 @@ describe("the line 2 of a discussion with a situation", () => {
   });
 });
 
+describe("a task with two active steps", () => {
+  const steps = (fields: Record<number, object> = {}) =>
+    STEPS.map((candidate) => {
+      if (candidate.number > 4) {
+        return makeStep({ number: candidate.number });
+      }
+      return candidate.number < 3
+        ? candidate
+        : { ...candidate, status: "implementing", ...(fields[candidate.number] ?? {}) };
+    });
+  const both = (overrides: Partial<TaskSummary> = {}) =>
+    taskWith({
+      stage: "implementation",
+      pr: null,
+      activeSteps: [3, 4],
+      steps: steps(),
+      ...overrides,
+    });
+
+  it("counts the committed steps and the active ones, in both forms", () => {
+    const row = taskRow(makeState(), both(), NOW);
+
+    expect(row.line2).toEqual({ long: "Step 2/7 · 2 active", short: "2/7 · 2 active" });
+    expect(row.tone).toBe("idle");
+  });
+
+  it("is the app's work while every active step prepares", () => {
+    const task = both({ steps: steps({ 3: { status: "preparing" }, 4: { status: "preparing" } }) });
+
+    expect(taskRow(makeState(), task, NOW)).toMatchObject({
+      tone: "app",
+      line2: { long: "Step 2/7 · 2 active · preparing" },
+    });
+  });
+
+  it("is the agent working when the session of any active step works", () => {
+    const task = both({
+      steps: steps({
+        4: {
+          implementer: makeStepImplementer({
+            sessionStage: "step:4",
+            sessionStatus: "working",
+            turnRunning: true,
+            turnStartedAt: THREE_MINUTES_AGO,
+          }),
+        },
+      }),
+    });
+
+    expect(taskRow(makeState(), task, NOW)).toMatchObject({
+      tone: "agent",
+      line2: { long: "Step 2/7 · 2 active" },
+    });
+  });
+
+  it("puts the step of a situation in its place and in the position of the name", () => {
+    const task = both({
+      situations: [
+        situation({ kind: "question", place: { kind: "step", stage: "", step: 4 } }),
+        situation({ id: "other", kind: "reply", place: STEP_PLACE }),
+      ],
+    });
+    const row = taskRow(makeState(), task, NOW);
+
+    expect(row.line2).toEqual({
+      long: "Question · Implementer · Step 4/7 · and 1 more",
+      short: "Question · Step 4/7 · +1",
+    });
+    expect(row.more?.count).toBe(1);
+    expect(row.label).toContain("Step 2/7 · 2 active.");
+  });
+
+  it("reads the divergence from the step of the situation", () => {
+    const task = both({
+      situations: [
+        situation({
+          kind: "divergence",
+          group: "error",
+          place: { kind: "step", stage: "", step: 4 },
+        }),
+      ],
+      steps: steps({
+        4: {
+          status: "diverged",
+          divergence: makeDivergence({ stage: "step:4", kind: "commit_missing" }),
+        },
+      }),
+    });
+
+    expect(taskRow(makeState(), task, NOW).line2.long).toMatch(/^Not as expected · /);
+    expect(taskRow(makeState(), task, NOW).line2.long).not.toBe("Not as expected");
+  });
+});
+
 describe("a row with a situation", () => {
   const row = taskRow(
     makeState(),
@@ -568,7 +663,10 @@ describe("a row with a situation", () => {
     expect(row).toMatchObject({
       tone: "error",
       waiting: true,
-      line2: { long: "Session error · Reviewer · Step 3/7" },
+      line2: {
+        long: "Session error · Reviewer · Step 3/7 · and 2 more",
+        short: "Session error · Step 3/7 · +2",
+      },
       clock: { kind: "chip", tone: "error", time: "2h", longTime: "2 hours" },
       situationIds: ["error", "draft", "later"],
     });

@@ -47,9 +47,10 @@ type Sessions interface {
 
 // Divergences is what the reviews need from internal/divergence.
 type Divergences interface {
-	Get(itemID string) (divergence.Divergence, bool)
+	Get(itemID, stage string) (divergence.Divergence, bool)
 	Open(ctx context.Context, d divergence.Divergence) (bool, error)
-	Clear(ctx context.Context, itemID string, kinds ...divergence.Kind) error
+	Clear(ctx context.Context, itemID, stage string, kinds ...divergence.Kind) error
+	ClearItem(ctx context.Context, itemID string) error
 	Forget(itemID string)
 }
 
@@ -87,10 +88,10 @@ type Boards interface {
 // worktree: in apply mode the user reviews the changes of the agent file by
 // file, as they do on a step.
 type Watcher interface {
-	Track(itemID string, wt worktree.Worktree, active bool)
-	Refresh(itemID string) (review.Snapshot, bool)
-	Snapshot(itemID string) (review.Snapshot, bool)
-	Forget(itemID string)
+	Track(key review.Key, wt worktree.Worktree, active bool)
+	Refresh(key review.Key) (review.Snapshot, bool)
+	Snapshot(key review.Key) (review.Snapshot, bool)
+	Forget(key review.Key)
 }
 
 // GH is what the reviews need from internal/gh: the diff a finding is anchored

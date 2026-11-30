@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/guilhermt/myspec/internal/review"
+
 	"github.com/guilhermt/myspec/internal/divergence"
 	"github.com/guilhermt/myspec/internal/gh"
 	"github.com/guilhermt/myspec/internal/prreport"
@@ -111,7 +113,7 @@ func (s *Service) evaluatePassWork(
 	if !open || !fixer.Idle || fixer.TurnFailed {
 		return
 	}
-	snap, read := s.review.Refresh(t.ID)
+	snap, read := s.review.Refresh(review.ItemKey(t.ID))
 	if !read || snap.Err != "" {
 		return
 	}
@@ -146,7 +148,7 @@ func (s *Service) askPassWorkAgain(ctx context.Context, d divergence.Divergence)
 	if err = s.tasks.MarkPRPassSent(ctx, d.ItemID, pass.Pass); err != nil {
 		return err
 	}
-	if err = s.divergences.Clear(ctx, d.ItemID, divergence.KindNoChanges); err != nil {
+	if err = s.clearSlot(ctx, d.ItemID, prSlot, divergence.KindNoChanges); err != nil {
 		return err
 	}
 	approved, _ := prreport.Counts(pass.Findings)
@@ -167,7 +169,7 @@ func (s *Service) adoptPassWork(ctx context.Context, d divergence.Divergence) er
 	if err := s.tasks.SetPRPassChanged(ctx, d.ItemID, d.Facts.Pass); err != nil {
 		return err
 	}
-	if err := s.divergences.Clear(ctx, d.ItemID, divergence.KindNoChanges); err != nil {
+	if err := s.clearSlot(ctx, d.ItemID, prSlot, divergence.KindNoChanges); err != nil {
 		return err
 	}
 	s.log.Info("pr review pass adopted as applied", "task", d.ItemID, "pass", d.Facts.Pass)
@@ -196,7 +198,7 @@ func (s *Service) askPRReportAgain(ctx context.Context, d divergence.Divergence)
 	if wt, found := s.worktrees.Get(d.ItemID); found {
 		s.setPassAsked(d.ItemID, cmp.Or(s.headOf(ctx, wt), passAskedWithoutHead))
 	}
-	if err = s.divergences.Clear(ctx, d.ItemID, reportKinds...); err != nil {
+	if err = s.clearSlot(ctx, d.ItemID, prSlot, reportKinds...); err != nil {
 		s.setPassAsked(d.ItemID, previous)
 		return err
 	}

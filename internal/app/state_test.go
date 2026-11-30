@@ -231,11 +231,19 @@ func TestTheStateCarriesTheDivergenceOfEachItem(t *testing.T) {
 			}
 		}
 		row := divergence.Row{
-			ItemID: "task-a", Stage: "step:2", Kind: string(divergence.KindCommitMissing),
+			ItemID: "task-a", Stage: "pr", Kind: string(divergence.KindCommitMissing),
 			Facts: `{"branch":"153-x","files":3}`, StartedAt: started,
 		}
 		if err := st.PutDivergence(t.Context(), row); err != nil {
 			t.Fatalf("put the divergence: %v", err)
+		}
+		// The divergence of a step belongs to the step, not to the task list.
+		step := divergence.Row{
+			ItemID: "task-b", Stage: "step:1", Kind: string(divergence.KindMergeFailed),
+			Facts: `{"reason":"refused"}`, StartedAt: started,
+		}
+		if err := st.PutDivergence(t.Context(), step); err != nil {
+			t.Fatalf("put the divergence of the step: %v", err)
 		}
 	})
 	a, published := newApp(t, app.AppOptions{DataDir: dataDir})
@@ -249,8 +257,8 @@ func TestTheStateCarriesTheDivergenceOfEachItem(t *testing.T) {
 		byID[summary.ID] = summary.Divergence
 	}
 	want := &bindings.Divergence{
-		Stage: "step:2", Kind: "commit_missing", Branch: "153-x", Files: 3,
-		Candidates: []string{}, PRs: []bindings.DivergentPR{}, StartedAt: started.Format(time.RFC3339),
+		Stage: "pr", Kind: "commit_missing", Branch: "153-x", Files: 3,
+		Candidates: []string{}, PRs: []bindings.DivergentPR{}, Conflicts: []string{}, StartedAt: started.Format(time.RFC3339),
 	}
 	if diff := cmp.Diff(want, byID["task-a"]); diff != "" {
 		t.Errorf("Divergence of task-a mismatch (-want +got):\n%s", diff)

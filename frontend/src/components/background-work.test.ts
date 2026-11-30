@@ -72,6 +72,13 @@ describe("endedBy", () => {
     expect(stages(endedBy({ kind: "pause", stage: "step:1" }, item))).toEqual(["step:1"]);
   });
 
+  it("is the conversation of every step for the pause of the task in implementation", () => {
+    expect(stages(endedBy({ kind: "pause", stage: "steps" }, item))).toEqual([
+      "step:1",
+      "step_review:1",
+    ]);
+  });
+
   it("is the conversations of the pull request for closing the task", () => {
     expect(stages(endedBy({ kind: "closeTask" }, item))).toEqual(["pr", "pr_review", "pr_fix"]);
   });

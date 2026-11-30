@@ -21,6 +21,7 @@ import {
   useAppStore,
   useDeploysOpen,
   useFlashing,
+  useOnScreenSituationId,
   useOpenBoardId,
   useOpenItemId,
   useRepositoryFilter,
@@ -49,13 +50,14 @@ export function Tree() {
   const collapsed = useSidebarCollapsed();
   const flashing = useFlashing();
   const openItemId = useOpenItemId();
+  const onScreenSituationId = useOnScreenSituationId();
   const openBoardId = useOpenBoardId();
   const reviewsOpen = useReviewsOpen();
   const deploysOpen = useDeploysOpen();
   const now = useNow(60_000, true);
 
   const nodes = app === null ? [] : sidebarTree(app, filter, now);
-  const nextId = nextWaiting(app, openItemId)?.itemId ?? null;
+  const nextId = nextWaiting(app, onScreenSituationId)?.itemId ?? null;
   const empty = app === null ? null : emptyTreeText(app, filter);
   const { tabIndexOf, onKeyDown, onFocus, onBlur } = useTreeKeyboard(
     visibleEntries(nodes, collapsed),

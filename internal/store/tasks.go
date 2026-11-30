@@ -17,13 +17,13 @@ type TasksRepo struct{ db *sql.DB }
 
 // taskColumns is the column list every task query selects, in scan order.
 const taskColumns = `id, repository_id, name, initial_context, initial_images, stage, revisiting,
-	artifacts_dir, artifact_version, archived_at, created_at, updated_at, models, review_modes, mode`
+	artifacts_dir, artifact_version, archived_at, created_at, updated_at, models, review_modes, mode, paused_at`
 
 // taskSelect selects the task columns, qualified, followed by the columns of
 // its card, which are all NULL for a task without one.
 const taskSelect = `SELECT tasks.id, tasks.repository_id, tasks.name, tasks.initial_context, tasks.initial_images, tasks.stage,
 	tasks.revisiting, tasks.artifacts_dir, tasks.artifact_version, tasks.archived_at, tasks.created_at,
-	tasks.updated_at, tasks.models, tasks.review_modes, tasks.mode,
+	tasks.updated_at, tasks.models, tasks.review_modes, tasks.mode, tasks.paused_at,
 	c.board_id, c.owner, c.name, c.number, c.title, c.body, c.url, c.status, c.state, c.epic, c.read_at
 	FROM tasks LEFT JOIN task_cards c ON c.task_id = tasks.id`
 
@@ -84,7 +84,7 @@ func (r *TasksRepo) Get(ctx context.Context, id string) (task.Task, error) {
 func (r *TasksRepo) Insert(ctx context.Context, t task.Task) error {
 	const taken = `SELECT 1 FROM tasks WHERE repository_id = ? AND name = ?`
 	const stmt = `INSERT INTO tasks (` + taskColumns + `)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	const insertCard = `INSERT INTO task_cards
 		(task_id, board_id, owner, name, number, title, body, url, status, state, epic, read_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -126,7 +126,7 @@ func (r *TasksRepo) Insert(ctx context.Context, t task.Task) error {
 	_, err = tx.ExecContext(ctx, stmt,
 		t.ID, t.RepositoryID, t.Name, t.InitialContext, encodedImages, string(t.Stage), t.Revisiting,
 		t.ArtifactsDir, t.ArtifactVersion, nullTime(t.ArchivedAt),
-		formatTime(t.CreatedAt), formatTime(t.UpdatedAt), encodedModels, encodedReviewModes, string(t.Mode))
+		formatTime(t.CreatedAt), formatTime(t.UpdatedAt), encodedModels, encodedReviewModes, string(t.Mode), formatTimeOrEmpty(t.PausedAt))
 	if err != nil {
 		return fmt.Errorf("insert task %s: %w", t.Name, err)
 	}
@@ -170,6 +170,17 @@ func (r *TasksRepo) UpdateArchived(ctx context.Context, id string, archivedAt, u
 
 	if _, err := r.db.ExecContext(ctx, stmt, formatTime(archivedAt), formatTime(updatedAt), id); err != nil {
 		return fmt.Errorf("update archived of task %s: %w", id, err)
+	}
+	return nil
+}
+
+// UpdatePaused records the instant the user paused a task in implementation;
+// the zero time clears it.
+func (r *TasksRepo) UpdatePaused(ctx context.Context, id string, pausedAt, updatedAt time.Time) error {
+	const stmt = `UPDATE tasks SET paused_at = ?, updated_at = ? WHERE id = ?`
+
+	if _, err := r.db.ExecContext(ctx, stmt, formatTimeOrEmpty(pausedAt), formatTime(updatedAt), id); err != nil {
+		return fmt.Errorf("update paused of task %s: %w", id, err)
 	}
 	return nil
 }
@@ -241,11 +252,12 @@ func scanTask(row scanner) (task.Task, error) {
 		encodedImages        string
 		encodedReviewModes   string
 		mode                 string
+		pausedAt             string
 		card                 cardColumns
 	)
 	err := row.Scan(&t.ID, &repositoryID, &t.Name, &t.InitialContext, &encodedImages, &stage, &t.Revisiting,
 		&t.ArtifactsDir, &t.ArtifactVersion, &archivedAt, &createdAt, &updatedAt, &encodedModels,
-		&encodedReviewModes, &mode,
+		&encodedReviewModes, &mode, &pausedAt,
 		&card.boardID, &card.owner, &card.name, &card.number, &card.title, &card.body, &card.url,
 		&card.status, &card.state, &card.epic, &card.readAt)
 	switch {
@@ -262,6 +274,9 @@ func scanTask(row scanner) (task.Task, error) {
 		if t.ArchivedAt, err = parseTime(archivedAt.String, "task "+t.ID); err != nil {
 			return task.Task{}, err
 		}
+	}
+	if t.PausedAt, err = parseTimeOrEmpty(pausedAt, "task "+t.ID); err != nil {
+		return task.Task{}, err
 	}
 	if t.CreatedAt, err = parseTime(createdAt, "task "+t.ID); err != nil {
 		return task.Task{}, err

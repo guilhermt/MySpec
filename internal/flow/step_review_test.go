@@ -615,7 +615,7 @@ func TestAReportThatCannotBeReadIsADivergenceOfTheStep(t *testing.T) {
 	f.service.Check("task-1")
 	f.waitStep(t, "task-1", 1, flow.StepDiverged)
 
-	d, _ := f.divergences.Get("task-1")
+	d, _ := f.openDivergence()
 	if d.Kind != divergence.KindReportUnreadable || d.Stage != session.StepReviewStage(1) || d.Facts.Pass != 1 ||
 		d.Facts.Path != "step-reviews/1-review-1.md" || !strings.Contains(d.Facts.Reason, "neither clean nor changes") {
 		t.Errorf("divergence = %+v, want the unreadable report of pass 1", d)
@@ -639,8 +639,8 @@ func TestSeveralReportsAreADivergenceOfTheStepAndOneCanBeAdopted(t *testing.T) {
 	want := divergence.Facts{Pass: 1, Path: "step-reviews/1-review-1.md", Candidates: []string{"a-review.md", "b-review.md"}}
 	f.wantDivergence(t, session.StepReviewStage(1), divergence.KindReportsAmbiguous, want)
 
-	wantErrIs(t, f.service.Adopt(t.Context(), "task-1", "c-review.md"), flow.ErrNoCandidate)
-	if err := f.service.Adopt(t.Context(), "task-1", "b-review.md"); err != nil {
+	wantErrIs(t, f.service.Adopt(t.Context(), "task-1", f.dstage(), "c-review.md"), flow.ErrNoCandidate)
+	if err := f.service.Adopt(t.Context(), "task-1", f.dstage(), "b-review.md"); err != nil {
 		t.Fatalf("Adopt() = %v, want nil", err)
 	}
 	// The adopted file is the report, and it is clean: the step is committed.
@@ -660,7 +660,7 @@ func TestAskingForTheReportAgainRepeatsTheInstructionOnce(t *testing.T) {
 	f.service.Check("task-1")
 	f.waitStep(t, "task-1", 1, flow.StepDiverged)
 
-	if err := f.service.AskAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.AskAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("AskAgain() = %v, want nil", err)
 	}
 	tk, _ := f.tasks.Get("task-1")
@@ -694,7 +694,7 @@ func TestAskingForTheReportAgainTellsWhyItCantBeRead(t *testing.T) {
 	f.service.Check("task-1")
 	f.waitStep(t, "task-1", 1, flow.StepDiverged)
 
-	if err := f.service.AskAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.AskAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("AskAgain() = %v, want nil", err)
 	}
 	sent := f.sessions.sent()
@@ -713,7 +713,7 @@ func TestAFailedAskAgainKeepsTheDivergence(t *testing.T) {
 	f.waitStep(t, "task-1", 1, flow.StepDiverged)
 
 	f.sessions.failWith(errStart)
-	wantErrIs(t, f.service.AskAgain(t.Context(), "task-1"), errStart)
+	wantErrIs(t, f.service.AskAgain(t.Context(), "task-1", f.dstage()), errStart)
 	f.wantDivergence(t, session.StepReviewStage(1), divergence.KindReportMissing,
 		divergence.Facts{Pass: 1, Path: "step-reviews/1-review-1.md"})
 }
@@ -747,7 +747,7 @@ func TestTakingTheReviewBackEndsTheDivergenceOfTheReport(t *testing.T) {
 	f.service.Check("task-1")
 	f.waitStep(t, "task-1", 1, flow.StepDiverged)
 
-	if err := f.service.ReviewStepMyself(t.Context(), "task-1"); err != nil {
+	if err := f.service.ReviewStepMyself(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ReviewStepMyself() = %v, want nil", err)
 	}
 	f.wantNoDivergence(t)
@@ -908,6 +908,7 @@ func TestTheLastRoundThatStillAsksForChangesHandsTheStepToTheUser(t *testing.T) 
 	f.reviews.setSnapshot(staged(0, 2))
 	created := implementing(f, "task-1", twoStepPlan())
 	f.worktrees.seed(created)
+	f.worktrees.seedStep(created, 1)
 	f.tasks.setStepRun("task-1", task.StepRun{
 		Number: 1, Status: task.StepStarted, StartCommit: startCommit, ReviewPass: 4, ReportedPass: 3,
 	})
@@ -947,7 +948,7 @@ func TestACommitAfterACleanReportThatDoesNotHappenIsADivergenceOfTheStep(t *test
 	f.service.Check("task-1")
 	f.waitStep(t, "task-1", 1, flow.StepDiverged)
 
-	want := divergence.Facts{Branch: "task-1", Commit: task.ShortSHA(startCommit), Files: 2, All: true}
+	want := divergence.Facts{Branch: "task-1_step-1", Commit: task.ShortSHA(startCommit), Files: 2, All: true}
 	f.wantDivergence(t, session.StepStage(1), divergence.KindCommitMissing, want)
 	// The review stays under the agent: no fallback is recorded.
 	if calls := f.tasks.recorded(); slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, "stepFallback:") }) {
@@ -958,7 +959,7 @@ func TestACommitAfterACleanReportThatDoesNotHappenIsADivergenceOfTheStep(t *test
 	}
 
 	// Asking again sends the same commit-all instruction and ends the divergence.
-	if err := f.service.AskAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.AskAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("AskAgain() = %v, want nil", err)
 	}
 	f.wantNoDivergence(t)
@@ -1000,6 +1001,7 @@ func TestSyncReopensTheReviewerOfAStepThatHadAPass(t *testing.T) {
 		f := newFixture(t)
 		created := implementing(f, "task-1", twoStepPlan())
 		f.worktrees.seed(created)
+		f.worktrees.seedStep(created, 1)
 		f.tasks.setStepRun("task-1", task.StepRun{
 			Number: 1, Status: task.StepStarted, StartCommit: startCommit, ReviewPass: 2, ReportedPass: 1,
 		})
@@ -1041,7 +1043,7 @@ func TestReviewStepMyselfInterruptsAPassUnderWay(t *testing.T) {
 		Stage: session.StepReviewStage(1), Status: session.StatusWorking, TurnRunning: true,
 	})
 
-	if err := f.service.ReviewStepMyself(t.Context(), "task-1"); err != nil {
+	if err := f.service.ReviewStepMyself(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ReviewStepMyself() = %v, want nil", err)
 	}
 
@@ -1067,7 +1069,7 @@ func TestReviewStepMyselfLeavesAReviewerAtRestAlone(t *testing.T) {
 		Stage: session.StepStage(1), Status: session.StatusWorking, TurnRunning: true,
 	})
 
-	if err := f.service.ReviewStepMyself(t.Context(), "task-1"); err != nil {
+	if err := f.service.ReviewStepMyself(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ReviewStepMyself() = %v, want nil", err)
 	}
 
@@ -1119,7 +1121,7 @@ func TestReviewStepMyselfIsRefusedOutsideTheAgentReview(t *testing.T) {
 			implementing(f, "task-1", twoStepPlan())
 			f.tasks.setStepRun("task-1", tc.run)
 
-			wantErrIs(t, f.service.ReviewStepMyself(t.Context(), "task-1"), flow.ErrNoAgentReview)
+			wantErrIs(t, f.service.ReviewStepMyself(t.Context(), "task-1", 1), flow.ErrNoAgentReview)
 			f.wantTaskCalls(t)
 		})
 	}
@@ -1137,7 +1139,7 @@ func TestApprovingAStepUnderAgentReviewIsRefused(t *testing.T) {
 	f.sessions.setSummary("task-1", session.Summary{Stage: session.StepStage(1), Status: session.StatusWaiting, Idle: true})
 
 	// Everything is staged, and still only a clean report gets the step committed.
-	wantErrIs(t, f.service.ApproveStep(t.Context(), "task-1"), flow.ErrAgentReviewing)
+	wantErrIs(t, f.service.ApproveStep(t.Context(), "task-1", 1), flow.ErrAgentReviewing)
 	f.wantTaskCalls(t)
 	f.wantCalls(t)
 }
@@ -1148,7 +1150,7 @@ func TestDiscardStepThrowsTheReviewAway(t *testing.T) {
 	f := newFixture(t)
 	underAgentReview(t, f)
 
-	if err := f.service.DiscardStep(t.Context(), "task-1", false); err != nil {
+	if err := f.service.DiscardStep(t.Context(), "task-1", 1, false); err != nil {
 		t.Fatalf("DiscardStep() = %v, want nil", err)
 	}
 
@@ -1167,5 +1169,144 @@ func TestDiscardStepThrowsTheReviewAway(t *testing.T) {
 	}
 	if got := f.stepState(t, "task-1", 1).ReviewMode; got != reviewmode.Agent {
 		t.Errorf("review mode = %q, want agent", got)
+	}
+}
+
+// resolvedUnderAgentReview brings task-1, in the agent mode, to a first step
+// whose conflict with the branch of the task was just resolved: the reviewer
+// had a pass, and the next one is over the resolution. Nothing has run yet.
+func resolvedUnderAgentReview(t *testing.T, f *fixture) {
+	t.Helper()
+
+	f.tasks.setReviewModes("task-1", task.ReviewModes{Task: reviewmode.Agent})
+	f.reviews.setSnapshot(staged(0, 2))
+	created := implementing(f, "task-1", twoStepPlan())
+	f.worktrees.seed(created)
+	f.worktrees.seedStep(created, 1)
+	f.tasks.setStepRun("task-1", task.StepRun{
+		Number: 1, Status: task.StepStarted, StartCommit: startCommit, ReviewPass: 1, ReportedPass: 1,
+		ResolutionReview: true, ConflictFiles: []string{"a.go", "b.go"},
+	})
+	f.tasks.useDir("task-1", t.TempDir())
+	f.sessions.setReply(implementerKey("task-1", 1), "I kept both sides in a.go.")
+}
+
+func TestAResolvedConflictGetsAPassOverTheResolution(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	resolvedUnderAgentReview(t, f)
+
+	f.service.Sync(t.Context())
+	f.waitSessionCall(t, "send:task-1:step_review:1")
+
+	tk, _ := f.tasks.Get("task-1")
+	sent := f.sessions.sent()
+	for _, part := range []string{
+		"`a.go`, `b.go`", "I kept both sides in a.go.", tk.StepReportPath(1, 2), "nothing the branch brought may be lost",
+	} {
+		if !strings.Contains(sent[0], part) {
+			t.Errorf("message = %q, want it to carry %q", sent[0], part)
+		}
+	}
+	want := []session.AppMessage{{Kind: session.AppResolutionPass, Pass: 2, Count: 2}}
+	if diff := cmp.Diff(want, f.sessions.sentApps()); diff != "" {
+		t.Errorf("app messages mismatch (-want +got):\n%s", diff)
+	}
+	calls := f.tasks.recorded()
+	pass, asked := slices.Index(calls, "stepPass:task-1:1:2"), slices.Index(calls, "stepResolutionAsked:task-1:1")
+	if pass < 0 || asked < pass {
+		t.Errorf("task calls = %v, want the pass recorded and then the resolution asked", calls)
+	}
+	run, _ := f.tasks.stepRun("task-1", 1)
+	if run.ResolutionReview || run.ConflictPasses != 1 || run.ReviewPass != 2 {
+		t.Errorf("run = %+v, want pass 2 asked, over the resolution, counted apart", run)
+	}
+	if state := f.stepState(t, "task-1", 1); state.Status != flow.StepAgentReview || state.ReviewPass != 2 {
+		t.Errorf("step 1 = %+v, want the pass under way", state)
+	}
+}
+
+func TestAPassOverAResolutionThatDoesNotGoIsAskedAgain(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	resolvedUnderAgentReview(t, f)
+	f.sessions.setSummary("task-1", idle(task.Stage(session.StepStage(1))))
+	f.sessions.setSummary("task-1", idle(task.Stage(session.StepReviewStage(1))))
+	f.sessions.failWith(errStart)
+
+	f.service.Sync(t.Context())
+	waitFor(t, "the pass to be undone", func() bool {
+		return slices.Contains(f.tasks.recorded(), "stepResolutionUnasked:task-1:1")
+	})
+
+	run, _ := f.tasks.stepRun("task-1", 1)
+	if !run.ResolutionReview || run.ConflictPasses != 0 || run.ReviewPass != 1 {
+		t.Errorf("run = %+v, want the pass taken back to be asked again", run)
+	}
+
+	f.sessions.failWith(nil)
+	f.service.Check("task-1")
+	waitFor(t, "the pass to be asked", func() bool {
+		run, _ := f.tasks.stepRun("task-1", 1)
+		return run.ConflictPasses == 1 && run.ReviewPass == 2
+	})
+}
+
+func TestAPassOverAResolutionIsNoRoundOfTheReview(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.tasks.setReviewModes("task-1", task.ReviewModes{Task: reviewmode.Agent})
+	f.reviews.setSnapshot(staged(0, 2))
+	created := implementing(f, "task-1", twoStepPlan())
+	f.worktrees.seed(created)
+	f.worktrees.seedStep(created, 1)
+	// Pass 4 is the fourth pass, and the third round: pass 3 reviewed a resolution.
+	f.tasks.setStepRun("task-1", task.StepRun{
+		Number: 1, Status: task.StepStarted, StartCommit: startCommit, ReviewPass: 4, ReportedPass: 3, ConflictPasses: 1,
+	})
+	f.tasks.useDir("task-1", t.TempDir())
+	f.writeStepReport(t, 1, stepReport(1, 4, false))
+
+	f.service.Sync(t.Context())
+	f.waitSessionCall(t, "markStep:task-1:step_review:1:pass=4:clean=false:findings=2")
+
+	want := []session.AppMessage{{Kind: session.AppReport, Pass: 4, Round: 3, Rounds: flow.MaxReviewRounds, Count: 2}}
+	if diff := cmp.Diff(want, f.sessions.sentApps()); diff != "" {
+		t.Errorf("app messages mismatch (-want +got):\n%s", diff)
+	}
+	if slices.Contains(f.tasks.recorded(), "stepFallback:task-1:1:rounds_exhausted") {
+		t.Error("the step fell back, want the report handed to the implementer: it is the third round")
+	}
+	if state := f.stepState(t, "task-1", 1); state.Status != flow.StepAddressingReview || state.ReviewRound != 3 {
+		t.Errorf("step 1 = %+v, want the implementer addressing the third round", state)
+	}
+}
+
+func TestTheRoundsAfterAResolutionStillHaveALimit(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.tasks.setReviewModes("task-1", task.ReviewModes{Task: reviewmode.Agent})
+	f.reviews.setSnapshot(staged(0, 2))
+	created := implementing(f, "task-1", twoStepPlan())
+	f.worktrees.seed(created)
+	f.worktrees.seedStep(created, 1)
+	f.tasks.setStepRun("task-1", task.StepRun{
+		Number: 1, Status: task.StepStarted, StartCommit: startCommit, ReviewPass: 5, ReportedPass: 4, ConflictPasses: 1,
+	})
+	f.tasks.useDir("task-1", t.TempDir())
+	f.writeStepReport(t, 1, stepReport(1, 5, false))
+
+	f.service.Sync(t.Context())
+	f.waitSessionCall(t, "markStep:task-1:step_review:1:pass=5:clean=false:findings=2")
+
+	if !slices.Contains(f.tasks.recorded(), "stepFallback:task-1:1:rounds_exhausted") {
+		t.Errorf("task calls = %v, want the fallback of the fourth round", f.tasks.recorded())
+	}
+	if sent := f.sessions.sent(); len(sent) != 0 {
+		t.Errorf("messages = %q, want the report kept from the implementer", sent)
 	}
 }

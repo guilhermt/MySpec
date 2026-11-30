@@ -53,6 +53,9 @@ export type Gesture =
   | { kind: "archive" }
   | { kind: "delete" };
 
+/** STEPS_STAGE is the stage of the pause of a task in implementation, which holds the conversations of every active step. */
+export const STEPS_STAGE = "steps";
+
 // PR_STAGES are the conversations that Close task ends: the ones of the pull request.
 const PR_STAGES: readonly string[] = ["pr", "pr_review", "pr_fix"];
 
@@ -60,7 +63,10 @@ const PR_STAGES: readonly string[] = ["pr", "pr_review", "pr_fix"];
 function endsStage(gesture: Gesture, stage: string): boolean {
   switch (gesture.kind) {
     case "pause":
-      return stage === gesture.stage;
+      // The pause of a task in implementation holds every step: its stage is "steps".
+      return gesture.stage === STEPS_STAGE
+        ? stage.startsWith("step:") || stage.startsWith("step_review:")
+        : stage === gesture.stage;
     case "closeTask":
       return PR_STAGES.includes(stage);
     case "back":

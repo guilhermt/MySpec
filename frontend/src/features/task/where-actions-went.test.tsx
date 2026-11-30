@@ -314,7 +314,10 @@ const ROWS: Row[] = [
     origin: "StepBar",
     button: "Approve",
     state: "ready to approve, the task paused",
-    task: inStep({ status: "ready_to_approve", review: REVIEWING }, { sessionStatus: "paused" }),
+    task: inStep(
+      { status: "ready_to_approve", review: REVIEWING },
+      { sessionStatus: "paused", pausedAt: "2026-09-27T14:52:00Z" },
+    ),
     where: "bar",
     name: /^Approve$/,
   },
@@ -994,7 +997,10 @@ const ROWS: Row[] = [
     origin: "PausedNotice",
     button: "Resume",
     state: "the step session paused",
-    task: inStep({ status: "implementing" }, { sessionStatus: "paused" }),
+    task: inStep(
+      { status: "implementing" },
+      { sessionStatus: "paused", pausedAt: "2026-09-27T14:52:00Z" },
+    ),
     where: "header",
     name: /^Resume$/,
   },
@@ -1002,7 +1008,10 @@ const ROWS: Row[] = [
     origin: "PausedNotice",
     button: "Model",
     state: "the step session paused",
-    task: inStep({ status: "implementing" }, { sessionStatus: "paused" }),
+    task: inStep(
+      { status: "implementing" },
+      { sessionStatus: "paused", pausedAt: "2026-09-27T14:52:00Z" },
+    ),
     where: "composer",
     name: /^Conversation model:/,
   },
@@ -1412,7 +1421,10 @@ const SITUATIONS: [string, TaskSummary][] = [
   ],
   [
     "paused",
-    inStep({ status: "ready_to_approve", review: REVIEWING }, { sessionStatus: "paused" }),
+    inStep(
+      { status: "ready_to_approve", review: REVIEWING },
+      { sessionStatus: "paused", pausedAt: "2026-09-27T14:52:00Z" },
+    ),
   ],
 ];
 

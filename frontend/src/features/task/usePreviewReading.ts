@@ -5,7 +5,7 @@ import { readDeletePreview } from "@/store/actions";
 // NOTHING is the reading of a task with no worktree to ask about: nothing to read, nothing to list.
 const NOTHING: PreviewReading = {
   kind: "ready",
-  preview: { worktree: null, branch: null, pr: null },
+  preview: { worktree: null, branch: null, pr: null, steps: [] },
 };
 
 /**

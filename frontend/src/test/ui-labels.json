@@ -22,6 +22,7 @@
     "nothing_to_commit": "Nothing to approve",
     "review_failed": "Can't read the worktree",
     "committing": "Committing",
+    "resolving_conflict": "Resolving conflict",
     "diverged": "Not as expected",
     "done": "Done"
   },

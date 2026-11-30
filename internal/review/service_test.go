@@ -15,9 +15,9 @@ func TestTrackReadsTheWorktreeAtOnce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 
-	f.svc.Track(taskID, f.wt, true)
+	f.svc.Track(review.ItemKey(taskID), f.wt, true)
 
-	snap, ok := f.svc.Snapshot(taskID)
+	snap, ok := f.svc.Snapshot(review.ItemKey(taskID))
 	if !ok {
 		t.Fatal("Snapshot() found nothing, want the first reading")
 	}
@@ -42,8 +42,8 @@ func TestTrackReadsNothingWhenItChangesNothing(t *testing.T) {
 	f := newFixture(t)
 
 	f.track(t)
-	f.svc.Track(taskID, f.wt, true)
-	f.svc.Track(taskID, f.wt, true)
+	f.svc.Track(review.ItemKey(taskID), f.wt, true)
+	f.svc.Track(review.ItemKey(taskID), f.wt, true)
 
 	if got := f.worktrees.count(); got != 1 {
 		t.Errorf("readings = %d, want the one Track did", got)
@@ -54,10 +54,10 @@ func TestSnapshotFindsNothingForATaskThatIsNotTracked(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 
-	if _, ok := f.svc.Snapshot(taskID); ok {
+	if _, ok := f.svc.Snapshot(review.ItemKey(taskID)); ok {
 		t.Error("Snapshot() found a reading, want none before Track")
 	}
-	if _, ok := f.svc.Refresh(taskID); ok {
+	if _, ok := f.svc.Refresh(review.ItemKey(taskID)); ok {
 		t.Error("Refresh() read something, want nothing before Track")
 	}
 }
@@ -114,8 +114,8 @@ func TestAnInactiveTaskIsWatchedButNotRead(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 
-	f.svc.Track(taskID, f.wt, false)
-	if _, ok := f.svc.Snapshot(taskID); ok {
+	f.svc.Track(review.ItemKey(taskID), f.wt, false)
+	if _, ok := f.svc.Snapshot(review.ItemKey(taskID)); ok {
 		t.Error("Snapshot() found a reading, want none while the agent works")
 	}
 
@@ -127,8 +127,8 @@ func TestAnInactiveTaskIsWatchedButNotRead(t *testing.T) {
 
 	// Becoming active reads the worktree, so nothing depends on an event that
 	// happened while the numbers did not matter.
-	f.svc.Track(taskID, f.wt, true)
-	got, ok := f.svc.Snapshot(taskID)
+	f.svc.Track(review.ItemKey(taskID), f.wt, true)
+	got, ok := f.svc.Snapshot(review.ItemKey(taskID))
 	if !ok {
 		t.Fatal("Snapshot() found nothing, want the reading of an active task")
 	}
@@ -173,7 +173,7 @@ func TestAnIgnoredDirectoryIsNeitherFollowedNorCounted(t *testing.T) {
 	if got := f.worktrees.count(); got != reads {
 		t.Errorf("readings = %d, want the %d of before the build wrote", got, reads)
 	}
-	if got, _ := f.svc.Refresh(taskID); !got.Empty() {
+	if got, _ := f.svc.Refresh(review.ItemKey(taskID)); !got.Empty() {
 		t.Errorf("Snapshot() = %+v, want nothing about an ignored folder", got)
 	}
 }
@@ -184,14 +184,14 @@ func TestRefreshReadsWithoutWaitingForTheDebounce(t *testing.T) {
 	f.track(t)
 
 	write(t, f.wt.Path, "README.md", "# changed\n")
-	got, ok := f.svc.Refresh(taskID)
+	got, ok := f.svc.Refresh(review.ItemKey(taskID))
 	if !ok {
 		t.Fatal("Refresh() read nothing, want the worktree")
 	}
 	if want := []string{"README.md"}; !slices.Equal(paths(got), want) {
 		t.Errorf("files = %q, want %q", paths(got), want)
 	}
-	if snap, _ := f.svc.Snapshot(taskID); !slices.Equal(paths(snap), paths(got)) {
+	if snap, _ := f.svc.Snapshot(review.ItemKey(taskID)); !slices.Equal(paths(snap), paths(got)) {
 		t.Errorf("Snapshot() = %+v, want what Refresh() found", snap)
 	}
 }
@@ -207,7 +207,7 @@ func TestAFailedReadingCarriesWhatGitSaidAndNoNumbers(t *testing.T) {
 		t.Fatalf("RemoveAll(%s) = %v, want nil", f.wt.Path, err)
 	}
 
-	got, ok := f.svc.Refresh(taskID)
+	got, ok := f.svc.Refresh(review.ItemKey(taskID))
 	if !ok {
 		t.Fatal("Refresh() read nothing, want the failure")
 	}
@@ -229,9 +229,9 @@ func TestTrackFollowsATaskThatMovesToAnotherWorktree(t *testing.T) {
 	f.track(t)
 
 	other := f.worktreeOf(t, "other-step")
-	f.svc.Track(taskID, other, true)
+	f.svc.Track(review.ItemKey(taskID), other, true)
 
-	got, ok := f.svc.Snapshot(taskID)
+	got, ok := f.svc.Snapshot(review.ItemKey(taskID))
 	if !ok {
 		t.Fatal("Snapshot() found nothing, want the reading of the new worktree")
 	}
@@ -253,8 +253,8 @@ func TestForgetStopsWatchingAndDropsTheReading(t *testing.T) {
 	f := newFixture(t)
 	f.track(t)
 
-	f.svc.Forget(taskID)
-	if _, ok := f.svc.Snapshot(taskID); ok {
+	f.svc.Forget(review.ItemKey(taskID))
+	if _, ok := f.svc.Snapshot(review.ItemKey(taskID)); ok {
 		t.Error("Snapshot() found a reading, want it dropped")
 	}
 
@@ -264,7 +264,31 @@ func TestForgetStopsWatchingAndDropsTheReading(t *testing.T) {
 		t.Errorf("readings = %d, want no reading after Forget", got)
 	}
 
-	f.svc.Forget(taskID) // forgetting twice is not a failure
+	f.svc.Forget(review.ItemKey(taskID)) // forgetting twice is not a failure
+}
+
+func TestTheWorktreesOfTheStepsOfATaskAreReadApart(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.track(t)
+
+	place := f.worktreeOf(t, "place-of-step-2")
+	step := review.Key{Item: taskID, Step: 2}
+	f.svc.Track(step, place, true)
+	f.drain()
+	write(t, place.Path, "notes.md", "notes\n")
+
+	f.waitForKey(t, step, "saw the file of the step", func(s review.Snapshot) bool { return s.Total == 1 })
+	if got, _ := f.svc.Snapshot(review.ItemKey(taskID)); !got.Empty() {
+		t.Errorf("Snapshot() of the worktree of the task = %+v, want it untouched by the step", got)
+	}
+
+	f.svc.ForgetItem(taskID)
+	for _, key := range []review.Key{review.ItemKey(taskID), step} {
+		if _, ok := f.svc.Snapshot(key); ok {
+			t.Errorf("Snapshot(%+v) found a reading, want ForgetItem to drop it", key)
+		}
+	}
 }
 
 func TestCloseStopsEveryWaitInFlight(t *testing.T) {
@@ -277,13 +301,13 @@ func TestCloseStopsEveryWaitInFlight(t *testing.T) {
 		t.Fatalf("Close() = %v, want nil", err)
 	}
 	f.wantNoChange(t)
-	if _, ok := f.svc.Snapshot(taskID); ok {
+	if _, ok := f.svc.Snapshot(review.ItemKey(taskID)); ok {
 		t.Error("Snapshot() found a reading, want none after Close")
 	}
 
 	// A closed service takes no task back.
-	f.svc.Track(taskID, f.wt, true)
-	if _, ok := f.svc.Snapshot(taskID); ok {
+	f.svc.Track(review.ItemKey(taskID), f.wt, true)
+	if _, ok := f.svc.Snapshot(review.ItemKey(taskID)); ok {
 		t.Error("Track() after Close was taken, want it ignored")
 	}
 }
@@ -336,7 +360,7 @@ func TestTwoTasksAreWatchedAtTheSameTime(t *testing.T) {
 	f.track(t)
 
 	other, otherWt := f.otherTask(t, "web")
-	f.svc.Track(other, otherWt, true)
+	f.svc.Track(review.ItemKey(other), otherWt, true)
 
 	// Each task reads its own worktree: what is written in one is not seen in
 	// the other.
@@ -359,8 +383,8 @@ func TestTwoTasksAreWatchedAtTheSameTime(t *testing.T) {
 	}
 
 	// Forgetting one task leaves the other exactly where it was.
-	f.svc.Forget(taskID)
-	if _, ok := f.svc.Snapshot(taskID); ok {
+	f.svc.Forget(review.ItemKey(taskID))
+	if _, ok := f.svc.Snapshot(review.ItemKey(taskID)); ok {
 		t.Error("Snapshot() found a reading of the forgotten task, want it dropped")
 	}
 	gittest.Run(t, otherWt.Path, "add", "notes.md")

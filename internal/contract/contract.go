@@ -150,7 +150,7 @@ func reasonFor(st State, a Action) string {
 		case KindCommit:
 			expects = fmt.Sprintf("MySpec asks for the commit of step %d once its review is done.", step)
 		case KindPush:
-			expects = fmt.Sprintf("MySpec pushes %s itself when it opens the pull request.", branch)
+			expects = "MySpec pushes the branch of the task itself when it opens the pull request."
 		default:
 			expects = fmt.Sprintf("MySpec expects the work of step %d on %s, committed when it asks.", step, branch)
 		}

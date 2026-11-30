@@ -2,13 +2,13 @@ import { useEffect } from "react";
 import { panelTriggerId } from "@/components/system/AuxPanel";
 import { leaveSubagentConversation } from "@/features/chat/subagent-conversation";
 import { leaveEarlierConversation } from "@/features/task/earlier-conversation";
+import { editorPathOf, editorStepOf, screenStepOf } from "@/features/task/step-status";
 import { focusRequest } from "@/lib/focus";
 import { layerOpen, modalOpen } from "@/lib/layers";
-import { openItemId } from "@/lib/locations";
 import { nextWaiting } from "@/lib/situations";
 import { welcomeMode } from "@/lib/welcome";
 import { openInEditor, openReviewInEditor } from "@/store/actions";
-import { type AppStore, useAppStore } from "@/store/app-store";
+import { type AppStore, onScreenSituationIdOf, useAppStore } from "@/store/app-store";
 
 // shortcutAllowed says whether the product answers to a shortcut: the refused migration answers to
 // none, and the welcome mode only to Settings and to the history of places, since it has no task,
@@ -30,7 +30,7 @@ function runShortcut(key: string, store: AppStore): void {
       store.openNewTask();
       break;
     case "j": {
-      const next = nextWaiting(store.app, openItemId(store.location));
+      const next = nextWaiting(store.app, onScreenSituationIdOf(store));
       if (next === null) {
         store.announce("Nothing else needs you now.");
       } else {
@@ -59,8 +59,9 @@ function openItemInEditor(store: AppStore): void {
   const location = store.location;
   if (location.kind === "task") {
     const task = (store.app?.tasks ?? []).find((candidate) => candidate.id === location.id);
-    if (task !== undefined && task.worktreePath !== "") {
-      void openInEditor(task.id);
+    const step = task === undefined ? null : screenStepOf(task, store.openStep[task.id]);
+    if (task !== undefined && editorPathOf(task, step) !== "") {
+      void openInEditor(task.id, editorStepOf(task, step));
     }
   } else if (location.kind === "review") {
     const review = (store.app?.reviews ?? []).find((candidate) => candidate.id === location.id);

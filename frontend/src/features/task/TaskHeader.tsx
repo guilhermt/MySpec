@@ -7,8 +7,9 @@ import { useNow } from "@/features/attention/useNow";
 import { LocationHeader } from "@/features/navigation/LocationHeader";
 import { loadingSteps, stepperOf } from "@/features/task/stepper";
 import { TaskMenu } from "@/features/task/TaskMenu";
-import { pauseRefusal, waitingSession } from "@/features/task/task-session";
-import { asTaskMode, type TaskCard, type TaskSummary } from "@/lib/wails";
+import { pauseRefusal, pauseSessionOf } from "@/features/task/task-session";
+import { asTaskMode, asTaskStage, type TaskCard, type TaskSummary } from "@/lib/wails";
+import { pauseTaskInPlace, resumeTaskInPlace } from "@/store/actions";
 import { useAppStore, usePanel } from "@/store/app-store";
 
 export interface TaskHeaderProps {
@@ -81,6 +82,7 @@ function cardPanel(card: TaskCard) {
  */
 export function TaskHeader({ task }: TaskHeaderProps) {
   const now = useNow(60_000, task !== null);
+  const chosen = useAppStore((state) => (task === null ? undefined : state.openStep[task.id]));
   if (task === null) {
     return (
       <LocationHeader
@@ -97,7 +99,7 @@ export function TaskHeader({ task }: TaskHeaderProps) {
       />
     );
   }
-  const stepper = stepperOf(task, now);
+  const stepper = stepperOf(task, now, chosen);
   return (
     <LocationHeader
       hasStepper
@@ -120,14 +122,21 @@ function TaskTools({ task, now }: { task: TaskSummary; now: number }) {
   const panel = usePanel();
   const openPanel = useAppStore((state) => state.openPanel);
   const panels = asTaskMode(task.mode) === "one_shot" ? ONE_SHOT_PANELS : STRUCTURED_PANELS;
+  const inImplementation = asTaskStage(task.stage) === "implementation";
 
   return (
     <>
       <ItemPause
         id={task.id}
         item="the task"
-        session={waitingSession(task)}
+        session={pauseSessionOf(task)}
         refusal={(session) => pauseRefusal(task, session)}
+        {...(inImplementation
+          ? {
+              onPause: () => pauseTaskInPlace(task.id),
+              onResume: async () => (await resumeTaskInPlace(task.id)) || null,
+            }
+          : {})}
         running={task.running}
         now={now}
       />

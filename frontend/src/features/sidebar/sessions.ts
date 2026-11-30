@@ -1,5 +1,10 @@
 import { countOf } from "@/components/background-work";
-import { currentStepOf, hasStepSession, stepStage } from "@/features/task/step-status";
+import {
+  activeStepsOf,
+  hasStepSession,
+  screenStepOf,
+  stepStage,
+} from "@/features/task/step-status";
 import type {
   DiscussionSummary,
   ReviewSummary,
@@ -75,17 +80,38 @@ export function taskSessions(task: TaskSummary): ItemSession[] {
     case "one_shot":
       return [itemSession("Planning agent", task.stage, task, task.running)];
     case "implementation": {
-      const step = currentStepOf(task);
-      const sessions: ItemSession[] = [];
-      if (step !== null && hasStepSession(step)) {
-        sessions.push(itemSession("Implementer", stepStage(step.number), task, task.running));
-      }
-      if (step?.reviewer) {
-        sessions.push(
-          itemSession("Reviewer", step.reviewer.sessionStage, step.reviewer, task.running),
-        );
-      }
-      return sessions;
+      // The conversations of every active step, named by the step when more than one is active.
+      const active = activeStepsOf(task);
+      const steps = active.length > 0 ? active : [screenStepOf(task, undefined)];
+      const several = active.length > 1;
+      return steps.flatMap((step) => {
+        const sessions: ItemSession[] = [];
+        if (step === null) {
+          return sessions;
+        }
+        const suffix = several ? ` · step ${step.number}` : "";
+        if (hasStepSession(step) && step.implementer !== null) {
+          sessions.push(
+            itemSession(
+              `Implementer${suffix}`,
+              stepStage(step.number),
+              step.implementer,
+              task.running,
+            ),
+          );
+        }
+        if (step.reviewer) {
+          sessions.push(
+            itemSession(
+              `Reviewer${suffix}`,
+              step.reviewer.sessionStage,
+              step.reviewer,
+              task.running,
+            ),
+          );
+        }
+        return sessions;
+      });
     }
     case "pr": {
       const { pr } = task;

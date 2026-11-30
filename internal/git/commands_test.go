@@ -1008,3 +1008,267 @@ func TestRemoteHeadIsEmptyForABranchTheRemoteDoesNotHave(t *testing.T) {
 		t.Errorf("RemoteHead(nope) = %q, %v, want empty and nil", got, err)
 	}
 }
+
+// conflictingBranches leaves dir on main with a commit and a branch named
+// "side" that changed the same line of conflict.txt, both from the same base.
+// It returns the base commit.
+func conflictingBranches(t *testing.T, dir string) string {
+	t.Helper()
+
+	gittest.Commit(t, dir, "conflict.txt", "base\n", "Add conflict")
+	base := headOf(t, dir)
+	gittest.Run(t, dir, "checkout", "-q", "-b", "side")
+	gittest.Commit(t, dir, "conflict.txt", "side\n", "Change on side")
+	gittest.Run(t, dir, "checkout", "-q", "main")
+	gittest.Commit(t, dir, "conflict.txt", "main\n", "Change on main")
+	return base
+}
+
+func TestStatusUnmergedListsOnlyThePathsInConflict(t *testing.T) {
+	t.Parallel()
+	runner, dir := repo(t)
+	conflictingBranches(t, dir)
+	_, _ = runner.Run(t.Context(), dir, "merge", "side")
+	write(t, dir, "other.txt", "other\n")
+
+	got, err := runner.Status(t.Context(), dir)
+	if err != nil {
+		t.Fatalf("Status = %v, want nil", err)
+	}
+	if want := []string{"conflict.txt"}; !slices.Equal(got.Unmerged(), want) {
+		t.Errorf("Unmerged() = %q, want %q", got.Unmerged(), want)
+	}
+}
+
+func TestRevParseResolvesARevisionToItsCommit(t *testing.T) {
+	t.Parallel()
+	runner, dir := repo(t)
+	want := headOf(t, dir)
+
+	got, err := runner.RevParse(t.Context(), dir, "refs/heads/main")
+	if err != nil || got != want {
+		t.Errorf("RevParse(main) = %q, %v, want %q and nil", got, err, want)
+	}
+
+	if _, err = runner.RevParse(t.Context(), dir, "refs/heads/nope"); err == nil {
+		t.Error("RevParse(nope) = nil, want an error")
+	}
+}
+
+func TestRebaseMovesTheCommitsAfterUpstreamOntoTheTarget(t *testing.T) {
+	t.Parallel()
+	runner, dir := repo(t)
+	start := headOf(t, dir)
+	gittest.Run(t, dir, "checkout", "-q", "-b", "step")
+	gittest.Commit(t, dir, "step.txt", "step\n", "Add step")
+	gittest.Run(t, dir, "checkout", "-q", "main")
+	gittest.Commit(t, dir, "main.txt", "main\n", "Add main")
+	tip := headOf(t, dir)
+	gittest.Run(t, dir, "checkout", "-q", "step")
+
+	if err := runner.Rebase(t.Context(), dir, tip, start); err != nil {
+		t.Fatalf("Rebase = %v, want nil", err)
+	}
+	if got := gittest.Run(t, dir, "rev-parse", "HEAD~1"); got != tip {
+		t.Errorf("HEAD~1 = %s, want the target %s", got, tip)
+	}
+	if got := gittest.Run(t, dir, "log", "-1", "--format=%s"); got != "Add step" {
+		t.Errorf("HEAD subject = %q, want %q", got, "Add step")
+	}
+}
+
+func TestRebaseLeavesAConflictUnderWayThatRebaseAbortUndoes(t *testing.T) {
+	t.Parallel()
+	runner, dir := repo(t)
+	base := conflictingBranches(t, dir)
+	main := headOf(t, dir)
+	gittest.Run(t, dir, "checkout", "-q", "side")
+	side := headOf(t, dir)
+
+	if err := runner.Rebase(t.Context(), dir, main, base); err == nil {
+		t.Fatal("Rebase = nil, want a conflict")
+	}
+	underWay, err := runner.RebaseInProgress(t.Context(), dir)
+	if err != nil || !underWay {
+		t.Fatalf("RebaseInProgress after a conflict = %v, %v, want true and nil", underWay, err)
+	}
+
+	if err = runner.RebaseAbort(t.Context(), dir); err != nil {
+		t.Fatalf("RebaseAbort = %v, want nil", err)
+	}
+	if got := headOf(t, dir); got != side {
+		t.Errorf("HEAD = %s, want the branch back at %s", got, side)
+	}
+	underWay, err = runner.RebaseInProgress(t.Context(), dir)
+	if err != nil || underWay {
+		t.Errorf("RebaseInProgress after the abort = %v, %v, want false and nil", underWay, err)
+	}
+}
+
+func TestRebaseInProgressIsFalseWithNoRebaseAndSeesALinkedWorktree(t *testing.T) {
+	t.Parallel()
+	runner, dir := repo(t)
+	base := conflictingBranches(t, dir)
+	main := headOf(t, dir)
+
+	path := filepath.Join(t.TempDir(), "step")
+	if err := runner.AddWorktree(t.Context(), dir, path, "step", "refs/heads/side"); err != nil {
+		t.Fatalf("AddWorktree = %v, want nil", err)
+	}
+	underWay, err := runner.RebaseInProgress(t.Context(), path)
+	if err != nil || underWay {
+		t.Fatalf("RebaseInProgress with none = %v, %v, want false and nil", underWay, err)
+	}
+
+	if err = runner.Rebase(t.Context(), path, main, base); err == nil {
+		t.Fatal("Rebase = nil, want a conflict")
+	}
+	underWay, err = runner.RebaseInProgress(t.Context(), path)
+	if err != nil || !underWay {
+		t.Errorf("RebaseInProgress in the worktree = %v, %v, want true and nil", underWay, err)
+	}
+}
+
+func TestResetHardToMovesTheBranchAndDropsTheChanges(t *testing.T) {
+	t.Parallel()
+	runner, dir := repo(t)
+	first := headOf(t, dir)
+	gittest.Commit(t, dir, "two.txt", "two\n", "Add two")
+	write(t, dir, "README.md", "dirty\n")
+
+	if err := runner.ResetHardTo(t.Context(), dir, first); err != nil {
+		t.Fatalf("ResetHardTo = %v, want nil", err)
+	}
+	if got := headOf(t, dir); got != first {
+		t.Errorf("HEAD = %s, want %s", got, first)
+	}
+	status, err := runner.Status(t.Context(), dir)
+	if err != nil || !status.Clean() {
+		t.Errorf("Status = %q, %v, want clean and nil", status.Lines(), err)
+	}
+}
+
+func TestUnstageEmptiesTheIndexAndKeepsTheFiles(t *testing.T) {
+	t.Parallel()
+	runner, dir := repo(t)
+	write(t, dir, "new.txt", "new\n")
+	write(t, dir, "README.md", "changed\n")
+	gittest.Run(t, dir, "add", "--all")
+
+	if err := runner.Unstage(t.Context(), dir); err != nil {
+		t.Fatalf("Unstage = %v, want nil", err)
+	}
+	status, err := runner.Status(t.Context(), dir)
+	if err != nil {
+		t.Fatalf("Status = %v, want nil", err)
+	}
+	if want := []string{" M README.md", "?? new.txt"}; !slices.Equal(status.Lines(), want) {
+		t.Errorf("Status = %q, want %q", status.Lines(), want)
+	}
+}
+
+func TestUnstageEndsTheStateOfAConflict(t *testing.T) {
+	t.Parallel()
+	runner, dir := repo(t)
+	conflictingBranches(t, dir)
+	_, _ = runner.Run(t.Context(), dir, "merge", "side")
+	write(t, dir, "conflict.txt", "resolved\n")
+	gittest.Run(t, dir, "add", "conflict.txt")
+
+	if err := runner.Unstage(t.Context(), dir); err != nil {
+		t.Fatalf("Unstage = %v, want nil", err)
+	}
+	status, err := runner.Status(t.Context(), dir)
+	if err != nil || len(status.Unmerged()) != 0 {
+		t.Errorf("Status = %q, %v, want no unmerged path and nil", status.Lines(), err)
+	}
+}
+
+func TestDiffToFileAndApplyThreeWayCarryTheWorkOverToAnotherTip(t *testing.T) {
+	t.Parallel()
+	runner, dir := repo(t)
+	base := headOf(t, dir)
+	gittest.Run(t, dir, "checkout", "-q", "-b", "step")
+	gittest.Commit(t, dir, "step.txt", "step\n", "Add step")
+	commit := headOf(t, dir)
+	gittest.Run(t, dir, "checkout", "-q", "main")
+	gittest.Commit(t, dir, "main.txt", "main\n", "Add main")
+	patch := filepath.Join(t.TempDir(), "step.patch")
+
+	if err := runner.DiffToFile(t.Context(), dir, base, commit, patch); err != nil {
+		t.Fatalf("DiffToFile = %v, want nil", err)
+	}
+	if err := runner.ApplyThreeWay(t.Context(), dir, patch); err != nil {
+		t.Fatalf("ApplyThreeWay = %v, want nil", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "step.txt")); err != nil || string(got) != "step\n" {
+		t.Errorf("step.txt = %q, %v, want the work of the step", got, err)
+	}
+}
+
+func TestApplyThreeWayLeavesMarkersAndAnUnmergedPathOnAConflict(t *testing.T) {
+	t.Parallel()
+	runner, dir := repo(t)
+	base := conflictingBranches(t, dir)
+	side := gittest.Run(t, dir, "rev-parse", "side")
+	patch := filepath.Join(t.TempDir(), "step.patch")
+	if err := runner.DiffToFile(t.Context(), dir, base, side, patch); err != nil {
+		t.Fatalf("DiffToFile = %v, want nil", err)
+	}
+
+	if err := runner.ApplyThreeWay(t.Context(), dir, patch); err == nil {
+		t.Fatal("ApplyThreeWay = nil, want a conflict")
+	}
+	status, err := runner.Status(t.Context(), dir)
+	if err != nil {
+		t.Fatalf("Status = %v, want nil", err)
+	}
+	if want := []string{"conflict.txt"}; !slices.Equal(status.Unmerged(), want) {
+		t.Errorf("Unmerged() = %q, want %q", status.Unmerged(), want)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "conflict.txt"))
+	if err != nil || !strings.Contains(string(got), "<<<<<<<") {
+		t.Errorf("conflict.txt = %q, %v, want conflict markers", got, err)
+	}
+}
+
+func TestConflictMarkersNamesTheFilesThatStillHoldOne(t *testing.T) {
+	t.Parallel()
+	runner, dir := repo(t)
+	write(t, dir, "marked.txt", "a\n<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\n")
+	write(t, dir, "spaces dir/also marked.txt", "<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\n")
+	write(t, dir, "clean.txt", "clean   \n")
+	gittest.Run(t, dir, "add", "--all")
+
+	got, err := runner.ConflictMarkers(t.Context(), dir, []string{"marked.txt", "clean.txt", "spaces dir/also marked.txt"})
+	if err != nil {
+		t.Fatalf("ConflictMarkers = %v, want nil", err)
+	}
+	if want := []string{"marked.txt", "spaces dir/also marked.txt"}; !slices.Equal(got, want) {
+		t.Errorf("ConflictMarkers = %q, want %q", got, want)
+	}
+}
+
+func TestConflictMarkersIsEmptyWhenNoneIsLeftOrNoPathIsAsked(t *testing.T) {
+	t.Parallel()
+	runner, dir := repo(t)
+	write(t, dir, "clean.txt", "clean   \n")
+
+	got, err := runner.ConflictMarkers(t.Context(), dir, []string{"clean.txt"})
+	if err != nil || len(got) != 0 {
+		t.Errorf("ConflictMarkers(clean) = %q, %v, want none and nil", got, err)
+	}
+	got, err = runner.ConflictMarkers(t.Context(), dir, nil)
+	if err != nil || len(got) != 0 {
+		t.Errorf("ConflictMarkers(no path) = %q, %v, want none and nil", got, err)
+	}
+}
+
+func TestConflictMarkersFailsOutsideARepository(t *testing.T) {
+	t.Parallel()
+	runner, _ := repo(t)
+
+	if _, err := runner.ConflictMarkers(t.Context(), t.TempDir(), []string{"a.txt"}); err == nil {
+		t.Error("ConflictMarkers outside a repository = nil, want an error")
+	}
+}

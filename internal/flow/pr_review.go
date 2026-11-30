@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/guilhermt/myspec/internal/review"
+
 	"github.com/guilhermt/myspec/internal/divergence"
 	"github.com/guilhermt/myspec/internal/gh"
 	"github.com/guilhermt/myspec/internal/git"
@@ -260,19 +262,19 @@ func (s *Service) evaluateAgentPR(
 	}
 	// The loop reads the worktree too: the state and the commit that ends a round
 	// rely on its reading.
-	s.review.Track(t.ID, wt, true)
+	s.review.Track(review.ItemKey(t.ID), wt, true)
 	status, err := s.worktrees.Status(ctx, wt)
 	if err != nil {
 		s.log.Warn("read worktree failed", "task", t.ID, "path", wt.Path, "error", err)
 		return
 	}
-	if _, diverged := s.divergences.Get(t.ID); diverged {
+	if s.slotDiverged(t.ID, prSlot) {
 		// A commit that moved the branch is the one a missing commit waits for;
 		// any other divergence holds the loop until the user sorts it out.
 		if status.Head != run.ReviewedCommit {
 			s.clearDivergence(ctx, t.ID, divergence.KindCommitMissing)
 		}
-		if _, still := s.divergences.Get(t.ID); still {
+		if s.slotDiverged(t.ID, prSlot) {
 			return
 		}
 	}

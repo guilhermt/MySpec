@@ -241,9 +241,52 @@ describe("nextWaiting", () => {
 
   it.each([
     ["the most severe situation of all first", null, "billing-error"],
-    ["the longest wait of the same group, leaving out the item on screen", "task-2", "zeta-reply"],
-  ])("opens %s", (_case, open, expected) => {
-    expect(nextWaiting(app, open)?.situation.id).toBe(expected);
+    ["the longest wait once the most severe is on screen", "billing-error", "zeta-reply"],
+    [
+      "another situation of the item on screen, when it is the most severe",
+      "billing-reply",
+      "billing-error",
+    ],
+  ])("opens %s", (_case, onScreen, expected) => {
+    expect(nextWaiting(app, onScreen)?.situation.id).toBe(expected);
+  });
+
+  it("leaves out the situation on screen and nothing else of its item", () => {
+    const two = makeState({
+      tasks: [
+        makeTask({
+          id: "task-3",
+          name: "parallel",
+          situations: [
+            makeSituation({
+              id: "step-4",
+              startedAt: early,
+              place: { kind: "step", stage: "", step: 4 },
+            }),
+            makeSituation({
+              id: "step-5",
+              startedAt: late,
+              place: { kind: "step", stage: "", step: 5 },
+            }),
+          ],
+        }),
+      ],
+    });
+
+    expect(nextWaiting(two, "step-4")).toMatchObject({
+      itemId: "task-3",
+      situation: { id: "step-5", place: { step: 5 } },
+    });
+    expect(nextWaiting(two, "step-5")?.situation.id).toBe("step-4");
+    expect(nextWaiting(two, null)?.situation.id).toBe("step-4");
+  });
+
+  it("is null when the only situation is the one on screen", () => {
+    const one = makeState({
+      tasks: [makeTask({ situations: [makeSituation({ id: "only" })] })],
+    });
+
+    expect(nextWaiting(one, "only")).toBeNull();
   });
 
   it("takes the name between the same waits, and names the item as the tree does", () => {

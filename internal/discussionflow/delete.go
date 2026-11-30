@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/guilhermt/myspec/internal/session"
+
 	"github.com/guilhermt/myspec/internal/discussion"
 )
 
@@ -38,7 +40,7 @@ func (s *Service) Archive(ctx context.Context, id string) error {
 	if err := s.sessions.Close(ctx, sessionKey(id)); err != nil {
 		return fmt.Errorf("archive discussion %s: %w", id, err)
 	}
-	if err := s.divergences.Clear(ctx, id); err != nil {
+	if err := s.divergences.Clear(ctx, id, session.DiscussionStage); err != nil {
 		return fmt.Errorf("archive discussion %s: %w", id, err)
 	}
 	if _, err := s.discussions.Archive(ctx, id); err != nil {

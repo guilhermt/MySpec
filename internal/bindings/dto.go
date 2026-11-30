@@ -220,13 +220,16 @@ type Step struct {
 	Title  string `json:"title"`
 	// Status is not_started, preparing, blocked, implementing, agent_review,
 	// addressing_review, awaiting_review, in_review, ready_to_approve,
-	// nothing_to_commit, review_failed, committing, diverged or done, a string
-	// for the same reason as State.Theme.
+	// nothing_to_commit, review_failed, committing, resolving_conflict,
+	// diverged or done, a string for the same reason as State.Theme.
 	Status string `json:"status"`
 	// Phase is fetching, creating or checking while preparing; "" otherwise.
-	Phase        string     `json:"phase"`
-	Block        *StepBlock `json:"block"`        // blocked only
-	WorktreePath string     `json:"worktreePath"` // "" until the worktree of the task exists
+	Phase string     `json:"phase"`
+	Block *StepBlock `json:"block"` // blocked only
+	// WorktreePath is the place of the step, or the worktree of the task for a
+	// step started before places existed; "" until it exists.
+	WorktreePath string `json:"worktreePath"`
+	Branch       string `json:"branch"` // the branch of the place; "" before it exists
 
 	Review        *Review `json:"review"`        // the review states and committing only
 	CommitSHA     string  `json:"commitSha"`     // done only
@@ -252,6 +255,13 @@ type Step struct {
 	ReviewRound    int           `json:"reviewRound"` // addressing_review only: the report the implementer addresses
 	Reports        []StepReport  `json:"reports"`     // the reports of the agent review, by pass; never nil
 	Reviewer       *AgentSession `json:"reviewer"`    // nil while the step has no reviewer conversation open
+	Implementer    *AgentSession `json:"implementer"` // nil while the step has no implementer conversation open
+	// Divergence is what the app expected of the step and found otherwise; nil
+	// without one.
+	Divergence *Divergence `json:"divergence"`
+	// Conflicts are the paths of the last conflict of the step, while it is in
+	// conflict or its resolution waits for review; never nil.
+	Conflicts []string `json:"conflicts"`
 }
 
 // StepReport is one pass of the agent review of a step.
@@ -580,21 +590,29 @@ type TaskSummary struct {
 	// ActionLabel and ActionTarget are the action the agent runs now, as the
 	// conversation words it ("Reading", "internal/app/state.go"); "" when none
 	// runs.
-	ActionLabel    string           `json:"actionLabel"`
-	ActionTarget   string           `json:"actionTarget"`
-	ContextPercent *int             `json:"contextPercent"` // nil before the first reading
-	PendingCount   int              `json:"pendingCount"`
-	Corrections    int              `json:"corrections"`
-	HasPRD         bool             `json:"hasPrd"`
-	HasTechSpec    bool             `json:"hasTechSpec"`
-	HasOneShot     bool             `json:"hasOneShot"`
-	Steps          []Step           `json:"steps"`        // never nil
-	CurrentStep    int              `json:"currentStep"`  // the step that runs or runs next; 0 when the task has no steps
-	PR             *PullRequest     `json:"pr"`           // nil outside the pull request stage
-	PlanProblems   []PlanProblem    `json:"planProblems"` // never nil
-	Situations     []Situation      `json:"situations"`   // what the task waits on the user for, the most urgent first; never nil
-	Divergence     *Divergence      `json:"divergence"`   // what the app expected and found otherwise; nil without one
-	Models         []TaskStageModel `json:"models"`       // every stage, in workflow order; never nil
+	ActionLabel    string `json:"actionLabel"`
+	ActionTarget   string `json:"actionTarget"`
+	ContextPercent *int   `json:"contextPercent"` // nil before the first reading
+	PendingCount   int    `json:"pendingCount"`
+	Corrections    int    `json:"corrections"`
+	HasPRD         bool   `json:"hasPrd"`
+	HasTechSpec    bool   `json:"hasTechSpec"`
+	HasOneShot     bool   `json:"hasOneShot"`
+	Steps          []Step `json:"steps"` // never nil
+	// CurrentStep is the step the task screen opens on when the user picked
+	// none: the step of the oldest situation, else the active step with the
+	// lowest number, else the next to start; 0 without steps.
+	CurrentStep int `json:"currentStep"`
+	// ActiveSteps are the numbers of the steps that have started and are not
+	// done, ascending; never nil.
+	ActiveSteps  []int         `json:"activeSteps"`
+	PR           *PullRequest  `json:"pr"`           // nil outside the pull request stage
+	PlanProblems []PlanProblem `json:"planProblems"` // never nil
+	Situations   []Situation   `json:"situations"`   // what the task waits on the user for, the most urgent first; never nil
+	// Divergence is the one of the task outside its steps, the PR stage; the
+	// steps carry their own.
+	Divergence *Divergence      `json:"divergence"`
+	Models     []TaskStageModel `json:"models"` // every stage, in workflow order; never nil
 	// Conversations is every session the task has, open or closed, by start;
 	// never nil.
 	Conversations   []TaskConversation `json:"conversations"`
@@ -701,6 +719,16 @@ type DeletePreview struct {
 	Worktree *WorktreePreview `json:"worktree"` // nil when there is none
 	Branch   *BranchPreview   `json:"branch"`   // nil when there is none
 	PR       *PRPreview       `json:"pr"`       // nil when there is none
+	// Steps are the places of the steps the task still has, by step; never nil.
+	Steps []StepWorktreePreview `json:"steps"`
+}
+
+// StepWorktreePreview is the place of a step and the work it holds.
+type StepWorktreePreview struct {
+	Step  int    `json:"step"`
+	Path  string `json:"path"`
+	Files int    `json:"files"` // changed files
+	Error string `json:"error"` // what git said when the place could not be read
 }
 
 // Leftover is what git could not remove when a task or a review was deleted:
@@ -734,7 +762,7 @@ type LeftoverBranch struct {
 
 // DeleteResult is what deleting a task left behind.
 type DeleteResult struct {
-	Leftover *Leftover `json:"leftover"` // nil when git removed everything
+	Leftovers []Leftover `json:"leftovers"` // what git could not remove, empty when it removed everything; never nil
 }
 
 // UserEntry is a message sent to the agent: one the user wrote, or one the app
@@ -752,12 +780,13 @@ type UserEntry struct {
 	Sent string `json:"sent"`
 	// AppKind is which message of the workflow the app sent: report, pass,
 	// commit, commit_all, commit_all_push, commit_push, correction,
-	// drafts_correction, again, open, pr_pass or apply; ""
-	// for every other entry. AppPass belongs to report, pass and pr_pass;
+	// drafts_correction, again, open, pr_pass, apply, conflict or
+	// resolution_pass; "" for every other entry. AppPass belongs to report,
+	// pass, pr_pass and resolution_pass;
 	// AppRound and AppRounds to report (the round of MaxReviewRounds) and
 	// correction (the attempt of MaxCorrections); AppCount to report (the
-	// findings, -1 when unknown), correction (the problems) and apply (the
-	// approved findings).
+	// findings, -1 when unknown), correction (the problems), apply (the
+	// approved findings), conflict and resolution_pass (the files in conflict).
 	AppKind   string `json:"appKind"`
 	AppPass   int    `json:"appPass"`
 	AppRound  int    `json:"appRound"`
@@ -954,7 +983,9 @@ type MarkerEntry struct {
 	// SHA (short), Subject and Pushed belong to committed; Number to committed
 	// with a push and to pr_opened, Base to pr_opened; Pass, Passed, Total,
 	// Failed (never nil) and Conflict to checks_read; Title to draft_approved;
-	// Files to changes_approved; Problems (never nil) to plan_invalid.
+	// Files to changes_approved; Paths (never nil) to conflict, which names
+	// the files in conflict, and Count to conflict_resolved; Problems (never
+	// nil) to plan_invalid.
 	SHA      string        `json:"sha"`
 	Subject  string        `json:"subject"`
 	Pushed   bool          `json:"pushed"`
@@ -966,6 +997,7 @@ type MarkerEntry struct {
 	Conflict bool          `json:"conflict"`
 	Title    string        `json:"title"`
 	Files    int           `json:"files"`
+	Paths    []string      `json:"paths"`
 	Problems []PlanProblem `json:"problems"`
 	// Model, Effort and Mode belong to review_started (publish or apply) and
 	// discussion_started (register, or empty for a Refine discussion);
@@ -1017,8 +1049,8 @@ type Divergence struct {
 	// Kind is commit_missing, report_missing, report_unreadable,
 	// reports_ambiguous, draft_missing, draft_unreadable, no_changes,
 	// pr_wrong_base, pr_other_branch, prs_ambiguous, pr_not_opened,
-	// push_rejected or drafts_unreadable, a string for the same reason as
-	// State.Theme.
+	// push_rejected, drafts_unreadable, conflict_unresolved or merge_failed, a
+	// string for the same reason as State.Theme.
 	Kind       string        `json:"kind"`
 	Branch     string        `json:"branch"`
 	Base       string        `json:"base"`
@@ -1031,6 +1063,7 @@ type Divergence struct {
 	Reason     string        `json:"reason"`
 	Candidates []string      `json:"candidates"` // never nil
 	PRs        []DivergentPR `json:"prs"`        // never nil
+	Conflicts  []string      `json:"conflicts"`  // the paths still in conflict; never nil
 	StartedAt  string        `json:"startedAt"`  // RFC 3339
 }
 

@@ -4,24 +4,28 @@ import {
   blockRequestOf,
   conversationName,
   type OtherConversationModel,
-  otherConversationOf,
+  otherConversationOf as otherConversationOfStep,
+  otherStepWaitingOf,
   type PendingRequest,
-  pausedRequestOf,
+  pausedRequestOf as pausedRequestOfStep,
   pendingRequestOf,
   planRequestOf,
   retryLabelOf,
-  screenStageOf,
+  screenSituationOf,
+  screenStageOf as screenStageOfStep,
   sessionRequestOf,
   situationSession,
   type TaskRequestModel,
-  taskRequestOf,
+  taskRequestOf as taskRequestOfStep,
 } from "@/features/task/request";
+import { screenStepOf } from "@/features/task/step-status";
 import { cloneMissingText } from "@/lib/repositories";
 import type {
   AgentSession,
   Divergence,
   Entry,
   PullRequest,
+  Repository,
   Situation,
   Step,
   TaskSummary,
@@ -38,12 +42,31 @@ import {
   makeReviewFinding,
   makeSituation,
   makeStep,
+  makeStepImplementer,
   makeStepReviewer,
   makeTask,
   makeTaskConversation,
 } from "@/test/wails-mock";
 
 const NOW = Date.parse("2026-09-27T15:00:00Z");
+
+// The step on screen is the one Go points at, unless a test chooses another.
+const taskRequestOf = (
+  task: TaskSummary,
+  tab: StepTab,
+  now: number,
+  repository?: Repository | null,
+  editedDraft?: PrDraft | null,
+  pending?: PendingRequest | null,
+  chosen?: number,
+) =>
+  taskRequestOfStep(task, screenStepOf(task, chosen), tab, now, repository, editedDraft, pending);
+const pausedRequestOf = (task: TaskSummary, repository?: Repository | null) =>
+  pausedRequestOfStep(task, screenStepOf(task, undefined), repository);
+const screenStageOf = (task: TaskSummary, tab: StepTab, chosen?: number) =>
+  screenStageOfStep(task, screenStepOf(task, chosen), tab);
+const otherConversationOf = (task: TaskSummary, tab: StepTab, now: number, chosen?: number) =>
+  otherConversationOfStep(task, screenStepOf(task, chosen), tab, now);
 const NINE_MINUTES_AGO = new Date(NOW - 9 * 60_000).toISOString();
 const REPOSITORY = makeRepository();
 
@@ -66,7 +89,16 @@ function inStep(step: Partial<Step>, found: Situation): Scene {
       stage: "implementation",
       currentStep: 4,
       sessionStatus,
-      steps: [makeStep({ number: 4, reviewMode: "manual", status: "in_review", ...step })],
+      pausedAt: sessionStatus === "paused" ? "2026-09-27T14:52:00Z" : "",
+      steps: [
+        makeStep({
+          number: 4,
+          reviewMode: "manual",
+          status: "in_review",
+          worktreePath: "/w/add-login_step-4",
+          ...step,
+        }),
+      ],
       situations,
     });
   return { waiting: task("waiting", [found]), paused: task("paused", []) };
@@ -911,7 +943,15 @@ function stepTask(
   return makeTask({
     stage: "implementation",
     currentStep: 4,
-    steps: [makeStep({ number: 4, status: "agent_review", reviewer: reviewer(), ...step })],
+    steps: [
+      makeStep({
+        number: 4,
+        status: "agent_review",
+        reviewer: reviewer(),
+        worktreePath: "/w/add-login_step-4",
+        ...step,
+      }),
+    ],
     situations,
     ...task,
   });
@@ -1151,7 +1191,15 @@ describe("sessionRequestOf", () => {
     [
       "a session of the implementer that stopped",
       situation("session_error", "error", "", STEP_4),
-      stepTask({ lastError: "claude exited with status 1" }),
+      stepTask(
+        {},
+        {
+          implementer: makeStepImplementer({
+            sessionStage: "step:4",
+            lastError: "claude exited with status 1",
+          }),
+        },
+      ),
       null,
       false,
       null,
@@ -1866,8 +1914,8 @@ describe("the bar of a divergence", () => {
       stage: "implementation",
       currentStep: 4,
       sessionStatus,
-      steps: [makeStep({ number: 4, reviewMode: "manual", status: "diverged" })],
-      divergence,
+      pausedAt: sessionStatus === "paused" ? "2026-09-27T14:52:00Z" : "",
+      steps: [makeStep({ number: 4, reviewMode: "manual", status: "diverged", divergence })],
       situations:
         sessionStatus === "paused"
           ? []
@@ -1921,6 +1969,39 @@ describe("the bar of a divergence", () => {
     });
   });
 
+  it("lists the files of a conflict left unresolved in the tooltip, with the implementer to ask again", () => {
+    const divergence = makeDivergence({
+      stage: "step:4",
+      kind: "conflict_unresolved",
+      conflicts: ["a.go", "b/c.go"],
+    });
+
+    expect(taskRequestOf(inStepDiverged(divergence), "implementer", NOW)).toMatchObject({
+      progress: "Expected the conflict resolved · found 2 files still in conflict",
+      progressTooltip:
+        "MySpec expected the conflict resolved. It found 2 files still in conflict: a.go, b/c.go.",
+      actions: [
+        { action: "askAgain", label: "Ask the implementer again", variant: "primary" },
+        { action: "checkAgain", label: "Check again", variant: "secondary" },
+      ],
+    });
+  });
+
+  it("offers only to check again a commit git refused to bring onto the branch of the task", () => {
+    const divergence = makeDivergence({
+      stage: "step:4",
+      kind: "merge_failed",
+      branch: "feature/login",
+      reason: "not possible to fast-forward",
+    });
+
+    expect(taskRequestOf(inStepDiverged(divergence), "implementer", NOW)).toMatchObject({
+      progress:
+        "Expected the commit of step 4 on feature/login · found git refused it: not possible to fast-forward",
+      actions: [{ action: "checkAgain", label: "Check again", variant: "primary" }],
+    });
+  });
+
   it("is quiet, without a chip, while the task is paused", () => {
     const divergence = makeDivergence({ stage: "step:4", kind: "commit_missing", files: 0 });
     const paused = inStepDiverged(divergence, "paused");
@@ -1949,6 +2030,7 @@ describe("the bar of a divergence", () => {
       makeStep({
         number: 4,
         status: "diverged",
+        divergence,
         reviewer: makeStepReviewer({ sessionStage: "step_review:4" }),
       }),
     ];
@@ -2022,6 +2104,211 @@ describe("the bar of a divergence", () => {
         { action: "askAgain", label: "Ask the implementer again" },
         { action: "checkAgain", label: "Check again" },
       ],
+    });
+  });
+});
+
+describe("two active steps", () => {
+  const place = (kind: string, step: number) => ({ kind, stage: "", step });
+  const OLDER = new Date(NOW - 20 * 60_000).toISOString();
+
+  /** twoActive is a task with the steps 4 and 5 running, each asking what its situation says. */
+  function twoActive(situations: Situation[], steps: Partial<Step>[] = [{}, {}]): TaskSummary {
+    return makeTask({
+      stage: "implementation",
+      currentStep: 4,
+      activeSteps: [4, 5],
+      steps: [
+        makeStep({
+          number: 4,
+          reviewMode: "manual",
+          status: "implementing",
+          worktreePath: "/w/step-4",
+          implementer: makeStepImplementer({ sessionStage: "step:4" }),
+          ...steps[0],
+        }),
+        makeStep({
+          number: 5,
+          reviewMode: "manual",
+          status: "implementing",
+          worktreePath: "/w/step-5",
+          implementer: makeStepImplementer({ sessionStage: "step:5" }),
+          ...steps[1],
+        }),
+      ],
+      situations,
+    });
+  }
+
+  it("draws the bar of the situation of the step on screen", () => {
+    const task = twoActive(
+      [situation("step_review", "waiting", "", place("step", 5))],
+      [{}, { status: "in_review" }],
+    );
+
+    expect(taskRequestOf(task, "implementer", NOW, null, null, null, 4)).toBeNull();
+    expect(taskRequestOf(task, "implementer", NOW, null, null, null, 5)).toMatchObject({
+      label: "Review step 5",
+    });
+  });
+
+  it("names the stage of the conversation on screen by the step on screen", () => {
+    const task = twoActive([]);
+
+    expect(screenStageOf(task, "implementer", 4)).toBe("step:4");
+    expect(screenStageOf(task, "implementer", 5)).toBe("step:5");
+  });
+
+  it("reads the error of the implementer of the step the situation is in", () => {
+    const stopped = situation("session_error", "error", "", place("step", 5));
+    const task = twoActive(
+      [stopped],
+      [
+        {},
+        {
+          implementer: makeStepImplementer({
+            sessionStage: "step:5",
+            lastError: "claude exited with status 1",
+          }),
+        },
+      ],
+    );
+
+    expect(taskRequestOf(task, "implementer", NOW, null, null, null, 5)?.actions).toEqual([
+      retry("Retry implementer", "step:5"),
+    ]);
+    expect(situationSession(stopped, task)).toEqual({
+      stage: "step:5",
+      lastError: "claude exited with status 1",
+    });
+  });
+
+  it("draws the divergence of the step on screen, with the buttons of its conversation", () => {
+    const divergence = makeDivergence({ stage: "step:5", kind: "conflict_unresolved" });
+    const task = twoActive(
+      [situation("divergence", "error", "", place("step", 5))],
+      [{}, { status: "diverged", divergence }],
+    );
+
+    expect(taskRequestOf(task, "implementer", NOW, null, null, null, 4)).toBeNull();
+    expect(taskRequestOf(task, "implementer", NOW, null, null, null, 5)).toMatchObject({
+      label: "Not as expected",
+      place: "Implementer",
+    });
+  });
+
+  it("holds every active step while the task is paused, drawing the quiet bar of the one on screen", () => {
+    const task = {
+      ...twoActive([], [{}, { status: "ready_to_approve" }]),
+      pausedAt: "2026-09-27T14:52:00Z",
+    };
+
+    expect(taskRequestOf(task, "implementer", NOW, null, null, null, 4)).toBeNull();
+    expect(taskRequestOf(task, "implementer", NOW, null, null, null, 5)).toMatchObject({
+      form: "quiet",
+      glyph: "paused",
+      label: "Approve step 5",
+    });
+  });
+
+  it("disables Open in VS Code while the step on screen has no place yet", () => {
+    const task = twoActive(
+      [situation("step_review", "waiting", "", place("step", 5))],
+      [{}, { status: "in_review", worktreePath: "" }],
+    );
+    const open = taskRequestOf(task, "implementer", NOW, null, null, null, 5)?.actions[0];
+
+    expect(open).toMatchObject({
+      action: "openInEditor",
+      disabledReason: "The worktree doesn't exist yet",
+    });
+  });
+
+  describe("otherStepWaitingOf", () => {
+    const waits = (kind: string, group: string, step: number, startedAt = NINE_MINUTES_AGO) =>
+      makeSituation({
+        id: `s-${kind}-${step}`,
+        kind,
+        group,
+        place: place("step", step),
+        startedAt,
+      });
+    const other = (task: TaskSummary, chosen: number) => {
+      const step = screenStepOf(task, chosen);
+      return otherStepWaitingOf(task, step, screenSituationOf(task, step, "implementer"), NOW);
+    };
+
+    it("shows the step that waits when the step on screen asks nothing", () => {
+      const task = twoActive([waits("question", "waiting", 5)]);
+
+      expect(other(task, 4)).toMatchObject({
+        failed: false,
+        label: "Step 5 waits · Question",
+        goLabel: "Go to step 5",
+        place: place("step", 5),
+        situationId: "s-question-5",
+      });
+      expect(other(task, 5)).toBeNull();
+    });
+
+    it("shows it over a less severe situation of the step on screen, not over an equal one", () => {
+      const task = twoActive([waits("session_error", "error", 5), waits("question", "waiting", 4)]);
+
+      expect(other(task, 4)).toMatchObject({ failed: true, label: "Step 5 · Session error" });
+      const same = twoActive([
+        waits("question", "waiting", 4, OLDER),
+        waits("question", "waiting", 5),
+      ]);
+      expect(other(same, 4)).toBeNull();
+      // The same group never leads away, however much older the other wait is.
+      expect(other(same, 5)).toBeNull();
+    });
+
+    it("picks the most severe and then the oldest of the other steps", () => {
+      const task = makeTask({
+        ...twoActive([]),
+        activeSteps: [4, 5, 6],
+        situations: [waits("question", "waiting", 5), waits("permission", "waiting", 6, OLDER)],
+      });
+
+      expect(other(task, 4)).toMatchObject({
+        goLabel: "Go to step 6",
+        label: "Step 6 waits · Permission",
+      });
+    });
+
+    it("uses the label of a situation that already names the step", () => {
+      const task = twoActive([
+        waits("step_review", "waiting", 5),
+        waits("step_blocked", "error", 5),
+      ]);
+
+      expect(other(task, 4)).toMatchObject({ label: "Step 5 blocked" });
+      expect(other(twoActive([waits("step_review", "waiting", 5)]), 4)).toMatchObject({
+        label: "Review step 5",
+      });
+    });
+
+    it("leaves out the situations of the task outside the steps", () => {
+      const task = twoActive([
+        makeSituation({ id: "s-pr", kind: "pr_blocked", group: "error", place: PR_PLACE }),
+      ]);
+
+      expect(other(task, 4)).toBeNull();
+    });
+
+    it("counts the reviewer of another step", () => {
+      const task = twoActive([
+        makeSituation({
+          id: "s-reviewer",
+          kind: "question",
+          group: "waiting",
+          place: place("step_review", 5),
+          startedAt: NINE_MINUTES_AGO,
+        }),
+      ]);
+
+      expect(other(task, 4)).toMatchObject({ label: "Step 5 waits · Question" });
     });
   });
 });

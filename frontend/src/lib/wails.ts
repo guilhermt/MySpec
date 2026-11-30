@@ -366,6 +366,7 @@ export type StepStatus =
   | "nothing_to_commit"
   | "review_failed"
   | "committing"
+  | "resolving_conflict"
   | "diverged"
   | "done";
 /** PRStatus is where the pull request of a task stands in the PR stage. */
@@ -406,7 +407,9 @@ export type DivergenceKind =
   | "prs_ambiguous"
   | "pr_not_opened"
   | "push_rejected"
-  | "drafts_unreadable";
+  | "drafts_unreadable"
+  | "conflict_unresolved"
+  | "merge_failed";
 
 /** CloseOutcome is what became of one part of the closing of a task. */
 export type CloseOutcome = "done" | "skipped" | "failed";
@@ -498,7 +501,9 @@ export type MarkerType =
   | "plan_invalid"
   | "background_stopped"
   | "background_lost"
-  | "divergence";
+  | "divergence"
+  | "conflict"
+  | "conflict_resolved";
 /** AppKind is which message of the workflow the app sent; "" for any other message. */
 export type AppKind =
   | ""
@@ -513,7 +518,9 @@ export type AppKind =
   | "again"
   | "open"
   | "pr_pass"
-  | "apply";
+  | "apply"
+  | "conflict"
+  | "resolution_pass";
 /**
  * InterruptedBy is who cut a text, an action or a turn short; "" when nobody did.
  * "agent" is the agent stopping a task in the background itself.
@@ -1013,6 +1020,7 @@ export function asStepStatus(value: string): StepStatus {
     case "nothing_to_commit":
     case "review_failed":
     case "committing":
+    case "resolving_conflict":
     case "diverged":
     case "done":
       return value;
@@ -1065,6 +1073,8 @@ export function asDivergenceKind(value: string): DivergenceKind {
     case "pr_not_opened":
     case "push_rejected":
     case "drafts_unreadable":
+    case "conflict_unresolved":
+    case "merge_failed":
       return value;
     default:
       return "commit_missing";
@@ -1258,6 +1268,8 @@ export function asMarkerType(value: string): MarkerType {
     case "background_stopped":
     case "background_lost":
     case "divergence":
+    case "conflict":
+    case "conflict_resolved":
       return value;
     default:
       return "compacted";
@@ -1278,6 +1290,8 @@ export function asAppKind(value: string): AppKind {
     case "open":
     case "pr_pass":
     case "apply":
+    case "conflict":
+    case "resolution_pass":
       return value;
     default:
       return "";
@@ -1950,10 +1964,11 @@ export const api = {
   discardStage: (taskId: string, stage: TaskStage): Promise<void> =>
     TaskService.DiscardStage(taskId, stage),
   continueStage: (taskId: string): Promise<void> => TaskService.ContinueStage(taskId),
-  retryStep: (taskId: string): Promise<void> => TaskService.RetryStep(taskId),
-  cleanAndStartStep: (taskId: string): Promise<void> => TaskService.CleanAndStartStep(taskId),
-  discardStep: (taskId: string, cleanWorktree: boolean): Promise<void> =>
-    TaskService.DiscardStep(taskId, cleanWorktree),
+  retryStep: (taskId: string, step: number): Promise<void> => TaskService.RetryStep(taskId, step),
+  cleanAndStartStep: (taskId: string, step: number): Promise<void> =>
+    TaskService.CleanAndStartStep(taskId, step),
+  discardStep: (taskId: string, step: number, cleanWorktree: boolean): Promise<void> =>
+    TaskService.DiscardStep(taskId, step, cleanWorktree),
   setStageModel: (
     taskId: string,
     stage: ModelStage,
@@ -1972,9 +1987,11 @@ export const api = {
     TaskService.SetStepReviewMode(taskId, step, mode),
   clearStepReviewMode: (taskId: string, step: number): Promise<void> =>
     TaskService.ClearStepReviewMode(taskId, step),
-  reviewStepMyself: (taskId: string): Promise<void> => TaskService.ReviewStepMyself(taskId),
+  reviewStepMyself: (taskId: string, step: number): Promise<void> =>
+    TaskService.ReviewStepMyself(taskId, step),
   reviewPRMyself: (taskId: string): Promise<void> => TaskService.ReviewPRMyself(taskId),
-  approveStep: (taskId: string): Promise<void> => TaskService.ApproveStep(taskId),
+  approveStep: (taskId: string, step: number): Promise<void> =>
+    TaskService.ApproveStep(taskId, step),
   openPR: (taskId: string, title: string, body: string): Promise<void> =>
     TaskService.OpenPR(taskId, title, body),
   approvePR: (taskId: string): Promise<void> => TaskService.ApprovePR(taskId),
@@ -1993,15 +2010,21 @@ export const api = {
     TaskService.OpenPRFindingInEditor(taskId, pass, number),
   reviewAgain: (taskId: string): Promise<void> => TaskService.ReviewAgain(taskId),
   discardDraft: (taskId: string): Promise<void> => TaskService.DiscardDraft(taskId),
-  checkAgainTask: (taskId: string): Promise<void> => TaskService.CheckAgain(taskId),
-  askAgainTask: (taskId: string): Promise<void> => TaskService.AskAgain(taskId),
-  adoptTask: (taskId: string, choice: string): Promise<void> => TaskService.Adopt(taskId, choice),
+  checkAgainTask: (taskId: string, stage: string): Promise<void> =>
+    TaskService.CheckAgain(taskId, stage),
+  askAgainTask: (taskId: string, stage: string): Promise<void> =>
+    TaskService.AskAgain(taskId, stage),
+  adoptTask: (taskId: string, stage: string, choice: string): Promise<void> =>
+    TaskService.Adopt(taskId, stage, choice),
+  pauseTask: (taskId: string): Promise<void> => TaskService.PauseTask(taskId),
+  resumeTask: (taskId: string): Promise<void> => TaskService.ResumeTask(taskId),
   retryPR: (taskId: string): Promise<void> => TaskService.RetryPR(taskId),
   refreshPR: (taskId: string): Promise<void> => TaskService.RefreshPR(taskId),
   closeTask: (taskId: string): Promise<void> => TaskService.CloseTask(taskId),
-  openInEditor: (taskId: string): Promise<void> => TaskService.OpenInEditor(taskId),
-  openFileInEditor: (taskId: string, path: string): Promise<void> =>
-    TaskService.OpenFileInEditor(taskId, path),
+  openInEditor: (taskId: string, step: number): Promise<void> =>
+    TaskService.OpenInEditor(taskId, step),
+  openFileInEditor: (taskId: string, step: number, path: string): Promise<void> =>
+    TaskService.OpenFileInEditor(taskId, step, path),
   openExternal: (url: string): Promise<void> => Browser.OpenURL(url),
 
   refreshPullRequests: (): Promise<void> => ReviewService.RefreshPullRequests(),

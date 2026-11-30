@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/guilhermt/myspec/internal/review"
 )
 
 // writeUntilStopped writes path over and over, as an agent editing a file
@@ -55,9 +57,9 @@ func TestForgettingAWorktreeWhileItIsWrittenLetsItGo(t *testing.T) {
 
 	for range 20 {
 		// Inactive, so the rounds watch without reading.
-		f.svc.Track(taskID, f.wt, false)
+		f.svc.Track(review.ItemKey(taskID), f.wt, false)
 		stop := writeUntilStopped(t, filepath.Join(f.wt.Path, "scratch.txt"))
-		f.svc.Forget(taskID)
+		f.svc.Forget(review.ItemKey(taskID))
 		stop()
 	}
 

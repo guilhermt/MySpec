@@ -6,7 +6,7 @@ import { backTarget, earlierPlace } from "@/features/task/details";
 import { leaveEarlierConversation } from "@/features/task/earlier-conversation";
 import { screenSession } from "@/features/task/task-session";
 import type { TaskSummary } from "@/lib/wails";
-import { useOpenStepTab } from "@/store/app-store";
+import { useOpenStepTab, useScreenStep } from "@/store/app-store";
 
 export interface EarlierConversationFootProps {
   task: TaskSummary;
@@ -27,7 +27,8 @@ const FOOT =
  */
 export function EarlierConversationFoot({ task, stage }: EarlierConversationFootProps) {
   const tab = useOpenStepTab(task.id);
-  const back = backTarget(task, screenSession(task, tab)?.stage ?? null);
+  const step = useScreenStep(task.id);
+  const back = backTarget(task, screenSession(task, tab, step)?.stage ?? null, step);
 
   return (
     <div className="shrink-0 px-(--space-6) py-(--space-3)">

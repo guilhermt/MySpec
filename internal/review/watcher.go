@@ -31,7 +31,7 @@ func (s *Service) handle(ev fsnotify.Event) {
 	}
 
 	s.mu.Lock()
-	taskID, ok := s.owners[filepath.Dir(ev.Name)]
+	key, ok := s.owners[filepath.Dir(ev.Name)]
 	s.mu.Unlock()
 	if !ok {
 		return
@@ -39,18 +39,18 @@ func (s *Service) handle(ev fsnotify.Event) {
 
 	if ev.Has(fsnotify.Create) {
 		if info, err := os.Lstat(ev.Name); err == nil && info.IsDir() {
-			s.follow(taskID, ev.Name)
+			s.follow(key, ev.Name)
 		}
 	}
-	s.arm(taskID)
+	s.arm(key)
 }
 
 // follow adds a directory that appeared inside a worktree, and everything
 // under it, unless git ignores it. An ignored directory is written down and
 // never asked about again while the task is tracked.
-func (s *Service) follow(taskID, root string) {
+func (s *Service) follow(key Key, root string) {
 	s.mu.Lock()
-	item, ok := s.items[taskID]
+	item, ok := s.items[key]
 	if !ok || s.closed || !inside(item.wt.Path, root) {
 		s.mu.Unlock()
 		return
@@ -67,12 +67,12 @@ func (s *Service) follow(taskID, root string) {
 
 	ignored, err := s.worktrees.IsIgnored(ctx, wt, root)
 	if err != nil {
-		s.log.Warn("review ignore check failed", "task", taskID, "path", root, "error", err)
+		s.log.Warn("review ignore check failed", "task", key.Item, "path", root, "error", err)
 		return
 	}
 	if ignored {
 		s.mu.Lock()
-		if item, ok = s.items[taskID]; ok && item.wt.Path == wt.Path {
+		if item, ok = s.items[key]; ok && item.wt.Path == wt.Path {
 			if item.ignored == nil {
 				item.ignored = map[string]struct{}{}
 			}
@@ -82,7 +82,7 @@ func (s *Service) follow(taskID, root string) {
 		return
 	}
 
-	s.add(taskID, wt, tree(root))
+	s.add(key, wt, tree(root))
 }
 
 // tree is root and every directory under it, skipping the git directory of a
@@ -107,17 +107,17 @@ func tree(root string) []string {
 }
 
 // watch follows the directories a worktree needs for its review to be seen.
-func (s *Service) watch(taskID string, wt worktree.Worktree) {
-	s.add(taskID, wt, s.dirsOf(taskID, wt))
+func (s *Service) watch(key Key, wt worktree.Worktree) {
+	s.add(key, wt, s.dirsOf(key, wt))
 }
 
 // add puts directories under watch and records who owns them. A directory the
 // watcher cannot follow is a warning and nothing more: the git directory goes
 // in first, so the worst case is missing a hand edit, not the review.
-func (s *Service) add(taskID string, wt worktree.Worktree, dirs []string) {
+func (s *Service) add(key Key, wt worktree.Worktree, dirs []string) {
 	for _, dir := range dirs {
 		s.mu.Lock()
-		item, ok := s.items[taskID]
+		item, ok := s.items[key]
 		if !ok || s.closed || item.wt.Path != wt.Path {
 			s.mu.Unlock()
 			return
@@ -134,13 +134,13 @@ func (s *Service) add(taskID string, wt worktree.Worktree, dirs []string) {
 			if errors.Is(err, fsnotify.ErrClosed) {
 				return
 			}
-			s.log.Warn("review watch failed", "task", taskID, "path", dir, "error", err)
+			s.log.Warn("review watch failed", "task", key.Item, "path", dir, "error", err)
 			continue
 		}
 
 		s.mu.Lock()
-		if item, ok = s.items[taskID]; ok && !s.closed && item.group == group {
-			s.owners[dir] = taskID
+		if item, ok = s.items[key]; ok && !s.closed && item.group == group {
+			s.owners[dir] = key
 			item.dirs = append(item.dirs, dir)
 		}
 		s.mu.Unlock()
@@ -149,39 +149,39 @@ func (s *Service) add(taskID string, wt worktree.Worktree, dirs []string) {
 
 // remove stops following the directories of a worktree a task left, every
 // one in its group.
-func (s *Service) remove(taskID string, group *fswatch.Group) {
+func (s *Service) remove(key Key, group *fswatch.Group) {
 	if group == nil {
 		return
 	}
 	if err := group.Forget(); err != nil {
-		s.log.Warn("review unwatch failed", "task", taskID, "error", err)
+		s.log.Warn("review unwatch failed", "task", key.Item, "error", err)
 	}
 }
 
 // arm restarts the wait of a task. An event of a task whose numbers do not
 // matter arms nothing: Track reads it anyway when it becomes active again.
-func (s *Service) arm(taskID string) {
+func (s *Service) arm(key Key) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if s.closed {
 		return
 	}
-	item, ok := s.items[taskID]
+	item, ok := s.items[key]
 	if !ok || !item.active {
 		return
 	}
 
 	s.disarmLocked(item)
 	gen := item.gen
-	item.timer = time.AfterFunc(reviewDebounce, func() { s.fire(taskID, gen) })
+	item.timer = time.AfterFunc(reviewDebounce, func() { s.fire(key, gen) })
 }
 
 // fire reads a worktree that went quiet, unless a later event replaced the
 // wait or the task stopped being watched while it ran down.
-func (s *Service) fire(taskID string, gen uint64) {
+func (s *Service) fire(key Key, gen uint64) {
 	s.mu.Lock()
-	item, ok := s.items[taskID]
+	item, ok := s.items[key]
 	current := ok && item.gen == gen && item.active && !s.closed
 	if current {
 		item.timer = nil
@@ -191,7 +191,7 @@ func (s *Service) fire(taskID string, gen uint64) {
 	if !current {
 		return
 	}
-	s.read(taskID)
+	s.read(key)
 }
 
 // inside reports whether path is base or something under it.

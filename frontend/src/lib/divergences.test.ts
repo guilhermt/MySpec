@@ -127,8 +127,30 @@ describe("divergenceText", () => {
       "drafts.md in the format of the discussion",
       "No draft has a title",
     ],
+    [
+      "a commit git refused to bring onto the branch of the task",
+      {
+        kind: "merge_failed",
+        stage: "step:3",
+        branch: "feature/login",
+        reason: "not possible to fast-forward.",
+      },
+      "the commit of step 3 on feature/login",
+      "git refused it: not possible to fast-forward",
+    ],
   ])("says %s", (_name, fields, expected, found) => {
     expect(divergenceText(makeDivergence(fields))).toEqual({ expected, found });
+  });
+
+  it.each([
+    [["a.go", "b/c.go"], "2 files still in conflict"],
+    [["a.go"], "1 file still in conflict"],
+  ])("says the conflict left in %j, and names its files for the tooltip", (conflicts, found) => {
+    expect(divergenceText(makeDivergence({ kind: "conflict_unresolved", conflicts }))).toEqual({
+      expected: "the conflict resolved",
+      found,
+      paths: conflicts,
+    });
   });
 });
 
@@ -193,6 +215,12 @@ describe("divergenceActions", () => {
       ["Open the pull request", "Check again"],
     ],
     ["a push rejected", { kind: "push_rejected" }, ["Try the push again"]],
+    ["a commit git refused", { kind: "merge_failed" }, ["Check again"]],
+    [
+      "a conflict left unresolved",
+      { kind: "conflict_unresolved", stage: "step:2" },
+      ["Ask the implementer again", "Check again"],
+    ],
   ])("lists the ways out of %s", (_name, fields, expected) => {
     expect(labels(fields)).toEqual(expected);
   });

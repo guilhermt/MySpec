@@ -31,11 +31,11 @@ export function DiscardStepDialog({ task, step, open, onOpenChange }: DiscardSte
   const [clean, setClean] = useState(true);
   const [discarding, setDiscarding] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const reading = usePreviewReading(task.id, open, task.worktreePath !== "");
+  const reading = usePreviewReading(task.id, open, step.worktreePath !== "");
   const describedBy = useId();
   const texts = discardStepTexts(task, step, reading, clean);
   // other is what the box would say the other way, which keeps its room.
-  const other = checkboxDescription(reading, !clean);
+  const other = checkboxDescription(reading, !clean, step);
   const ended = endedBy({ kind: "discardStep", number: step.number }, task);
   const subject =
     asTaskMode(task.mode) === "one_shot" ? "the implementation" : `step ${step.number}`;
@@ -55,7 +55,7 @@ export function DiscardStepDialog({ task, step, open, onOpenChange }: DiscardSte
     setDiscarding(true);
     setRefusal(null);
     await stopTasksOf(task.id, ended);
-    const message = await discardStepInPlace(task.id, clean);
+    const message = await discardStepInPlace(task.id, step.number, clean);
     setDiscarding(false);
     if (message === null) {
       onOpenChange(false);

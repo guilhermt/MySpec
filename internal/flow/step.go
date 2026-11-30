@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/guilhermt/myspec/internal/divergence"
-	"github.com/guilhermt/myspec/internal/git"
 	"github.com/guilhermt/myspec/internal/models"
 	"github.com/guilhermt/myspec/internal/prompts"
 	"github.com/guilhermt/myspec/internal/repository"
@@ -26,20 +25,21 @@ type StepStatus string
 
 // The states a step of a plan is shown in.
 const (
-	StepNotStarted       StepStatus = "not_started"
-	StepPreparing        StepStatus = "preparing"
-	StepBlocked          StepStatus = "blocked"
-	StepImplementing     StepStatus = "implementing"
-	StepAgentReview      StepStatus = "agent_review"      // a pass of the agent review is under way
-	StepAddressingReview StepStatus = "addressing_review" // the implementer addresses a report of the agent review
-	StepAwaitingReview   StepStatus = "awaiting_review"   // idle, nothing staged yet
-	StepInReview         StepStatus = "in_review"         // something staged, something left
-	StepReadyToApprove   StepStatus = "ready_to_approve"  // nothing left outside the index
-	StepNothingToCommit  StepStatus = "nothing_to_commit" // the worktree has no change at all
-	StepReviewFailed     StepStatus = "review_failed"     // the worktree could not be read
-	StepCommitting       StepStatus = "committing"
-	StepDiverged         StepStatus = "diverged" // the agent left the step otherwise than the app expected
-	StepDone             StepStatus = "done"
+	StepNotStarted        StepStatus = "not_started"
+	StepPreparing         StepStatus = "preparing"
+	StepBlocked           StepStatus = "blocked"
+	StepImplementing      StepStatus = "implementing"
+	StepAgentReview       StepStatus = "agent_review"      // a pass of the agent review is under way
+	StepAddressingReview  StepStatus = "addressing_review" // the implementer addresses a report of the agent review
+	StepAwaitingReview    StepStatus = "awaiting_review"   // idle, nothing staged yet
+	StepInReview          StepStatus = "in_review"         // something staged, something left
+	StepReadyToApprove    StepStatus = "ready_to_approve"  // nothing left outside the index
+	StepNothingToCommit   StepStatus = "nothing_to_commit" // the worktree has no change at all
+	StepReviewFailed      StepStatus = "review_failed"     // the worktree could not be read
+	StepCommitting        StepStatus = "committing"
+	StepResolvingConflict StepStatus = "resolving_conflict" // its commit conflicted with the branch of the task; the implementer resolves it
+	StepDiverged          StepStatus = "diverged"           // the agent left the step otherwise than the app expected
+	StepDone              StepStatus = "done"
 )
 
 // Phase is what the preparation of a step is doing.
@@ -58,7 +58,8 @@ type StepState struct {
 	Status       StepStatus
 	Phase        Phase            // preparing only
 	Block        *task.StepBlock  // blocked only
-	WorktreePath string           // "" until the worktree of the task exists
+	WorktreePath string           // the place of the step, or the worktree of the task for a step started before places existed; "" until it exists
+	Branch       string           // the branch of its place; "" until the place exists
 	Review       *review.Snapshot // the review states and committing only
 
 	Choice   models.Choice // the model and effort the step runs with, or will run with
@@ -77,13 +78,20 @@ type StepState struct {
 	// the step has none open, and Reviewer is its summary.
 	ReviewerStage string
 	Reviewer      session.Summary
+	// ImplementerStage is the key of the conversation of the implementer, ""
+	// while none is open, and Implementer is its summary.
+	ImplementerStage string
+	Implementer      session.Summary
+	// Conflicts are the paths of its last conflict, while it is conflicted or
+	// its resolution waits for review.
+	Conflicts []string
 
 	CommitSHA     string // done only
 	CommitSubject string
 	CommittedAt   time.Time // done only; zero when unknown
 
 	// Divergence is what the app expected of the step and did not find; nil for
-	// none. It belongs to the current step only.
+	// none.
 	Divergence *divergence.Divergence
 }
 
@@ -118,37 +126,39 @@ func (s *Service) Steps(id string) []StepState {
 	t, _ := s.tasks.Get(id)
 	a, _ := s.tasks.Artifacts(id)
 	runs := s.tasks.StepRuns(id)
-	phase := s.phaseOf(id)
-	// A divergence belongs to the step the user is on, the one that runs or runs
-	// next; every other step is either done or still to come.
-	current, _ := currentStep(a.Plan, runs)
-	d, diverged := s.divergences.Get(id)
 
 	states := make([]StepState, 0, len(a.Plan.Steps))
 	for _, step := range a.Plan.Steps {
-		state := StepState{Step: step, Status: StepNotStarted, Reports: a.StepReports[step.Number]}
-		if wt, ok := s.worktrees.Get(id); ok {
-			state.WorktreePath = wt.Path
+		number := step.Number
+		state := StepState{Step: step, Status: StepNotStarted, Reports: a.StepReports[number]}
+		if reviewer, open := s.sessions.Summary(stepReviewKey(id, number)); open {
+			state.ReviewerStage, state.Reviewer = session.StepReviewStage(number), reviewer
 		}
-		if reviewer, open := s.sessions.Summary(stepReviewKey(id, step.Number)); open {
-			state.ReviewerStage, state.Reviewer = session.StepReviewStage(step.Number), reviewer
+		implementer, implementerOpen := s.sessions.Summary(stepKey(id, number))
+		if implementerOpen {
+			state.ImplementerStage, state.Implementer = session.StepStage(number), implementer
 		}
-		snap, read := s.review.Snapshot(id)
-		if index := indexOfRun(runs, step.Number); index >= 0 {
+		if index := indexOfRun(runs, number); index >= 0 {
 			run := runs[index]
 			state.Fallback = run.Fallback
-			agent := agentReviewed(t, step.Number, run)
+			agent := agentReviewed(t, number, run)
+			if place, ok := s.placeOf(t, run); ok && run.Active() {
+				state.WorktreePath, state.Branch = place.Path, place.Branch
+			}
+			snap, read := s.review.Snapshot(review.Key{Item: id, Step: number})
 			switch run.Status {
 			case task.StepPreparing:
-				state.Status, state.Phase = StepPreparing, phase
+				state.Status, state.Phase = StepPreparing, s.phaseOf(id, number)
 			case task.StepBlocked:
 				state.Status, state.Block = StepBlocked, run.Block
 			case task.StepStarted:
 				state.Status = StepImplementing
+				if run.ResolutionReview || len(run.ConflictFiles) > 0 {
+					state.Conflicts = run.ConflictFiles
+				}
 				// The progress only means something with the work stopped, so
 				// it is read while the agent is not writing.
-				sum, open := s.sessions.Summary(stepKey(id, step.Number))
-				idle := open && sum.Idle
+				idle := implementerOpen && implementer.Idle
 				switch {
 				case agent:
 					agentState(&state, run, idle, snap, read)
@@ -165,24 +175,25 @@ func (s *Service) Steps(id string) []StepState {
 			case task.StepDone:
 				state.Status = StepDone
 				state.CommitSHA, state.CommitSubject, state.CommittedAt = run.CommitSHA, run.CommitSubject, run.CommittedAt
+			case task.StepConflicted:
+				state.Status, state.Conflicts = StepResolvingConflict, run.ConflictFiles
 			}
 		}
-		if diverged && step.Number == current.Number &&
-			(d.Stage == session.StepStage(step.Number) || d.Stage == session.StepReviewStage(step.Number)) {
+		if d, diverged := s.divergenceOfSlot(id, stepSlot(number)); diverged {
 			state.Divergence = &d
 			// The divergence shows once the implementer rests: a session that
 			// works still has the floor.
-			if sum, open := s.sessions.Summary(stepKey(id, step.Number)); open && sum.Idle {
+			if implementerOpen && implementer.Idle {
 				state.Status = StepDiverged
 			}
 		}
-		state.Choice = t.Models.Step(step.Number)
-		state.Adjusted = state.Status == StepNotStarted && t.Models.Adjusted(step.Number)
-		state.ReviewMode = t.ReviewModes.Step(step.Number)
+		state.Choice = t.Models.Step(number)
+		state.Adjusted = state.Status == StepNotStarted && t.Models.Adjusted(number)
+		state.ReviewMode = t.ReviewModes.Step(number)
 		if state.Fallback != "" {
 			state.ReviewMode = reviewmode.Manual
 		}
-		state.ModeAdjusted = state.Status == StepNotStarted && t.ReviewModes.Adjusted(step.Number)
+		state.ModeAdjusted = state.Status == StepNotStarted && t.ReviewModes.Adjusted(number)
 		states = append(states, state)
 	}
 	return states
@@ -222,87 +233,148 @@ func reading(snap review.Snapshot, ok bool) *review.Snapshot {
 	return &snap
 }
 
-// WorktreePath is the folder of the worktree of a task, "" while it has none.
-func (s *Service) WorktreePath(id string) string {
-	wt, ok := s.worktrees.Get(id)
+// ActiveNumbers are the numbers of the steps that have started and are not
+// done, in ascending order: the ones being prepared, blocked, running, waiting
+// for their commit or resolving a conflict.
+func ActiveNumbers(states []StepState) []int {
+	numbers := make([]int, 0, len(states))
+	for _, state := range states {
+		if state.Status != StepNotStarted && state.Status != StepDone {
+			numbers = append(numbers, state.Step.Number)
+		}
+	}
+	slices.Sort(numbers)
+	return numbers
+}
+
+// StepWorktreePath is the folder step number of a task runs in: its place, or
+// the worktree of the task for a step started before places existed, and the
+// worktree of the task itself with number 0. It is "" when there is none.
+func (s *Service) StepWorktreePath(id string, number int) string {
+	if number == 0 {
+		if wt, ok := s.worktrees.Get(id); ok {
+			return wt.Path
+		}
+		return ""
+	}
+	t, ok := s.tasks.Get(id)
 	if !ok {
 		return ""
 	}
-	return wt.Path
+	runs := s.tasks.StepRuns(id)
+	index := indexOfRun(runs, number)
+	if index < 0 || !runs[index].Active() {
+		return ""
+	}
+	if place, ok := s.placeOf(t, runs[index]); ok {
+		return place.Path
+	}
+	return ""
 }
 
-// currentStep is the step of a plan that runs or runs next, as task.NextStep
-// picks it from the steps committed so far.
-func currentStep(plan task.Plan, runs []task.StepRun) (task.Step, bool) {
-	index := task.NextStep(plan.Steps, func(number int) bool {
-		i := indexOfRun(runs, number)
-		return i >= 0 && runs[i].CommitSHA != ""
-	})
+// placeOf is the worktree a step of a task runs in: its own place, or the
+// worktree of the task for a step that was already running there when places
+// were introduced (run.InTaskWorktree): it finishes there, and its commit is
+// already on the branch of the task. Any other step without a place has none:
+// it is not prepared yet, or its place is gone.
+func (s *Service) placeOf(t task.Task, run task.StepRun) (worktree.Worktree, bool) {
+	if place, ok := s.worktrees.GetStep(t.ID, run.Number); ok {
+		return place, true
+	}
+	switch run.Status {
+	case task.StepStarted, task.StepCommitting, task.StepConflicted:
+		if run.InTaskWorktree {
+			return s.worktrees.Get(t.ID)
+		}
+	case task.StepPreparing, task.StepBlocked, task.StepDone:
+	}
+	return worktree.Worktree{}, false
+}
+
+// ownPlace says whether a worktree is the place of one step, not the worktree
+// of the task.
+func ownPlace(place worktree.Worktree) bool { return place.Step > 0 }
+
+// stepOf finds a step of a plan by number.
+func stepOf(plan task.Plan, number int) (task.Step, bool) {
+	index := slices.IndexFunc(plan.Steps, func(st task.Step) bool { return st.Number == number })
 	if index < 0 {
 		return task.Step{}, false
 	}
 	return plan.Steps[index], true
 }
 
-// CurrentIndex is the index of the step that runs or runs next among the
-// states of a plan, by the rule of task.NextStep over the steps that are
-// done; -1 when every step is done or there are none.
-func CurrentIndex(states []StepState) int {
-	steps := make([]task.Step, len(states))
-	for i, state := range states {
-		steps[i] = state.Step
+// stepDone reports whether a step of a plan is committed, as the runs record.
+func stepDone(runs []task.StepRun) func(number int) bool {
+	return func(number int) bool {
+		i := indexOfRun(runs, number)
+		return i >= 0 && runs[i].Status == task.StepDone
 	}
-	return task.NextStep(steps, func(number int) bool {
-		return slices.ContainsFunc(states, func(state StepState) bool {
-			return state.Step.Number == number && state.Status == StepDone
-		})
-	})
 }
 
-// beginStep records the first step of a task that has just reached
-// implementation and hands it to a preparation. The caller holds the lock of
-// the task, which the goroutine waits for.
-func (s *Service) beginStep(ctx context.Context, t task.Task) error {
+// allStepsDone reports whether every step of a plan is committed.
+func allStepsDone(plan task.Plan, runs []task.StepRun) bool {
+	done := stepDone(runs)
+	return !slices.ContainsFunc(plan.Steps, func(st task.Step) bool { return !done(st.Number) })
+}
+
+// startReleased starts every step whose dependencies are all committed and that
+// has not started, unless the task is paused; the caller holds the lock of the
+// task.
+func (s *Service) startReleased(ctx context.Context, t task.Task) error {
+	if t.Paused() {
+		return nil
+	}
 	a, err := s.tasks.Inspect(t.ID)
 	if err != nil {
 		return err
 	}
-	step, ok := currentStep(a.Plan, s.tasks.StepRuns(t.ID))
-	if !ok {
+	runs := s.tasks.StepRuns(t.ID)
+	ready := task.ReadySteps(a.Plan.Steps, stepDone(runs))
+	if len(ready) == 0 && len(runs) == 0 {
 		s.log.Warn("no step to run", "task", t.ID)
 		return nil
 	}
-	if _, err := s.tasks.SetStepRun(ctx, t.ID, step.Number, task.StepPreparing, nil); err != nil {
-		return err
+	for _, index := range ready {
+		step := a.Plan.Steps[index]
+		if indexOfRun(runs, step.Number) >= 0 {
+			continue
+		}
+		if _, err := s.tasks.SetStepRun(ctx, t.ID, step.Number, task.StepPreparing, nil); err != nil {
+			return err
+		}
+		s.log.Info("step released", "task", t.ID, "step", step.Number)
+		s.spawnPrepare(t.ID, step.Number, prepareOptions{})
 	}
-	s.spawnPrepare(t.ID, prepareOptions{})
 	return nil
 }
 
-// spawnPrepare starts the preparation of the current step of a task, unless
-// the flow is closed or one is already under way. The context is born here,
+// spawnPrepare starts the preparation of a step of a task, unless the flow is
+// closed or one is already under way for that step. The context is born here,
 // before the goroutine has the lock of the task, so that a cancellation
 // between the spawn and the lock reaches it too.
-func (s *Service) spawnPrepare(id string, opts prepareOptions) {
+func (s *Service) spawnPrepare(id string, number int, opts prepareOptions) {
 	l := s.lockOf(id)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.closed || l.preparing {
+	if _, running := l.prepares[number]; s.closed || running {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	l.preparing, l.cancel = true, cancel
-	s.spawned.Go(func() { s.prepare(ctx, id, opts) })
+	l.prepares[number] = &prepareWork{cancel: cancel}
+	s.spawned.Go(func() { s.prepare(ctx, id, number, opts) })
 }
 
-// setPhase records what the preparation of a task is doing and tells the app.
-func (s *Service) setPhase(id string, phase Phase) {
+// setPhase records what the preparation of a step is doing and tells the app.
+func (s *Service) setPhase(id string, number int, phase Phase) {
 	l := s.lockOf(id)
 
 	s.mu.Lock()
-	l.phase = phase
+	if p, ok := l.prepares[number]; ok {
+		p.phase = phase
+	}
 	s.mu.Unlock()
 
 	// The snapshot reads Steps, which takes the mutex this call just released.
@@ -311,32 +383,35 @@ func (s *Service) setPhase(id string, phase Phase) {
 	}
 }
 
-// phaseOf is what the preparation of a task is doing, "" when there is none.
-func (s *Service) phaseOf(id string) Phase {
+// phaseOf is what the preparation of a step is doing, "" when there is none.
+func (s *Service) phaseOf(id string, number int) Phase {
 	l := s.lockOf(id)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return l.phase
+	if p, ok := l.prepares[number]; ok {
+		return p.phase
+	}
+	return ""
 }
 
-// prepare fetches, creates and checks the worktree of the current step of a
-// task and starts its session, or records what blocked it. It runs on a
-// goroutine of its own, holding the lock of the task from end to end.
-func (s *Service) prepare(ctx context.Context, id string, opts prepareOptions) {
+// prepare makes the place of a step of a task, checks it and starts the session
+// of the step, or records what blocked it. It runs on a goroutine of its own,
+// holding the lock of the task from end to end.
+func (s *Service) prepare(ctx context.Context, id string, number int, opts prepareOptions) {
 	l := s.lockOf(id)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	defer func() {
 		s.mu.Lock()
-		cancel := l.cancel
-		l.preparing, l.cancel, l.phase = false, nil, ""
+		work := l.prepares[number]
+		delete(l.prepares, number)
 		s.mu.Unlock()
 
-		if cancel != nil {
-			cancel()
+		if work != nil {
+			work.cancel()
 		}
 	}()
 
@@ -354,27 +429,27 @@ func (s *Service) prepare(ctx context.Context, id string, opts prepareOptions) {
 	}
 	// Someone may have changed the state of the step while the goroutine
 	// waited for the lock, and then this preparation is not the current one.
-	runs := s.tasks.StepRuns(id)
-	step, ok := currentStep(a.Plan, runs)
+	step, ok := stepOf(a.Plan, number)
 	if !ok {
 		return
 	}
-	index := indexOfRun(runs, step.Number)
+	runs := s.tasks.StepRuns(id)
+	index := indexOfRun(runs, number)
 	if index < 0 || runs[index].Status != task.StepPreparing {
 		return
 	}
 
 	block := func(reason task.BlockReason, detail string, files int) {
-		s.setPhase(id, "")
+		s.setPhase(id, number, "")
 		dbCtx, cancel := context.WithTimeout(context.Background(), evaluateTimeout)
 		defer cancel()
 
 		blocked := &task.StepBlock{Reason: reason, Detail: detail, Files: files}
-		if _, setErr := s.tasks.SetStepRun(dbCtx, id, step.Number, task.StepBlocked, blocked); setErr != nil {
-			s.log.Error("record blocked step failed", "task", id, "step", step.Number, "error", setErr)
+		if _, setErr := s.tasks.SetStepRun(dbCtx, id, number, task.StepBlocked, blocked); setErr != nil {
+			s.log.Error("record blocked step failed", "task", id, "step", number, "error", setErr)
 			return
 		}
-		s.log.Warn("step blocked", "task", id, "step", step.Number, "reason", string(reason))
+		s.log.Warn("step blocked", "task", id, "step", number, "reason", string(reason))
 	}
 
 	repo, repoErr := s.repositoryOf(t)
@@ -398,20 +473,28 @@ func (s *Service) prepare(ctx context.Context, id string, opts prepareOptions) {
 			return
 		}
 		repo = checked
+
+		s.setPhase(id, number, PhaseFetching)
+		if _, err = s.worktrees.Ensure(ctx, t, repo, func(p worktree.Phase) { s.setPhase(id, number, Phase(p)) }); err != nil {
+			// A cancelled preparation belongs to whoever cancelled it, and that is
+			// who decides what the step becomes.
+			if ctx.Err() == nil {
+				block(reasonOf(err), err.Error(), 0)
+			}
+			return
+		}
 	}
 
-	s.setPhase(id, PhaseFetching)
-	wt, err := s.worktrees.Ensure(ctx, t, repo, func(p worktree.Phase) { s.setPhase(id, Phase(p)) })
+	s.setPhase(id, number, PhaseCreating)
+	place, err := s.worktrees.EnsureStep(ctx, t, repo, number, func(p worktree.Phase) { s.setPhase(id, number, Phase(p)) })
 	if err != nil {
-		// A cancelled preparation belongs to whoever cancelled it, and that is
-		// who decides what the step becomes.
 		if ctx.Err() == nil {
 			block(reasonOf(err), err.Error(), 0)
 		}
 		return
 	}
 	if opts.clean {
-		if cleanErr := s.worktrees.Clean(ctx, wt); cleanErr != nil {
+		if cleanErr := s.worktrees.Clean(ctx, place); cleanErr != nil {
 			if ctx.Err() == nil {
 				block(task.BlockGitFailed, cleanErr.Error(), 0)
 			}
@@ -419,8 +502,8 @@ func (s *Service) prepare(ctx context.Context, id string, opts prepareOptions) {
 		}
 	}
 
-	s.setPhase(id, PhaseChecking)
-	status, err := s.worktrees.Status(ctx, wt)
+	s.setPhase(id, number, PhaseChecking)
+	status, err := s.worktrees.Status(ctx, place)
 	if err != nil {
 		if ctx.Err() == nil {
 			block(task.BlockGitFailed, err.Error(), 0)
@@ -432,47 +515,53 @@ func (s *Service) prepare(ctx context.Context, id string, opts prepareOptions) {
 		return
 	}
 
-	s.setPhase(id, "")
+	// The user may have paused the task while the place was being made: the step
+	// waits, still preparing, for ResumeSteps.
+	s.setPhase(id, number, "")
 	dbCtx, cancel := context.WithTimeout(context.Background(), evaluateTimeout)
 	defer cancel()
 
-	// The commit the worktree is on is what says later whether the step
-	// produced one; the status reading above already gives it.
-	if _, err := s.tasks.SetStepStarted(dbCtx, id, step.Number, status.Head); err != nil {
-		s.log.Error("record started step failed", "task", id, "step", step.Number, "error", err)
+	if current, found := s.tasks.Get(id); !found || current.Stage != task.StageImplementation || current.Paused() {
+		return
+	}
+
+	// The commit the place is on is what says later whether the step produced
+	// one; the status reading above already gives it.
+	if _, err := s.tasks.SetStepStarted(dbCtx, id, number, status.Head); err != nil {
+		s.log.Error("record started step failed", "task", id, "step", number, "error", err)
 		return
 	}
 	// The step starts with the choice it has now, which from here on is its own:
 	// a later change of implementation is for the steps still to start.
-	if !t.Models.Adjusted(step.Number) {
-		updated, err := s.tasks.SetStepModel(dbCtx, id, step.Number, t.Models.Step(step.Number))
+	if !t.Models.Adjusted(number) {
+		updated, err := s.tasks.SetStepModel(dbCtx, id, number, t.Models.Step(number))
 		if err != nil {
-			s.log.Error("record the model of the step failed", "task", id, "step", step.Number, "error", err)
+			s.log.Error("record the model of the step failed", "task", id, "step", number, "error", err)
 			return
 		}
 		t = updated
 	}
 	// The step starts with the mode it has now, which from here on is its own:
 	// a later change of the mode of the task is for the steps still to start.
-	if !t.ReviewModes.Adjusted(step.Number) {
-		updated, err := s.tasks.SetStepReviewMode(dbCtx, id, step.Number, t.ReviewModes.Step(step.Number))
+	if !t.ReviewModes.Adjusted(number) {
+		updated, err := s.tasks.SetStepReviewMode(dbCtx, id, number, t.ReviewModes.Step(number))
 		if err != nil {
-			s.log.Error("record the review mode of the step failed", "task", id, "step", step.Number, "error", err)
+			s.log.Error("record the review mode of the step failed", "task", id, "step", number, "error", err)
 			return
 		}
 		t = updated
 	}
-	info := stepInfo(t, step, wt, repo)
+	info := stepInfo(t, step, place, repo)
 	if err := s.sessions.Start(dbCtx, info, opts.restarted); err != nil {
 		// The session records a process that fails in the conversation itself.
-		s.log.Error("start step session failed", "task", id, "step", step.Number, "error", err)
+		s.log.Error("start step session failed", "task", id, "step", number, "error", err)
 	}
-	s.log.Info("step started", "task", id, "step", step.Number, "worktree", wt.Path, "restarted", opts.restarted)
+	s.log.Info("step started", "task", id, "step", number, "worktree", place.Path, "restarted", opts.restarted)
 }
 
 // resumeSteps picks up the steps of a task that is implementing where the app
 // left them. A preparation under way holds the lock, and then there is nothing
-// to resume.
+// to resume: the evaluation that follows starts what the dependencies released.
 func (s *Service) resumeSteps(ctx context.Context, t task.Task) {
 	l := s.lockOf(t.ID)
 	if !l.mu.TryLock() {
@@ -486,119 +575,144 @@ func (s *Service) resumeSteps(ctx context.Context, t task.Task) {
 		return
 	}
 	runs := s.tasks.StepRuns(t.ID)
-	step, ok := currentStep(a.Plan, runs)
-	if !ok {
-		return
-	}
-	index := indexOfRun(runs, step.Number)
-	if index < 0 {
-		// The app closed between the stage change and the first preparation.
-		if _, err := s.tasks.SetStepRun(ctx, t.ID, step.Number, task.StepPreparing, nil); err != nil {
-			s.log.Error("record preparing step failed", "task", t.ID, "step", step.Number, "error", err)
-			return
+	for _, step := range a.Plan.Steps {
+		index := indexOfRun(runs, step.Number)
+		if index < 0 {
+			continue
 		}
-		s.spawnPrepare(t.ID, prepareOptions{})
-		return
-	}
-
-	switch runs[index].Status {
-	case task.StepPreparing:
-		// A half-created worktree comes back as "path already exists".
-		s.spawnPrepare(t.ID, prepareOptions{})
-	case task.StepBlocked:
-	case task.StepStarted, task.StepCommitting:
-		// A step left committing reopens like a started one; what to do about
-		// the commit is for the evaluation that follows.
-		wt, ok := s.worktrees.Get(t.ID)
-		if !ok {
-			s.log.Error("the worktree of a started step is missing", "task", t.ID, "step", step.Number)
-			blocked := &task.StepBlock{
-				Reason: task.BlockGitFailed,
-				Detail: "the worktree of this step is not registered; discard the plan to start over",
+		run := runs[index]
+		switch run.Status {
+		case task.StepPreparing:
+			// A half-created worktree comes back as "path already exists".
+			if !t.Paused() {
+				s.spawnPrepare(t.ID, step.Number, prepareOptions{})
 			}
-			if _, err := s.tasks.SetStepRun(ctx, t.ID, step.Number, task.StepBlocked, blocked); err != nil {
-				s.log.Error("record blocked step failed", "task", t.ID, "step", step.Number, "error", err)
-			}
-			return
+		case task.StepBlocked, task.StepDone:
+		case task.StepStarted, task.StepCommitting, task.StepConflicted:
+			// A step left committing reopens like a started one; what to do about
+			// the commit is for the evaluation that follows.
+			s.reopenStepSession(ctx, t, step, run)
 		}
-		repo, repoErr := s.repositoryOf(t)
-		if repoErr != nil {
-			s.log.Error("open step session failed", "task", t.ID, "step", step.Number, "error", repoErr)
-			return
-		}
-		if err := s.sessions.Open(ctx, stepInfo(t, step, wt, repo)); err != nil {
-			s.log.Error("open step session failed", "task", t.ID, "step", step.Number, "error", err)
-		}
-		s.openStepReviewer(ctx, t, step, wt, runs[index], repo)
-	case task.StepDone:
-		// currentStep never returns a step that is already committed.
+	}
+	// The steps the dependencies released while the app was closed.
+	if err := s.startReleased(ctx, t); err != nil {
+		s.log.Error("start released steps failed", "task", t.ID, "error", err)
 	}
 }
 
-// evaluateStep keeps the review of the current step in step with the session
-// and the worktree: it watches while the numbers matter, concludes the step
-// when a commit appears, and starts the next one.
+// reopenStepSession opens again the session of a step the app left running and
+// the one of its reviewer. A step with no place to run in is blocked.
+func (s *Service) reopenStepSession(ctx context.Context, t task.Task, step task.Step, run task.StepRun) {
+	place, ok := s.placeOf(t, run)
+	if !ok {
+		s.log.Error("the worktree of a started step is missing", "task", t.ID, "step", step.Number)
+		blocked := &task.StepBlock{
+			Reason: task.BlockGitFailed,
+			Detail: "the worktree of this step is not registered; discard the plan to start over",
+		}
+		if _, err := s.tasks.SetStepRun(ctx, t.ID, step.Number, task.StepBlocked, blocked); err != nil {
+			s.log.Error("record blocked step failed", "task", t.ID, "step", step.Number, "error", err)
+		}
+		return
+	}
+	repo, repoErr := s.repositoryOf(t)
+	if repoErr != nil {
+		s.log.Error("open step session failed", "task", t.ID, "step", step.Number, "error", repoErr)
+		return
+	}
+	if err := s.sessions.Open(ctx, stepInfo(t, step, place, repo)); err != nil {
+		s.log.Error("open step session failed", "task", t.ID, "step", step.Number, "error", err)
+	}
+	s.openStepReviewer(ctx, t, step, place, run, repo)
+}
+
+// evaluateStep keeps the review of every active step of a task in step with its
+// session and its worktree: it watches while the numbers matter, brings a
+// commit onto the branch of the task, and starts the steps that commit
+// released.
 func (s *Service) evaluateStep(ctx context.Context, t task.Task) {
 	a, err := s.tasks.Inspect(t.ID)
 	if err != nil {
 		s.log.Error("inspect artifacts failed", "task", t.ID, "stage", string(t.Stage), "error", err)
 		return
 	}
-	runs := s.tasks.StepRuns(t.ID)
-	step, ok := currentStep(a.Plan, runs)
-	if !ok {
-		// Every step is committed: nothing left to watch.
-		s.review.Forget(t.ID)
-		return
+	for _, step := range a.Plan.Steps {
+		runs := s.tasks.StepRuns(t.ID)
+		index := indexOfRun(runs, step.Number)
+		if index < 0 {
+			continue
+		}
+		run := runs[index]
+		switch run.Status {
+		case task.StepStarted, task.StepCommitting, task.StepConflicted:
+			s.evaluateActiveStep(ctx, t, a.Plan, step, run)
+		case task.StepPreparing, task.StepBlocked:
+			// The place is not the user's to review yet.
+			s.review.Forget(review.Key{Item: t.ID, Step: step.Number})
+		case task.StepDone:
+		}
+		// A step that completed the plan took the task to the PR stage.
+		current, ok := s.tasks.Get(t.ID)
+		if !ok || current.Stage != task.StageImplementation {
+			return
+		}
+		t = current
 	}
-	index := indexOfRun(runs, step.Number)
-	if index < 0 {
-		// beginStep records the first one; there is nothing to watch yet.
-		return
+	if err := s.startReleased(ctx, t); err != nil {
+		s.log.Error("start released steps failed", "task", t.ID, "error", err)
 	}
-	run := runs[index]
-	if run.Status != task.StepStarted && run.Status != task.StepCommitting {
-		// Preparing or blocked: the worktree is not the user's to review.
-		s.review.Forget(t.ID)
-		return
-	}
-	wt, ok := s.worktrees.Get(t.ID)
-	if !ok {
-		return
-	}
+}
 
+// evaluateActiveStep is the evaluation of one step that has started: it watches
+// its place while the numbers matter, brings its commit onto the branch of the
+// task when one appears, and drives its agent review.
+func (s *Service) evaluateActiveStep(
+	ctx context.Context, t task.Task, plan task.Plan, step task.Step, run task.StepRun,
+) {
+	place, ok := s.placeOf(t, run)
+	if !ok {
+		return
+	}
+	key := review.Key{Item: t.ID, Step: step.Number}
 	sum, open := s.sessions.Summary(stepKey(t.ID, step.Number))
 	idle := open && sum.Idle
 	committing := run.Status == task.StepCommitting
-	s.review.Track(t.ID, wt, idle || committing)
+	if run.Status == task.StepConflicted {
+		s.review.Track(key, place, idle)
+		if idle && !sum.TurnFailed {
+			s.evaluateConflict(ctx, t, step, place, run)
+		}
+		return
+	}
+	s.review.Track(key, place, idle || committing)
 	if !idle && !committing {
 		return
 	}
 
-	snap, read := s.review.Snapshot(t.ID)
+	snap, read := s.review.Snapshot(key)
 	if committing && idle {
 		// The commit turn is over: decide on a reading newer than it, not on
 		// one the debounce still owes.
-		snap, read = s.review.Refresh(t.ID)
+		snap, read = s.review.Refresh(key)
 	}
 	if !read || snap.Err != "" {
 		return
 	}
 
 	if snap.Head != "" && snap.Head != run.StartCommit {
-		s.completeStep(ctx, t, a.Plan, step, wt, snap.Head)
+		s.integrateStep(ctx, t, plan, step, place, run, snap.Head)
 		return
 	}
 	if committing {
 		if idle {
-			s.commitMissed(ctx, t, step, wt, run, snap)
+			s.commitMissed(ctx, t, step, place, run, snap)
 		}
 		// A commit turn under way is not the loop's to act on: the report it
 		// followed was already acted on.
 		return
 	}
-	if agentReviewed(t, step.Number, run) {
-		s.evaluateAgentReview(ctx, t, step, wt, run, sum, snap)
+	if agentReviewed(t, step.Number, run) && !t.Paused() {
+		s.evaluateAgentReview(ctx, t, step, place, run, sum, snap)
 	}
 }
 
@@ -618,51 +732,6 @@ func (s *Service) commitMissed(
 		Files:  snap.Total,
 		All:    agentReviewed(t, step.Number, run),
 	})
-}
-
-// completeStep records the commit a step produced, closes its session and
-// starts the next one. A task whose steps are all committed moves on to the PR
-// stage. Any commit past the one the step started on completes it, the one the
-// user allowed in a deviation included, and ends the divergence the step had.
-func (s *Service) completeStep(
-	ctx context.Context, t task.Task, plan task.Plan, step task.Step, wt worktree.Worktree, head string,
-) {
-	if err := s.divergences.Clear(ctx, t.ID); err != nil {
-		s.log.Error("clear divergence failed", "task", t.ID, "step", step.Number, "error", err)
-		return
-	}
-	commit, err := s.worktrees.Commit(ctx, wt, head)
-	if err != nil {
-		// The commit is a fact of the branch; its subject is a nicety.
-		s.log.Warn("read commit failed", "task", t.ID, "step", step.Number, "error", err)
-		commit = git.Commit{SHA: head}
-	}
-	if _, err := s.tasks.SetStepCommitted(ctx, t.ID, step.Number, commit.SHA, commit.Subject, commit.CommittedAt); err != nil {
-		s.log.Error("record committed step failed", "task", t.ID, "step", step.Number, "error", err)
-		return
-	}
-	s.sessions.MarkCommitted(ctx, stepKey(t.ID, step.Number), task.ShortSHA(commit.SHA), commit.Subject, false, 0)
-	s.review.Forget(t.ID)
-	if err := s.sessions.Close(ctx, stepKey(t.ID, step.Number)); err != nil {
-		s.log.Error("close step session failed", "task", t.ID, "step", step.Number, "error", err)
-	}
-	if err := s.sessions.Close(ctx, stepReviewKey(t.ID, step.Number)); err != nil {
-		s.log.Error("close step review session failed", "task", t.ID, "step", step.Number, "error", err)
-	}
-
-	next, ok := currentStep(plan, s.tasks.StepRuns(t.ID))
-	if !ok {
-		s.log.Info("implementation complete", "task", t.ID, "steps", len(plan.Steps))
-		if err := s.beginPR(ctx, t); err != nil {
-			s.log.Error("begin pr stage failed", "task", t.ID, "error", err)
-		}
-		return
-	}
-	if _, err := s.tasks.SetStepRun(ctx, t.ID, next.Number, task.StepPreparing, nil); err != nil {
-		s.log.Error("record preparing step failed", "task", t.ID, "step", next.Number, "error", err)
-		return
-	}
-	s.spawnPrepare(t.ID, prepareOptions{})
 }
 
 // stepInfo is what the session of a step needs to know: the worktree it runs
@@ -717,9 +786,10 @@ func indexOfRun(runs []task.StepRun, number int) int {
 	return slices.IndexFunc(runs, func(r task.StepRun) bool { return r.Number == number })
 }
 
-// currentStepOf is the task a user operation acts on with the step it is on,
-// and the run the app recorded for it. The caller holds the lock of the task.
-func (s *Service) currentStepOf(id string) (task.Task, task.Step, *task.StepRun, error) {
+// activeStepOf is the task a user operation acts on with the step it names, and
+// the run the app recorded for it, nil when it has none. The caller holds the
+// lock of the task.
+func (s *Service) activeStepOf(id string, number int) (task.Task, task.Step, *task.StepRun, error) {
 	t, ok := s.tasks.Get(id)
 	if !ok {
 		return task.Task{}, task.Step{}, nil, fmt.Errorf("step of task %s: %w", id, task.ErrNotFound)
@@ -731,27 +801,27 @@ func (s *Service) currentStepOf(id string) (task.Task, task.Step, *task.StepRun,
 	if err != nil {
 		return task.Task{}, task.Step{}, nil, err
 	}
-	runs := s.tasks.StepRuns(id)
-	step, ok := currentStep(a.Plan, runs)
+	step, ok := stepOf(a.Plan, number)
 	if !ok {
-		return task.Task{}, task.Step{}, nil, fmt.Errorf("step of task %s: %w", id, ErrNoStep)
+		return task.Task{}, task.Step{}, nil, fmt.Errorf("step %d of task %s: %w", number, id, ErrNoStep)
 	}
 	var run *task.StepRun
-	if index := indexOfRun(runs, step.Number); index >= 0 {
+	runs := s.tasks.StepRuns(id)
+	if index := indexOfRun(runs, number); index >= 0 {
 		run = &runs[index]
 	}
 	return t, step, run, nil
 }
 
-// ApproveStep approves the review of the current step and asks the agent that
-// implemented it to commit what is staged. A paused task is resumed first: the
-// user should not have to think about processes to approve what they read.
-func (s *Service) ApproveStep(ctx context.Context, id string) error {
+// ApproveStep approves the review of a step and asks the agent that
+// implemented it to commit what is staged. A paused session is resumed first:
+// the user should not have to think about processes to approve what they read.
+func (s *Service) ApproveStep(ctx context.Context, id string, number int) error {
 	l := s.lockOf(id)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	t, step, run, err := s.currentStepOf(id)
+	t, step, run, err := s.activeStepOf(id, number)
 	if err != nil {
 		return err
 	}
@@ -761,7 +831,7 @@ func (s *Service) ApproveStep(ctx context.Context, id string) error {
 	if agentReviewed(t, step.Number, *run) {
 		return fmt.Errorf("approve step %d of task %s: %w", step.Number, id, ErrAgentReviewing)
 	}
-	snap, read := s.review.Snapshot(id)
+	snap, read := s.review.Snapshot(review.Key{Item: id, Step: number})
 	if !read || snap.Err != "" || !snap.Ready() {
 		return fmt.Errorf("approve step %d of task %s: %w", step.Number, id, ErrStepNotReady)
 	}
@@ -810,8 +880,8 @@ func (s *Service) commitStep(
 	if _, err := s.tasks.SetStepRun(ctx, id, step.Number, task.StepCommitting, nil); err != nil {
 		return err
 	}
-	previous, hadPrevious := s.divergences.Get(id)
-	if err := s.divergences.Clear(ctx, id, divergence.KindCommitMissing); err != nil {
+	previous, hadPrevious := s.divergenceOfSlot(id, stepSlot(step.Number))
+	if err := s.clearSlot(ctx, id, stepSlot(step.Number), divergence.KindCommitMissing); err != nil {
 		s.giveBackStep(ctx, id, step.Number)
 		return err
 	}
@@ -845,16 +915,17 @@ func (s *Service) giveBackStep(ctx context.Context, id string, number int) {
 // reviews, and whose divergence asked for the staged changes only, has to be
 // ready to approve first. The caller holds the lock of the task.
 func (s *Service) askStepCommitAgain(ctx context.Context, d divergence.Divergence) error {
-	t, step, run, err := s.currentStepOf(d.ItemID)
+	number, _ := session.ParseStepStage(d.Stage)
+	t, step, run, err := s.activeStepOf(d.ItemID, number)
 	if err != nil {
 		return err
 	}
-	if run == nil || run.Status != task.StepStarted || d.Stage != session.StepStage(step.Number) {
+	if run == nil || run.Status != task.StepStarted {
 		return fmt.Errorf("ask again about step %d of task %s: %w", step.Number, d.ItemID, ErrStepNotStarted)
 	}
 	files := d.Facts.Files
 	if !d.Facts.All {
-		snap, read := s.review.Snapshot(d.ItemID)
+		snap, read := s.review.Snapshot(review.Key{Item: d.ItemID, Step: number})
 		if !read || snap.Err != "" || !snap.Ready() {
 			return fmt.Errorf("ask again about step %d of task %s: %w", step.Number, d.ItemID, ErrStepNotReady)
 		}
@@ -880,12 +951,12 @@ func commitVars(t task.Task) prompts.Vars {
 
 // RetryStep prepares a blocked step again, from the fetch on, which is what
 // the user asks for after fixing whatever git complained about.
-func (s *Service) RetryStep(ctx context.Context, id string) error {
+func (s *Service) RetryStep(ctx context.Context, id string, number int) error {
 	l := s.lockOf(id)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	_, step, run, err := s.currentStepOf(id)
+	_, step, run, err := s.activeStepOf(id, number)
 	if err != nil {
 		return err
 	}
@@ -896,19 +967,19 @@ func (s *Service) RetryStep(ctx context.Context, id string) error {
 		return err
 	}
 	s.log.Info("step retried", "task", id, "step", step.Number)
-	s.spawnPrepare(id, prepareOptions{})
+	s.spawnPrepare(id, step.Number, prepareOptions{})
 	return nil
 }
 
 // CleanAndStartStep throws away every change of the worktree of a step blocked
 // by a dirty one and prepares it again. The cleaning runs on the preparation,
 // so the call returns at once.
-func (s *Service) CleanAndStartStep(ctx context.Context, id string) error {
+func (s *Service) CleanAndStartStep(ctx context.Context, id string, number int) error {
 	l := s.lockOf(id)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	_, step, run, err := s.currentStepOf(id)
+	_, step, run, err := s.activeStepOf(id, number)
 	if err != nil {
 		return err
 	}
@@ -919,26 +990,36 @@ func (s *Service) CleanAndStartStep(ctx context.Context, id string) error {
 		return err
 	}
 	s.log.Info("step cleaned and started", "task", id, "step", step.Number)
-	s.spawnPrepare(id, prepareOptions{clean: true})
+	s.spawnPrepare(id, step.Number, prepareOptions{clean: true})
 	return nil
 }
 
 // DiscardStep ends the sessions of a started step, deletes the conversations of
-// its implementer and of its reviewer, forgets its agent review and starts the
-// step over, optionally cleaning the worktree first.
-func (s *Service) DiscardStep(ctx context.Context, id string, cleanWorktree bool) error {
-	s.abortPrepare(id)
+// its implementer and of its reviewer, forgets its agent review and its
+// conflict, and starts the step over from the commit it had started on,
+// optionally cleaning its place first. The place stays and is used again.
+func (s *Service) DiscardStep(ctx context.Context, id string, number int, cleanWorktree bool) error {
+	s.abortStepPrepare(id, number)
 
 	l := s.lockOf(id)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	_, step, run, err := s.currentStepOf(id)
+	_, step, run, err := s.activeStepOf(id, number)
 	if err != nil {
 		return err
 	}
-	if run == nil || run.Status != task.StepStarted {
+	if run == nil || (run.Status != task.StepStarted && run.Status != task.StepConflicted) {
 		return fmt.Errorf("discard step %d of task %s: %w", step.Number, id, ErrStepNotStarted)
+	}
+	// The place goes back to the commit the step started on, so that the step
+	// starts over from it and not from a commit of the discarded work, which
+	// never went onto the branch of the task. Its changes stay as changes of the
+	// place, which cleaning throws away.
+	if place, own := s.worktrees.GetStep(id, step.Number); own && run.StartCommit != "" {
+		if err := s.worktrees.Rewind(ctx, place, run.StartCommit); err != nil {
+			return fmt.Errorf("discard step %d of task %s: %w", step.Number, id, err)
+		}
 	}
 	if err := s.sessions.Discard(ctx, id, session.StepStage(step.Number), session.StepReviewStage(step.Number)); err != nil {
 		return err
@@ -946,38 +1027,67 @@ func (s *Service) DiscardStep(ctx context.Context, id string, cleanWorktree bool
 	if err := s.tasks.ClearStepReview(ctx, id, step.Number); err != nil {
 		return err
 	}
-	if err := s.divergences.Clear(ctx, id); err != nil {
+	if err := s.clearSlot(ctx, id, stepSlot(step.Number)); err != nil {
 		return err
 	}
+	s.review.Forget(review.Key{Item: id, Step: step.Number})
 	if _, err := s.tasks.SetStepRun(ctx, id, step.Number, task.StepPreparing, nil); err != nil {
 		return err
 	}
 	s.log.Info("step discarded", "task", id, "step", step.Number, "clean_worktree", cleanWorktree)
-	s.spawnPrepare(id, prepareOptions{clean: cleanWorktree, restarted: true})
+	s.spawnPrepare(id, step.Number, prepareOptions{clean: cleanWorktree, restarted: true})
 	return nil
 }
 
-// abortPrepare cancels the preparation of a task and the work of its PR stage,
+// abortPrepare cancels the preparations of a task and the work of its PR stage,
 // if there is any. It does not wait: whoever calls it takes the lock of the task
-// next, and that lock is what the preparation holds until it gives up.
+// next, and that lock is what a preparation holds until it gives up.
 func (s *Service) abortPrepare(id string) {
 	l := s.lockOf(id)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if l.cancel != nil {
-		l.cancel()
+	for _, work := range l.prepares {
+		work.cancel()
 	}
 	if l.pr != nil && l.pr.cancel != nil {
 		l.pr.cancel()
 	}
 }
 
-// tearDownSteps stops the step session, removes the worktree and the branch of
-// a task and forgets its steps. It is what discarding the plan, going back and
-// deleting the task have in common, and it fails whole: a worktree git cannot
-// remove leaves everything as it was, with the session open again.
+// abortPreparations cancels the preparations of a task, which leave their steps
+// as they were, and nothing else.
+func (s *Service) abortPreparations(id string) {
+	l := s.lockOf(id)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, work := range l.prepares {
+		work.cancel()
+	}
+}
+
+// abortStepPrepare cancels the preparation of one step of a task, if there is
+// one.
+func (s *Service) abortStepPrepare(id string, number int) {
+	l := s.lockOf(id)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if work, ok := l.prepares[number]; ok {
+		work.cancel()
+	}
+}
+
+// tearDownSteps stops the step sessions, removes the places of the steps and
+// the worktree and branch of a task, and forgets its steps. It is what
+// discarding the plan, going back and deleting the task have in common. A
+// worktree git cannot remove keeps the steps and opens their sessions again;
+// the places removed before it stay gone, and their steps are blocked when
+// they reopen, never run in the worktree of the task.
 func (s *Service) tearDownSteps(ctx context.Context, t task.Task) error {
 	// The PR sessions run inside the worktree of the task, so they go first.
 	if err := s.tearDownPR(ctx, t); err != nil {
@@ -987,7 +1097,7 @@ func (s *Service) tearDownSteps(ctx context.Context, t task.Task) error {
 	if len(runs) == 0 {
 		return nil
 	}
-	s.review.Forget(t.ID)
+	s.review.ForgetItem(t.ID)
 
 	// The sessions of a step are stopped before the worktree they run in goes
 	// away.
@@ -1007,9 +1117,9 @@ func (s *Service) tearDownSteps(ctx context.Context, t task.Task) error {
 	}
 
 	if err := s.worktrees.Remove(ctx, t.ID); err != nil {
-		// Nothing was removed, so the user is left where they were.
+		// The steps stay; one whose place was removed is blocked as it reopens.
 		if stepOpen {
-			s.reopenStep(ctx, t)
+			s.reopenSteps(ctx, t)
 		}
 		return err
 	}
@@ -1020,7 +1130,10 @@ func (s *Service) tearDownSteps(ctx context.Context, t task.Task) error {
 	if err := s.tasks.ClearStepRuns(ctx, t.ID); err != nil {
 		return err
 	}
-	if err := s.divergences.Clear(ctx, t.ID); err != nil {
+	if err := s.divergences.ClearItem(ctx, t.ID); err != nil {
+		return err
+	}
+	if _, err := s.tasks.SetPaused(ctx, t.ID, time.Time{}); err != nil {
 		return err
 	}
 	s.log.Info("steps torn down", "task", t.ID, "steps", len(runs))
@@ -1038,33 +1151,20 @@ func stepStages(runs []task.StepRun) []string {
 	return stages
 }
 
-// reopenStep brings back the session of the current step after a teardown that
-// could not go through. It is best effort: a failure only reaches the log.
-func (s *Service) reopenStep(ctx context.Context, t task.Task) {
+// reopenSteps brings back the sessions of the active steps after a teardown
+// that could not go through. It is best effort: a failure only reaches the log.
+func (s *Service) reopenSteps(ctx context.Context, t task.Task) {
 	a, err := s.tasks.Inspect(t.ID)
 	if err != nil {
 		s.log.Error("inspect artifacts failed", "task", t.ID, "stage", string(t.Stage), "error", err)
 		return
 	}
-	runs := s.tasks.StepRuns(t.ID)
-	step, ok := currentStep(a.Plan, runs)
-	if !ok {
-		return
-	}
-	wt, ok := s.worktrees.Get(t.ID)
-	if !ok {
-		return
-	}
-	repo, err := s.repositoryOf(t)
-	if err != nil {
-		s.log.Error("reopen step session failed", "task", t.ID, "step", step.Number, "error", err)
-		return
-	}
-	if err := s.sessions.Open(ctx, stepInfo(t, step, wt, repo)); err != nil {
-		s.log.Error("reopen step session failed", "task", t.ID, "step", step.Number, "error", err)
-	}
-	if index := indexOfRun(runs, step.Number); index >= 0 {
-		s.openStepReviewer(ctx, t, step, wt, runs[index], repo)
+	for _, run := range s.tasks.StepRuns(t.ID) {
+		step, ok := stepOf(a.Plan, run.Number)
+		if !ok || !run.Active() || run.Status == task.StepPreparing || run.Status == task.StepBlocked {
+			continue
+		}
+		s.reopenStepSession(ctx, t, step, run)
 	}
 }
 
@@ -1084,16 +1184,14 @@ func (s *Service) Delete(ctx context.Context, id string) (DeleteResult, error) {
 	if !ok {
 		return DeleteResult{}, fmt.Errorf("delete task %s: %w", id, task.ErrNotFound)
 	}
-	var result DeleteResult
+	result := DeleteResult{Leftovers: []worktree.Leftover{}}
 	if !t.Archived() {
 		// The sessions run inside the worktree, so they stop first.
 		if err := s.sessions.CloseTask(ctx, id); err != nil {
 			return DeleteResult{}, err
 		}
-		s.review.Forget(id)
-		if left, kept := s.worktrees.Purge(ctx, id); kept {
-			result.Leftover = &left
-		}
+		s.review.ForgetItem(id)
+		result.Leftovers, _ = s.worktrees.Purge(ctx, id)
 	}
 	if err := s.tasks.Delete(ctx, id); err != nil {
 		return DeleteResult{}, err

@@ -10,6 +10,7 @@ import {
   workingSession,
 } from "@/features/sidebar/sessions";
 import { currentReport } from "@/features/task/pr-findings";
+import { divergenceOf } from "@/features/task/step-status";
 import { boardOfRepository } from "@/lib/boards";
 import { divergenceText } from "@/lib/divergences";
 import { checkCounts, prChecks } from "@/lib/pull-requests";
@@ -74,6 +75,8 @@ export interface ItemRow {
   /** waiting is a situation waiting on the user, which makes the name bold. */
   waiting: boolean;
   line2: RowText;
+  /** bare is line 2 without the count of the other situations, for the places that count them themselves. */
+  bare: RowText;
   /** reading is line 2 telling a reading of GitHub that has no result yet, which shimmers. */
   reading: boolean;
   /** more is the other situations: +N and the tooltip listing them; null with one or none. */
@@ -248,12 +251,42 @@ const withReason = (text: string, reason: string | undefined): RowText => ({
   short: text,
 });
 
+// divergenceStepOf is the step whose divergence a situation tells: the step of its place, else the
+// one the task stands at.
+function divergenceStepOf(task: TaskSummary, situation: Situation): Step | null {
+  const kind = asPlaceKind(situation.place.kind);
+  return stepOf(
+    task,
+    kind === "step" || kind === "step_review" ? situation.place.step : soleStep(task),
+  );
+}
+
 function stepOf(task: TaskSummary, number: number): Step | null {
   return (task.steps ?? []).find((step) => step.number === number) ?? null;
 }
 
 const stepCount = (task: TaskSummary, number: number) =>
   `Step ${number}/${(task.steps ?? []).length}`;
+
+// soleStep is the number of the step a task in implementation stands at when it has at most one
+// active: that step, else the one Go says is current.
+function soleStep(task: TaskSummary): number {
+  return (task.activeSteps ?? [])[0] ?? task.currentStep;
+}
+
+// parallelCount is how many steps run at once: two or more is the case the rows say differently.
+const parallelCount = (task: TaskSummary) => (task.activeSteps ?? []).length;
+
+// committedSteps is how many steps of the plan are committed.
+const committedSteps = (task: TaskSummary) =>
+  (task.steps ?? []).filter((step) => asStepStatus(step.status) === "done").length;
+
+// parallelText is where a task with two or more active steps stands: the committed ones of the plan
+// and how many are active, `Step 3/7 · 2 active`, and `3/7 · 2 active` without the word.
+function parallelText(task: TaskSummary): RowText {
+  const text = `${committedSteps(task)}/${(task.steps ?? []).length} · ${parallelCount(task)} active`;
+  return { long: `Step ${text}`, short: text };
+}
 
 // The pass of the review of the pull request of a task: the one running, or the last one.
 function prPass(task: TaskSummary): number {
@@ -293,8 +326,11 @@ function position(owner: Owner): string {
 function taskPosition(task: TaskSummary): string {
   const stage = asTaskStage(task.stage);
   if (stage === "implementation") {
-    const step = stepOf(task, task.currentStep);
-    const count = stepCount(task, task.currentStep);
+    if (parallelCount(task) > 1) {
+      return parallelText(task).long;
+    }
+    const step = stepOf(task, soleStep(task));
+    const count = stepCount(task, soleStep(task));
     switch (step === null ? null : asStepStatus(step.status)) {
       case "agent_review":
         return `${count} · Reviewer · pass ${step?.reviewPass}`;
@@ -503,7 +539,7 @@ function situationText(owner: Owner, situation: Situation): RowText {
     case "divergence": {
       const divergence =
         owner.kind === "task"
-          ? owner.task.divergence
+          ? divergenceOf(owner.task, divergenceStepOf(owner.task, situation))
           : owner.kind === "review"
             ? owner.review.divergence
             : owner.discussion.divergence;
@@ -592,8 +628,20 @@ function taskStanding(task: TaskSummary): Standing {
   const place = taskPosition(task);
   const stage = asTaskStage(task.stage);
   if (stage === "implementation") {
-    const step = stepOf(task, task.currentStep);
-    const count = stepCount(task, task.currentStep);
+    if (parallelCount(task) > 1) {
+      const active = (task.steps ?? []).filter((step) =>
+        (task.activeSteps ?? []).includes(step.number),
+      );
+      const text = parallelText(task);
+      if (active.every((step) => asStepStatus(step.status) === "preparing")) {
+        return appWork({ long: `${text.long} · preparing`, short: `${text.short} · preparing` });
+      }
+      const standing = sessionStanding(sessions, place, text);
+      // A row that only says where the task stands says it in both forms.
+      return standing.line2.long === text.long ? { ...standing, line2: text } : standing;
+    }
+    const step = stepOf(task, soleStep(task));
+    const count = stepCount(task, soleStep(task));
     switch (step === null ? null : asStepStatus(step.status)) {
       case "not_started":
       case "preparing":
@@ -769,6 +817,7 @@ function buildRow(owner: Owner, parts: RowParts, now: number): ItemRow {
   const [main, ...others] = situations;
   let tone = parts.standing.tone;
   let line2 = parts.standing.line2;
+  let bare = line2;
   let clock = parts.standing.clock;
   let line3: ItemRow["line3"] = null;
   // A discussion that publishes keeps the publication on the row, with its spinner and its clock:
@@ -786,7 +835,16 @@ function buildRow(owner: Owner, parts: RowParts, now: number): ItemRow {
       line3 = { kind: "situation", ...situationText(owner, main), chip };
     } else {
       tone = group;
-      line2 = situationText(owner, main);
+      const text = situationText(owner, main);
+      bare = text;
+      // The other situations are counted on the line: ` · and 2 more`, and ` · +2` when it is short.
+      line2 =
+        others.length === 0
+          ? text
+          : {
+              long: `${text.long} · and ${others.length} more`,
+              short: `${text.short} · +${others.length}`,
+            };
       clock = chip;
     }
   }
@@ -831,6 +889,7 @@ function buildRow(owner: Owner, parts: RowParts, now: number): ItemRow {
       (situation) =>
         `${GROUP_WORDS[asSituationGroup(situation.group)]}: ${situationText(owner, situation).long}, for ${forWait(situation.startedAt, now)}`,
     );
+    // Every situation is named, so no count of the others follows them.
     sentences.push(`${told.join("; ")}.`, `${position(owner)}.`);
   }
   if (session !== null) {
@@ -859,6 +918,7 @@ function buildRow(owner: Owner, parts: RowParts, now: number): ItemRow {
     tone,
     waiting: main !== undefined,
     line2,
+    bare,
     more:
       others.length === 0
         ? null

@@ -37,7 +37,7 @@ import {
   useArchivedReview,
   useArchivedTask,
   useBackTarget,
-  useLeftoverOf,
+  useLeftoversOf,
   useRepository,
 } from "@/store/app-store";
 
@@ -129,7 +129,7 @@ export function GoneView({ location }: GoneViewProps) {
   const archivedTask = useArchivedTask(location.item === "task" ? location.id : null);
   const close = archivedTask?.close ?? null;
   const repository = useRepository(archivedTask?.repositoryId ?? "");
-  const leftover = useLeftoverOf(location.id);
+  const leftovers = useLeftoversOf(location.id);
   const archivedDiscussion = useArchivedDiscussion(
     location.item === "discussion" ? location.id : null,
   );
@@ -203,7 +203,12 @@ export function GoneView({ location }: GoneViewProps) {
             lines={closeResultLines(close, repository?.path ?? null)}
           />
         )}
-        {leftover !== null && <GoneLeftover leftover={leftover} />}
+        {leftovers.map((leftover) => (
+          <GoneLeftover
+            key={`${leftover.worktree?.path ?? ""}:${leftover.branch?.name ?? ""}`}
+            leftover={leftover}
+          />
+        ))}
         {passes.length > 0 && <GonePasses label="Passes" lines={passes} />}
         {rounds.length > 0 && <GonePasses label="Rounds" lines={rounds} />}
       </GonePage>

@@ -909,3 +909,43 @@ func TestDeriveTheStepTheDependencyGraphRunsNext(t *testing.T) {
 		t.Errorf("Derive() mismatch (-want +got):\n%s", diff)
 	}
 }
+
+func TestDeriveEveryActiveStepOnItsOwn(t *testing.T) {
+	t.Parallel()
+
+	waiting := summary(session.StatusWaiting, true)
+	in := attention.Input{
+		Task: task.Task{ID: taskID, Name: taskName, Stage: task.StageImplementation},
+		Steps: []flow.StepState{
+			{
+				Step: task.Step{Number: 1, File: "1-a.md", Title: "A"}, Status: flow.StepAwaitingReview,
+				Review: &review.Snapshot{Total: 3}, ImplementerStage: session.StepStage(1), Implementer: waiting,
+			},
+			{
+				Step: task.Step{Number: 2, File: "2-b.md", Title: "B"}, Status: flow.StepImplementing,
+				ImplementerStage: session.StepStage(2), Implementer: summary(session.StatusNeedsAnswer, false),
+			},
+			{
+				// The agent works on the conflict: no situation.
+				Step: task.Step{Number: 3, File: "3-c.md", Title: "C"}, Status: flow.StepResolvingConflict,
+				ImplementerStage: session.StepStage(3), Implementer: waiting,
+			},
+			{Step: task.Step{Number: 4, File: "4-d.md", Title: "D"}, Status: flow.StepNotStarted},
+		},
+	}
+
+	want := []attention.Found{
+		{
+			TaskID: taskID, Place: attention.Place{Kind: attention.PlaceStep, Step: 1},
+			Kind: attention.KindStepReview, Form: attention.FormReview, Title: taskName,
+			Body: "Step 1 is ready for your review. 3 files changed.",
+		},
+		{
+			TaskID: taskID, Place: attention.Place{Kind: attention.PlaceStep, Step: 2},
+			Kind: attention.KindQuestion, Title: taskName, Body: "The agent has a question in step 2.",
+		},
+	}
+	if diff := cmp.Diff(want, attention.Derive(in)); diff != "" {
+		t.Errorf("Derive() mismatch (-want +got):\n%s", diff)
+	}
+}

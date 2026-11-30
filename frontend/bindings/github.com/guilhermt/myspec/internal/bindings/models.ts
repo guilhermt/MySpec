@@ -1041,6 +1041,11 @@ export interface DeletePreview {
      * nil when there is none
      */
     "pr": PRPreview | null;
+
+    /**
+     * Steps are the places of the steps the task still has, by step; never nil.
+     */
+    "steps": StepWorktreePreview[] | null;
 }
 
 /**
@@ -1048,9 +1053,9 @@ export interface DeletePreview {
  */
 export interface DeleteResult {
     /**
-     * nil when git removed everything
+     * what git could not remove, empty when it removed everything; never nil
      */
-    "leftover": Leftover | null;
+    "leftovers": Leftover[] | null;
 }
 
 /**
@@ -1651,8 +1656,8 @@ export interface Divergence {
      * Kind is commit_missing, report_missing, report_unreadable,
      * reports_ambiguous, draft_missing, draft_unreadable, no_changes,
      * pr_wrong_base, pr_other_branch, prs_ambiguous, pr_not_opened,
-     * push_rejected or drafts_unreadable, a string for the same reason as
-     * State.Theme.
+     * push_rejected, drafts_unreadable, conflict_unresolved or merge_failed, a
+     * string for the same reason as State.Theme.
      */
     "kind": string;
     "branch": string;
@@ -1674,6 +1679,11 @@ export interface Divergence {
      * never nil
      */
     "prs": DivergentPR[] | null;
+
+    /**
+     * the paths still in conflict; never nil
+     */
+    "conflicts": string[] | null;
 
     /**
      * RFC 3339
@@ -2335,7 +2345,9 @@ export interface MarkerEntry {
      * SHA (short), Subject and Pushed belong to committed; Number to committed
      * with a push and to pr_opened, Base to pr_opened; Pass, Passed, Total,
      * Failed (never nil) and Conflict to checks_read; Title to draft_approved;
-     * Files to changes_approved; Problems (never nil) to plan_invalid.
+     * Files to changes_approved; Paths (never nil) to conflict, which names
+     * the files in conflict, and Count to conflict_resolved; Problems (never
+     * nil) to plan_invalid.
      */
     "sha": string;
     "subject": string;
@@ -2348,6 +2360,7 @@ export interface MarkerEntry {
     "conflict": boolean;
     "title": string;
     "files": number;
+    "paths": string[] | null;
     "problems": PlanProblem[] | null;
 
     /**
@@ -4240,8 +4253,8 @@ export interface Step {
     /**
      * Status is not_started, preparing, blocked, implementing, agent_review,
      * addressing_review, awaiting_review, in_review, ready_to_approve,
-     * nothing_to_commit, review_failed, committing, diverged or done, a string
-     * for the same reason as State.Theme.
+     * nothing_to_commit, review_failed, committing, resolving_conflict,
+     * diverged or done, a string for the same reason as State.Theme.
      */
     "status": string;
 
@@ -4256,9 +4269,15 @@ export interface Step {
     "block": StepBlock | null;
 
     /**
-     * "" until the worktree of the task exists
+     * WorktreePath is the place of the step, or the worktree of the task for a
+     * step started before places existed; "" until it exists.
      */
     "worktreePath": string;
+
+    /**
+     * the branch of the place; "" before it exists
+     */
+    "branch": string;
 
     /**
      * the review states and committing only
@@ -4339,6 +4358,23 @@ export interface Step {
      * nil while the step has no reviewer conversation open
      */
     "reviewer": AgentSession | null;
+
+    /**
+     * nil while the step has no implementer conversation open
+     */
+    "implementer": AgentSession | null;
+
+    /**
+     * Divergence is what the app expected of the step and found otherwise; nil
+     * without one.
+     */
+    "divergence": Divergence | null;
+
+    /**
+     * Conflicts are the paths of the last conflict of the step, while it is in
+     * conflict or its resolution waits for review; never nil.
+     */
+    "conflicts": string[] | null;
 }
 
 /**
@@ -4379,6 +4415,24 @@ export interface StepReport {
      * Findings is how many findings the report lists; -1 when unknown.
      */
     "findings": number;
+}
+
+/**
+ * StepWorktreePreview is the place of a step and the work it holds.
+ */
+export interface StepWorktreePreview {
+    "step": number;
+    "path": string;
+
+    /**
+     * changed files
+     */
+    "files": number;
+
+    /**
+     * what git said when the place could not be read
+     */
+    "error": string;
 }
 
 /**
@@ -4572,9 +4626,17 @@ export interface TaskSummary {
     "steps": Step[] | null;
 
     /**
-     * the step that runs or runs next; 0 when the task has no steps
+     * CurrentStep is the step the task screen opens on when the user picked
+     * none: the step of the oldest situation, else the active step with the
+     * lowest number, else the next to start; 0 without steps.
      */
     "currentStep": number;
+
+    /**
+     * ActiveSteps are the numbers of the steps that have started and are not
+     * done, ascending; never nil.
+     */
+    "activeSteps": number[] | null;
 
     /**
      * nil outside the pull request stage
@@ -4592,7 +4654,8 @@ export interface TaskSummary {
     "situations": Situation[] | null;
 
     /**
-     * what the app expected and found otherwise; nil without one
+     * Divergence is the one of the task outside its steps, the PR stage; the
+     * steps carry their own.
      */
     "divergence": Divergence | null;
 
@@ -4853,12 +4916,13 @@ export interface UserEntry {
     /**
      * AppKind is which message of the workflow the app sent: report, pass,
      * commit, commit_all, commit_all_push, commit_push, correction,
-     * drafts_correction, again, open, pr_pass or apply; ""
-     * for every other entry. AppPass belongs to report, pass and pr_pass;
+     * drafts_correction, again, open, pr_pass, apply, conflict or
+     * resolution_pass; "" for every other entry. AppPass belongs to report,
+     * pass, pr_pass and resolution_pass;
      * AppRound and AppRounds to report (the round of MaxReviewRounds) and
      * correction (the attempt of MaxCorrections); AppCount to report (the
-     * findings, -1 when unknown), correction (the problems) and apply (the
-     * approved findings).
+     * findings, -1 when unknown), correction (the problems), apply (the
+     * approved findings), conflict and resolution_pass (the files in conflict).
      */
     "appKind": string;
     "appPass": number;

@@ -10,6 +10,7 @@ import {
   stepFixedCardOf,
   stepPlaceOf,
 } from "@/features/task/place";
+import { screenStepOf } from "@/features/task/step-status";
 import type { PullRequest, Step, TaskSummary } from "@/lib/wails";
 import {
   makeDivergence,
@@ -105,11 +106,6 @@ describe("stepPlaceOf", () => {
       { kind: "activity", text: "Preparing the worktree…" },
     ],
     [
-      "a step done before the next",
-      inStep({ status: "done" }),
-      { kind: "activity", text: "Starting the next step…" },
-    ],
-    [
       "a step blocked",
       inStep({ status: "blocked", block: DIRTY }),
       {
@@ -148,7 +144,54 @@ describe("stepPlaceOf", () => {
     ],
     ["a step with its conversation", inStep({ status: "implementing" }), { kind: "conversation" }],
   ])("shows %s", (_, task, expected) => {
-    expect(stepPlaceOf(task)).toEqual(expected);
+    expect(stepPlaceOf(task, screenStepOf(task, undefined))).toEqual(expected);
+  });
+});
+
+describe("stepPlaceOf, with two active steps", () => {
+  const two = (first: Partial<Step>, second: Partial<Step>) =>
+    makeTask({
+      repository: "acme/api",
+      stage: "implementation",
+      currentStep: 5,
+      activeSteps: [5, 6],
+      steps: [
+        makeStep({ number: 5, title: "Throttle", ...first }),
+        makeStep({ number: 6, title: "Cache", ...second }),
+      ],
+    });
+
+  it("shows the place of the step on screen, with the phase of its own", () => {
+    const task = two({ status: "implementing" }, { status: "preparing", phase: "fetching" });
+
+    expect(stepPlaceOf(task, screenStepOf(task, 5))).toEqual({ kind: "conversation" });
+    expect(stepPlaceOf(task, screenStepOf(task, 6))).toEqual({
+      kind: "activity",
+      text: "Fetching origin…",
+    });
+  });
+
+  it("is a conversation for a step resolving a conflict", () => {
+    const task = two({ status: "resolving_conflict" }, { status: "implementing" });
+
+    expect(stepPlaceOf(task, screenStepOf(task, 5))).toEqual({ kind: "conversation" });
+  });
+
+  it("starts the step Go points at when no step is active", () => {
+    const task = makeTask({
+      stage: "implementation",
+      currentStep: 6,
+      activeSteps: [],
+      steps: [
+        makeStep({ number: 5, status: "done" }),
+        makeStep({ number: 6, status: "not_started" }),
+      ],
+    });
+
+    expect(stepPlaceOf(task, screenStepOf(task, 5))).toEqual({
+      kind: "activity",
+      text: "Starting step 6…",
+    });
   });
 });
 

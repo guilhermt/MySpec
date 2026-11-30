@@ -1520,6 +1520,9 @@ func TestTheMilestonesOfTheWorkflowAreMarked(t *testing.T) {
 	f.service.MarkChecksRead(ctx, prd("t1"), 2, 3, 5, []string{"lint"}, true)
 	f.service.MarkCommitted(ctx, prd("t1"), "e4f5a6b", "Fix the lint", true, 42)
 	f.service.MarkCommitted(ctx, prd("missing"), "e4f5a6b", "Fix the lint", true, 42)
+	f.service.MarkConflict(ctx, prd("t1"), []string{"a/b.go", "c.go"})
+	f.service.MarkConflictResolved(ctx, prd("t1"), 2)
+	f.service.MarkConflict(ctx, prd("missing"), []string{"a/b.go"})
 
 	markers := f.entriesOf(t, prd("t1"), session.KindMarker)[before:]
 	got := make([]*session.MarkerEntry, 0, len(markers))
@@ -1533,6 +1536,8 @@ func TestTheMilestonesOfTheWorkflowAreMarked(t *testing.T) {
 		{Type: session.MarkerPROpened, Number: 42, Base: "main"},
 		{Type: session.MarkerChecksRead, Pass: 2, Passed: 3, Total: 5, Failed: []string{"lint"}, Conflict: true},
 		{Type: session.MarkerCommitted, SHA: "e4f5a6b", Subject: "Fix the lint", Pushed: true, Number: 42},
+		{Type: session.MarkerConflict, Paths: []string{"a/b.go", "c.go"}},
+		{Type: session.MarkerConflictResolved, Count: 2},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("markers mismatch (-want +got):\n%s", diff)

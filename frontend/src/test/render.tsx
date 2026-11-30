@@ -34,6 +34,7 @@ export interface StoreOptions {
       | "draftRequest"
       | "boardCardRequest"
       | "openStepTab"
+      | "openStep"
       | "prDrafts"
       | "questionChoices"
       | "questionSending"
@@ -95,6 +96,7 @@ export function resetAppStore(options: StoreOptions = {}): void {
     draftRequest: options.ui?.draftRequest ?? null,
     boardCardRequest: options.ui?.boardCardRequest ?? null,
     openStepTab: options.ui?.openStepTab ?? {},
+    openStep: options.ui?.openStep ?? {},
     prDrafts: options.ui?.prDrafts ?? {},
     questionChoices: options.ui?.questionChoices ?? {},
     questionSending: options.ui?.questionSending ?? {},

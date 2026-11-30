@@ -82,15 +82,42 @@ func TestWorktreesDeleteTakesTheOneOfTheTask(t *testing.T) {
 		t.Fatalf("Insert(%s) = %v, want nil", wt.Path, err)
 	}
 
-	if err := s.Worktrees.Delete(t.Context(), taskID); err != nil {
+	if err := s.Worktrees.Delete(t.Context(), taskID, 0); err != nil {
 		t.Fatalf("Delete() = %v, want nil", err)
 	}
 	if got := listWorktrees(t, s, taskID); len(got) != 0 {
 		t.Errorf("ListByTasks() returned %d worktrees, want none", len(got))
 	}
 	// A worktree that is not registered is not an error either.
-	if err := s.Worktrees.Delete(t.Context(), taskID); err != nil {
+	if err := s.Worktrees.Delete(t.Context(), taskID, 0); err != nil {
 		t.Errorf("Delete() again = %v, want nil", err)
+	}
+}
+
+func TestWorktreesOfAStepAreKeptApartFromTheOneOfTheTask(t *testing.T) {
+	t.Parallel()
+	s := newStoreWithRepositories(t)
+
+	taskID := seedTask(t, s)
+	item := newWorktree(taskID, "/home/dev/web", "/data/worktrees/dev/web/one", "one")
+	place := newWorktree(taskID, "/home/dev/web", "/data/worktrees/dev/web/one_step-2", "one_step-2")
+	place.Step = 2
+	place.Base = "one"
+	for _, wt := range []worktree.Worktree{place, item} {
+		if err := s.Worktrees.Insert(t.Context(), wt); err != nil {
+			t.Fatalf("Insert(%s) = %v, want nil", wt.Path, err)
+		}
+	}
+
+	if diff := cmp.Diff([]worktree.Worktree{item, place}, listWorktrees(t, s, taskID)); diff != "" {
+		t.Errorf("ListByTasks() mismatch (-want +got):\n%s", diff)
+	}
+
+	if err := s.Worktrees.Delete(t.Context(), taskID, 2); err != nil {
+		t.Fatalf("Delete(step 2) = %v, want nil", err)
+	}
+	if diff := cmp.Diff([]worktree.Worktree{item}, listWorktrees(t, s, taskID)); diff != "" {
+		t.Errorf("ListByTasks() after deleting the place mismatch (-want +got):\n%s", diff)
 	}
 }
 

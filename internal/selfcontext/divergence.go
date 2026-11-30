@@ -93,6 +93,12 @@ func divergenceText(d divergence.Divergence) (expected, found string) {
 		return fmt.Sprintf("%s on origin with %s", f.Branch, f.Commit), fmt.Sprintf("origin has commits %s doesn't", f.Branch)
 	case divergence.KindDraftsUnreadable:
 		return "drafts.md in the format of the discussion", plain(f.Reason)
+	case divergence.KindConflictUnresolved:
+		return fmt.Sprintf("the conflict of step %d resolved", stepOf(d.Stage)),
+			fmt.Sprintf("%d %s still in conflict: %s", len(f.Conflicts), plural(len(f.Conflicts), "file", "files"),
+				strings.Join(f.Conflicts, ", "))
+	case divergence.KindMergeFailed:
+		return fmt.Sprintf("the commit of step %d on the branch %s", stepOf(d.Stage), f.Branch), "git refused: " + plain(f.Reason)
 	}
 	return "", ""
 }
@@ -137,7 +143,7 @@ func divergenceActions(d divergence.Divergence) []action {
 			askAgain(d),
 			checkAgain(d),
 		}
-	case divergence.KindPushRejected:
+	case divergence.KindPushRejected, divergence.KindMergeFailed:
 		return []action{checkAgain(d)}
 	default:
 		return []action{askAgain(d), checkAgain(d)}
@@ -170,15 +176,27 @@ func askAgain(d divergence.Divergence) action {
 		a.does = fmt.Sprintf("sends the approved findings of pass %d to the implementer again", f.Pass)
 	case divergence.KindDraftsUnreadable:
 		a.does = "asks the Discussion agent again to rewrite drafts.md in the format of the discussion"
+	case divergence.KindConflictUnresolved:
+		a.does = fmt.Sprintf("asks %s again to resolve the conflict, without committing", conversationName(d.Stage))
 	default: // the kinds with no instruction to an agent have no such action
 	}
 	switch {
 	case strings.HasPrefix(string(d.Kind), "report"):
 		a.label = "Ask the reviewer again"
-	case ofPullRequest(d.Stage) && (d.Kind == divergence.KindCommitMissing || d.Kind == divergence.KindNoChanges):
+	case ofPullRequest(d.Stage) && (d.Kind == divergence.KindCommitMissing || d.Kind == divergence.KindNoChanges),
+		d.Kind == divergence.KindConflictUnresolved:
 		a.label = "Ask the implementer again"
 	}
 	return a
+}
+
+// stepOf is the number of the step a conversation of a step belongs to.
+func stepOf(stage string) int {
+	if n, ok := session.ParseStepStage(stage); ok {
+		return n
+	}
+	n, _ := session.ParseStepReviewStage(stage)
+	return n
 }
 
 // ofPullRequest says whether a conversation is about a pull request.

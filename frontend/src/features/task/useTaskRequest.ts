@@ -1,14 +1,23 @@
 import { useNow } from "@/features/attention/useNow";
 import {
   type OtherConversationModel,
+  type OtherStepModel,
   otherConversationOf,
+  otherStepWaitingOf,
   pendingRequestOf,
   screenStageOf,
+  stepScreenSituationOf,
   type TaskRequestModel,
   taskRequestOf,
 } from "@/features/task/request";
 import { sessionKey, type TaskSummary } from "@/lib/wails";
-import { type StepTab, useAppStore, usePrDraft, useRepository } from "@/store/app-store";
+import {
+  type StepTab,
+  useAppStore,
+  usePrDraft,
+  useRepository,
+  useScreenStep,
+} from "@/store/app-store";
 
 // MINUTE is how often the wait on the chip is read again.
 const MINUTE = 60_000;
@@ -18,6 +27,8 @@ export interface TaskRequestView {
   request: TaskRequestModel | null;
   /** other is the bar of the other conversation of the step, when the one on screen asks nothing. */
   other: OtherConversationModel | null;
+  /** otherStep is another step of the task that asks the user more than the one on screen does. */
+  otherStep: OtherStepModel | null;
 }
 
 /**
@@ -28,11 +39,16 @@ export function useTaskRequest(task: TaskSummary, tab: StepTab): TaskRequestView
   const edited = usePrDraft(task.id);
   const repository = useRepository(task.repositoryId);
   const now = useNow(MINUTE, true);
-  const stage = screenStageOf(task, tab);
+  const step = useScreenStep(task.id);
+  const stage = screenStageOf(task, step, tab);
   const entries = useAppStore((state) =>
     stage === "" ? undefined : state.transcripts[sessionKey(task.id, stage)]?.entries,
   );
   const pending = entries === undefined ? null : pendingRequestOf(entries);
-  const request = taskRequestOf(task, tab, now, repository, edited, pending);
-  return { request, other: request === null ? otherConversationOf(task, tab, now) : null };
+  const request = taskRequestOf(task, step, tab, now, repository, edited, pending);
+  return {
+    request,
+    other: request === null ? otherConversationOf(task, step, tab, now) : null,
+    otherStep: otherStepWaitingOf(task, step, stepScreenSituationOf(task, step, tab), now),
+  };
 }

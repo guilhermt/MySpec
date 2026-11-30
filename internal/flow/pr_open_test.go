@@ -55,7 +55,7 @@ func (f *fixture) waitDivergence(t *testing.T, kind divergence.Kind) divergence.
 
 	var found divergence.Divergence
 	waitFor(t, "the divergence "+string(kind), func() bool {
-		d, ok := f.divergences.Get("task-1")
+		d, ok := f.openDivergence()
 		found = d
 		return ok && d.Kind == kind
 	})
@@ -90,7 +90,7 @@ func TestAPushTheRemoteRefusesGivesTheDraftBackWithADivergence(t *testing.T) {
 	// The user sorted the remote out: "Try the push again" opens the pull
 	// request with the draft they approved, without a new approval.
 	f.worktrees.failPush(nil)
-	if err := f.service.CheckAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.CheckAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("CheckAgain() = %v, want nil", err)
 	}
 	f.waitPRRun(t, "the pull request to be recorded", func(run task.PRRun) bool { return run.PR.Number == 7 })
@@ -222,7 +222,7 @@ func TestAPullRequestOfTheBranchIntoAnotherBaseIsADivergence(t *testing.T) {
 	}
 
 	// Adopting it makes it the pull request of the task, with the base it has.
-	if err := f.service.Adopt(t.Context(), "task-1", ""); err != nil {
+	if err := f.service.Adopt(t.Context(), "task-1", f.dstage(), ""); err != nil {
 		t.Fatalf("Adopt() = %v, want nil", err)
 	}
 	f.waitPRRun(t, "the pull request to be adopted", func(run task.PRRun) bool {
@@ -249,7 +249,7 @@ func TestAPullRequestOfAnotherBranchOnTheSameCommitIsADivergence(t *testing.T) {
 		PRs: []divergence.PR{{Number: 12, URL: "https://github.com/acme/api/pull/12", Base: "dev", Head: "fix-login"}},
 	})
 
-	if err := f.service.Adopt(t.Context(), "task-1", "12"); err != nil {
+	if err := f.service.Adopt(t.Context(), "task-1", f.dstage(), "12"); err != nil {
 		t.Fatalf("Adopt() = %v, want nil", err)
 	}
 	f.waitPRRun(t, "the pull request to be adopted", func(run task.PRRun) bool {
@@ -275,13 +275,13 @@ func TestSeveralPullRequestsThatCouldBeTheOneOfTheTaskAreADivergence(t *testing.
 	}
 
 	// The choice has to be one of them.
-	if err := f.service.Adopt(t.Context(), "task-1", "8"); !errors.Is(err, flow.ErrNoCandidate) {
+	if err := f.service.Adopt(t.Context(), "task-1", f.dstage(), "8"); !errors.Is(err, flow.ErrNoCandidate) {
 		t.Errorf("Adopt(8) = %v, want ErrNoCandidate", err)
 	}
-	if err := f.service.Adopt(t.Context(), "task-1", ""); !errors.Is(err, flow.ErrNoCandidate) {
+	if err := f.service.Adopt(t.Context(), "task-1", f.dstage(), ""); !errors.Is(err, flow.ErrNoCandidate) {
 		t.Errorf("Adopt(\"\") = %v, want ErrNoCandidate with two to choose from", err)
 	}
-	if err := f.service.Adopt(t.Context(), "task-1", strconv.Itoa(9)); err != nil {
+	if err := f.service.Adopt(t.Context(), "task-1", f.dstage(), strconv.Itoa(9)); err != nil {
 		t.Fatalf("Adopt(9) = %v, want nil", err)
 	}
 	f.waitPRRun(t, "the pull request to be adopted", func(run task.PRRun) bool { return run.PR.Number == 9 })
@@ -298,11 +298,11 @@ func TestAPullRequestThatWentAwayEndsItsDivergence(t *testing.T) {
 	f.waitDivergence(t, divergence.KindPRWrongBase)
 
 	f.gh.forgetPR("task-1")
-	if err := f.service.CheckAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.CheckAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("CheckAgain() = %v, want nil", err)
 	}
 	waitFor(t, "the divergence to end", func() bool {
-		_, ok := f.divergences.Get("task-1")
+		_, ok := f.openDivergence()
 		return !ok
 	})
 }
@@ -319,10 +319,10 @@ func TestAnApprovalWithNoPullRequestAfterARestartIsADivergenceTheUserOpens(t *te
 	f.waitDivergence(t, divergence.KindPRNotOpened)
 	f.waitPRStatus(t, "task-1", task.PRDrafting)
 	f.wantDivergence(t, session.PRStage, divergence.KindPRNotOpened, divergence.Facts{Branch: "task-1", Base: "dev"})
-	if err := f.service.AskAgain(t.Context(), "task-1"); !errors.Is(err, flow.ErrNotAskable) {
+	if err := f.service.AskAgain(t.Context(), "task-1", f.dstage()); !errors.Is(err, flow.ErrNotAskable) {
 		t.Errorf("AskAgain() = %v, want ErrNotAskable", err)
 	}
-	if err := f.service.Adopt(t.Context(), "task-1", ""); !errors.Is(err, flow.ErrNotAdoptable) {
+	if err := f.service.Adopt(t.Context(), "task-1", f.dstage(), ""); !errors.Is(err, flow.ErrNotAdoptable) {
 		t.Errorf("Adopt() = %v, want ErrNotAdoptable", err)
 	}
 
@@ -417,7 +417,7 @@ func TestADraftThatCantBeReadIsADivergenceAndAReadableOneEndsIt(t *testing.T) {
 	}
 	f.service.Check("task-1")
 	waitFor(t, "the divergence to end", func() bool {
-		_, ok := f.divergences.Get("task-1")
+		_, ok := f.openDivergence()
 		return !ok
 	})
 }
@@ -432,7 +432,7 @@ func TestAskingForTheDraftAgainSendsTheInstructionOnceAndEndsTheDivergence(t *te
 	tk, _ := f.tasks.Get("task-1")
 	f.diverge(t, tk, session.PRStage, divergence.KindDraftMissing, divergence.Facts{Path: "pr/draft.md"})
 
-	if err := f.service.AskAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.AskAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("AskAgain() = %v, want nil", err)
 	}
 
@@ -463,7 +463,7 @@ func TestAskingForAnUnreadableDraftAgainSaysWhy(t *testing.T) {
 		Path: "pr/draft.md", Reason: "The draft can't be read: it has no title.",
 	})
 
-	if err := f.service.AskAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.AskAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("AskAgain() = %v, want nil", err)
 	}
 
@@ -472,7 +472,7 @@ func TestAskingForAnUnreadableDraftAgainSaysWhy(t *testing.T) {
 	if sent := f.sessions.sent(); len(sent) != 1 || sent[0] != want {
 		t.Errorf("sent = %q, want %q", sent, want)
 	}
-	if err := f.service.Adopt(t.Context(), "task-1", ""); !errors.Is(err, flow.ErrNoDivergence) {
+	if err := f.service.Adopt(t.Context(), "task-1", f.dstage(), ""); !errors.Is(err, flow.ErrNoDivergence) {
 		t.Errorf("Adopt() = %v, want ErrNoDivergence once the divergence ended", err)
 	}
 }
@@ -585,7 +585,7 @@ func TestAPushThatFailsAfterARefusalShowsTheBlockNotTheRefusal(t *testing.T) {
 	f.waitPRStatus(t, "task-1", task.PRDrafting)
 
 	f.worktrees.failPush(errors.New("git push: could not resolve host"))
-	if err := f.service.CheckAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.CheckAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("CheckAgain() = %v, want nil", err)
 	}
 
@@ -623,14 +623,14 @@ func TestAnAdoptionWhoseReadingFailsKeepsTheDivergence(t *testing.T) {
 	})
 	f.gh.failView(errors.New("gh: timeout"))
 
-	if err := f.service.Adopt(t.Context(), "task-1", ""); err != nil {
+	if err := f.service.Adopt(t.Context(), "task-1", f.dstage(), ""); err != nil {
 		t.Fatalf("Adopt() = %v, want nil: the reading goes out on the stage", err)
 	}
 
 	waitFor(t, "the reading of the pull request", func() bool {
 		return slices.ContainsFunc(f.gh.ghCalls(), func(c string) bool { return strings.HasPrefix(c, "view:") })
 	})
-	if d, ok := f.divergences.Get("task-1"); !ok || d.Kind != divergence.KindPRWrongBase {
+	if d, ok := f.openDivergence(); !ok || d.Kind != divergence.KindPRWrongBase {
 		t.Errorf("divergence = %+v, want pr_wrong_base kept", d)
 	}
 	if run, _ := f.tasks.prRun("task-1"); run.PR.Number != 0 {

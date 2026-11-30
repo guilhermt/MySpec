@@ -303,6 +303,23 @@ func (m *memTasks) setModels(id string, choices task.Models) {
 	}
 }
 
+// SetPaused records when a task was paused, as task.Service does; zero clears.
+func (m *memTasks) SetPaused(_ context.Context, id string, at time.Time) (task.Task, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.calls = append(m.calls, "paused:"+id+":"+strconv.FormatBool(!at.IsZero()))
+	if m.err != nil {
+		return task.Task{}, m.err
+	}
+	index := m.indexOf(id)
+	if index < 0 {
+		return task.Task{}, task.ErrNotFound
+	}
+	m.items[index].PausedAt = at
+	return m.items[index], nil
+}
+
 func (m *memTasks) SetReviewMode(_ context.Context, id string, mode reviewmode.Mode) (task.Task, error) {
 	return m.updateReviewModes(id, "reviewMode:"+id+":"+string(mode), func(modes *task.ReviewModes) {
 		modes.Task = mode
@@ -776,6 +793,47 @@ func (m *memTasks) SetStepFallback(
 	})
 }
 
+func (m *memTasks) SetStepConflict(
+	_ context.Context, id string, number int, c task.StepConflict,
+) (task.StepRun, error) {
+	return m.updateRun(id, number, task.StepConflicted, func(run *task.StepRun) {
+		run.ConflictCommit, run.ConflictBase, run.StartCommit = c.Commit, c.Base, c.Start
+		run.ConflictFiles, run.ConflictAsked, run.ResolutionReview = nil, false, false
+	})
+}
+
+func (m *memTasks) SetStepConflictFiles(_ context.Context, id string, number int, files []string) (task.StepRun, error) {
+	label := "stepConflictFiles:" + id + ":" + strconv.Itoa(number) + ":" + strings.Join(files, ",")
+	return m.updateReview(id, number, label, func(run *task.StepRun) { run.ConflictFiles = slices.Clone(files) })
+}
+
+func (m *memTasks) SetStepConflictAsked(_ context.Context, id string, number int, asked bool) (task.StepRun, error) {
+	label := "stepConflictAsked:" + id + ":" + strconv.Itoa(number) + ":" + strconv.FormatBool(asked)
+	return m.updateReview(id, number, label, func(run *task.StepRun) { run.ConflictAsked = asked })
+}
+
+func (m *memTasks) SetStepResolved(_ context.Context, id string, number int, agent bool) (task.StepRun, error) {
+	return m.updateRun(id, number, task.StepStarted, func(run *task.StepRun) {
+		run.ConflictCommit, run.ConflictBase, run.ConflictAsked, run.ResolutionReview = "", "", false, agent
+	})
+}
+
+func (m *memTasks) SetStepResolutionAsked(_ context.Context, id string, number int) (task.StepRun, error) {
+	label := "stepResolutionAsked:" + id + ":" + strconv.Itoa(number)
+	return m.updateReview(id, number, label, func(run *task.StepRun) {
+		run.ResolutionReview = false
+		run.ConflictPasses++
+	})
+}
+
+func (m *memTasks) SetStepResolutionUnasked(_ context.Context, id string, number int) (task.StepRun, error) {
+	label := "stepResolutionUnasked:" + id + ":" + strconv.Itoa(number)
+	return m.updateReview(id, number, label, func(run *task.StepRun) {
+		run.ResolutionReview = true
+		run.ConflictPasses = max(run.ConflictPasses-1, 0)
+	})
+}
+
 func (m *memTasks) ClearStepReview(_ context.Context, id string, number int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -787,6 +845,8 @@ func (m *memTasks) ClearStepReview(_ context.Context, id string, number int) err
 	if index := slices.IndexFunc(m.runs[id], func(r task.StepRun) bool { return r.Number == number }); index >= 0 {
 		run := &m.runs[id][index]
 		run.ReviewPass, run.ReportedPass, run.Fallback = 0, 0, ""
+		run.ConflictCommit, run.ConflictBase, run.ConflictFiles = "", "", nil
+		run.ConflictAsked, run.ResolutionReview, run.ConflictPasses = false, false, 0
 	}
 	// The map goes out with every copy of the artifacts, so it is replaced
 	// rather than changed.
@@ -1178,6 +1238,23 @@ func (m *memSessions) ForgetTask(taskID string) {
 	m.calls = append(m.calls, "forgetTask:"+taskID)
 }
 
+func (m *memSessions) Pause(_ context.Context, k session.Key) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.calls = append(m.calls, "pause:"+k.TaskID+":"+k.Stage)
+	if m.err != nil {
+		return m.err
+	}
+	sum, ok := m.summaries[k]
+	if !ok {
+		return session.ErrNotFound
+	}
+	sum.Status, sum.Idle, sum.TurnRunning = session.StatusPaused, false, false
+	m.summaries[k] = sum
+	return nil
+}
+
 func (m *memSessions) Resume(_ context.Context, k session.Key) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1360,6 +1437,14 @@ func (m *memSessions) MarkDraftApproved(_ context.Context, k session.Key, title 
 
 func (m *memSessions) MarkChangesApproved(_ context.Context, k session.Key, files int) {
 	m.mark(k, session.MarkerEntry{Type: session.MarkerChangesApproved, Files: files})
+}
+
+func (m *memSessions) MarkConflict(_ context.Context, k session.Key, files []string) {
+	m.mark(k, session.MarkerEntry{Type: session.MarkerConflict, Paths: files})
+}
+
+func (m *memSessions) MarkConflictResolved(_ context.Context, k session.Key, count int) {
+	m.mark(k, session.MarkerEntry{Type: session.MarkerConflictResolved, Count: count})
 }
 
 func (m *memSessions) MarkDivergence(_ context.Context, k session.Key, d divergence.Divergence) {
@@ -1547,6 +1632,7 @@ func (m *memTasks) recorded() []string {
 type memWorktrees struct {
 	mu        sync.Mutex
 	items     map[string]worktree.Worktree // by task id
+	places    map[placeKey]worktree.Worktree
 	calls     []string
 	status    git.Status
 	base      string // the ref every branch is said to come from
@@ -1576,6 +1662,24 @@ type memWorktrees struct {
 	closeCalls  []closeCall      // the closings the flow asked for, in order
 	leftover    *worktree.Leftover
 	purged      []string // the tasks Purge was called for
+
+	placeErr      error  // returned by every EnsureStep
+	removeStepErr error  // returned by every RemoveStep
+	integrateErr  error  // returned by every Integrate
+	integrateSHA  string // the commit Integrate says it brought onto the branch of the task
+	integrated    []string
+
+	conflictFiles []string // the paths ApplyConflict answers with, the conflict it set up
+	applyErr      error    // returned by every ApplyConflict
+	left          []string // the paths ConflictsLeft answers with
+	leftErr       error    // returned by every ConflictsLeft
+	unstageErr    error    // returned by every Unstage
+}
+
+// placeKey names the place of a step of a task.
+type placeKey struct {
+	task string
+	step int
 }
 
 // closeCall is one closing of a task, with what the flow decided about the
@@ -1588,11 +1692,13 @@ type closeCall struct {
 
 func newWorktrees() *memWorktrees {
 	return &memWorktrees{
-		items:     map[string]worktree.Worktree{},
-		subject:   "Do the work of the step",
-		committed: commitTime,
-		phases:    []worktree.Phase{worktree.PhaseFetching, worktree.PhaseCreating},
-		base:      "origin/dev",
+		items:        map[string]worktree.Worktree{},
+		places:       map[placeKey]worktree.Worktree{},
+		integrateSHA: commitSHA,
+		subject:      "Do the work of the step",
+		committed:    commitTime,
+		phases:       []worktree.Phase{worktree.PhaseFetching, worktree.PhaseCreating},
+		base:         "origin/dev",
 		closeResult: task.CloseResult{
 			Worktree:    task.CloseStep{Outcome: task.OutcomeDone},
 			Branch:      task.CloseStep{Outcome: task.OutcomeDone},
@@ -1633,6 +1739,156 @@ func (m *memWorktrees) Get(taskID string) (worktree.Worktree, bool) {
 
 	wt, ok := m.items[taskID]
 	return wt, ok
+}
+
+func (m *memWorktrees) GetStep(taskID string, number int) (worktree.Worktree, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	wt, ok := m.places[placeKey{taskID, number}]
+	return wt, ok
+}
+
+func (m *memWorktrees) Steps(taskID string) []worktree.Worktree {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var list []worktree.Worktree
+	for k, wt := range m.places {
+		if k.task == taskID {
+			list = append(list, wt)
+		}
+	}
+	slices.SortFunc(list, func(a, b worktree.Worktree) int { return a.Step - b.Step })
+	return list
+}
+
+func (m *memWorktrees) EnsureStep(
+	ctx context.Context, t task.Task, registered repository.Repository, number int, _ func(worktree.Phase),
+) (worktree.Worktree, error) {
+	m.mu.Lock()
+	m.calls = append(m.calls, "ensureStep:"+t.ID+":"+strconv.Itoa(number))
+	err := m.placeErr
+	m.mu.Unlock()
+
+	if err != nil {
+		return worktree.Worktree{}, err
+	}
+	if ctx.Err() != nil {
+		return worktree.Worktree{}, ctx.Err()
+	}
+	if place, ok := m.GetStep(t.ID, number); ok {
+		return place, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	taskWT, ok := m.items[t.ID]
+	if !ok {
+		return worktree.Worktree{}, worktree.ErrNoTaskWorktree
+	}
+	name := worktree.StepDirName(t.Name, number)
+	place := worktree.Worktree{
+		TaskID:   t.ID,
+		Step:     number,
+		RepoPath: registered.Path,
+		Path:     worktree.Path(dataDir, registered.Owner, registered.Name, name),
+		Branch:   name,
+		Base:     taskWT.Branch,
+	}
+	m.places[placeKey{t.ID, number}] = place
+	return place, nil
+}
+
+func (m *memWorktrees) RemoveStep(_ context.Context, taskID string, number int) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.calls = append(m.calls, "removeStep:"+taskID+":"+strconv.Itoa(number))
+	if m.removeStepErr != nil {
+		return m.removeStepErr
+	}
+	delete(m.places, placeKey{taskID, number})
+	return nil
+}
+
+func (m *memWorktrees) Integrate(_ context.Context, _, place worktree.Worktree, startCommit string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.calls = append(m.calls, "integrate:"+place.TaskID+":"+strconv.Itoa(place.Step)+":"+startCommit)
+	if m.integrateErr != nil {
+		return "", m.integrateErr
+	}
+	m.integrated = append(m.integrated, place.Branch)
+	return m.integrateSHA, nil
+}
+
+func (m *memWorktrees) ApplyConflict(
+	_ context.Context, place worktree.Worktree, tip, base, commit string,
+) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.calls = append(m.calls, "applyConflict:"+place.TaskID+":"+strconv.Itoa(place.Step)+":"+tip+":"+base+":"+commit)
+	if m.applyErr != nil {
+		return nil, m.applyErr
+	}
+	return slices.Clone(m.conflictFiles), nil
+}
+
+func (m *memWorktrees) ConflictsLeft(_ context.Context, place worktree.Worktree, _ []string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.calls = append(m.calls, "conflictsLeft:"+place.TaskID+":"+strconv.Itoa(place.Step))
+	if m.leftErr != nil {
+		return nil, m.leftErr
+	}
+	return slices.Clone(m.left), nil
+}
+
+func (m *memWorktrees) Unstage(_ context.Context, place worktree.Worktree) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.calls = append(m.calls, "unstage:"+place.TaskID+":"+strconv.Itoa(place.Step))
+	return m.unstageErr
+}
+
+// setConflict is what the next conflict sets up: the paths in conflict.
+func (m *memWorktrees) setConflict(files ...string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.conflictFiles = files
+}
+
+// setLeft is the paths still in conflict when the place is read.
+func (m *memWorktrees) setLeft(files ...string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.left = files
+}
+
+// seedStep registers the place of a step the way a previous run of the app left
+// it.
+func (m *memWorktrees) seedStep(t task.Task, number int) worktree.Worktree {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	name := worktree.StepDirName(t.Name, number)
+	place := worktree.Worktree{
+		TaskID:   t.ID,
+		Step:     number,
+		RepoPath: repo.Path,
+		Path:     worktree.Path(dataDir, repo.Owner, repo.Name, name),
+		Branch:   name,
+		Base:     t.Name,
+	}
+	m.places[placeKey{t.ID, number}] = place
+	return place
 }
 
 func (m *memWorktrees) Base(_ context.Context, wt worktree.Worktree) (string, error) {
@@ -1725,6 +1981,14 @@ func (m *memWorktrees) Clean(_ context.Context, wt worktree.Worktree) error {
 		return m.cleanErr
 	}
 	m.status = git.Status{}
+	return nil
+}
+
+func (m *memWorktrees) Rewind(_ context.Context, wt worktree.Worktree, rev string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.calls = append(m.calls, "rewind:"+wt.TaskID+":"+strconv.Itoa(wt.Step)+":"+rev)
 	return nil
 }
 
@@ -1857,17 +2121,27 @@ func (m *memWorktrees) holdClose() chan struct{} {
 	return m.hold
 }
 
-func (m *memWorktrees) Purge(_ context.Context, taskID string) (worktree.Leftover, bool) {
+func (m *memWorktrees) Purge(_ context.Context, taskID string) ([]worktree.Leftover, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	m.calls = append(m.calls, "purge:"+taskID)
 	m.purged = append(m.purged, taskID)
 	delete(m.items, taskID)
+	m.forgetPlaces(taskID)
 	if m.leftover == nil {
-		return worktree.Leftover{}, false
+		return nil, false
 	}
-	return *m.leftover, true
+	return []worktree.Leftover{*m.leftover}, true
+}
+
+// forgetPlaces drops the places of the steps of a task.
+func (m *memWorktrees) forgetPlaces(taskID string) {
+	for k := range m.places {
+		if k.task == taskID {
+			delete(m.places, k)
+		}
+	}
 }
 
 func (m *memWorktrees) Remove(_ context.Context, taskID string) error {
@@ -1879,6 +2153,7 @@ func (m *memWorktrees) Remove(_ context.Context, taskID string) error {
 		return m.removeErr
 	}
 	delete(m.items, taskID)
+	m.forgetPlaces(taskID)
 	return nil
 }
 
@@ -1964,52 +2239,88 @@ type memReviews struct {
 	calls   []string
 	snap    review.Snapshot
 	has     bool
-	tracked map[string]bool // task id -> whether its numbers matter now
+	steps   map[review.Key]review.Snapshot // the readings a test gave one step, over snap
+	tracked map[review.Key]bool            // the worktrees watched -> whether their numbers matter now
 }
 
 func newReviews() *memReviews {
-	return &memReviews{tracked: map[string]bool{}}
+	return &memReviews{tracked: map[review.Key]bool{}, steps: map[review.Key]review.Snapshot{}}
 }
 
-func (m *memReviews) Track(taskID string, wt worktree.Worktree, active bool) {
+func (m *memReviews) Track(key review.Key, wt worktree.Worktree, active bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.calls = append(m.calls, "track:"+taskID+":"+filepath.Base(wt.Path)+":"+strconv.FormatBool(active))
-	m.tracked[taskID] = active
+	m.calls = append(m.calls, "track:"+key.Item+":"+filepath.Base(wt.Path)+":"+strconv.FormatBool(active))
+	m.tracked[key] = active
 }
 
-func (m *memReviews) Refresh(taskID string) (review.Snapshot, bool) {
+func (m *memReviews) Refresh(key review.Key) (review.Snapshot, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.calls = append(m.calls, "refresh:"+taskID)
+	m.calls = append(m.calls, "refresh:"+key.Item)
+	return m.read(key)
+}
+
+func (m *memReviews) Snapshot(key review.Key) (review.Snapshot, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.read(key)
+}
+
+// read is the reading of a key: the one a test gave its step, else the one
+// every reading answers with.
+func (m *memReviews) read(key review.Key) (review.Snapshot, bool) {
+	if snap, ok := m.steps[key]; ok {
+		return snap, true
+	}
 	return m.snap, m.has
 }
 
-func (m *memReviews) Snapshot(string) (review.Snapshot, bool) {
+func (m *memReviews) Forget(key review.Key) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return m.snap, m.has
+	m.calls = append(m.calls, "forget:"+key.Item)
+	delete(m.tracked, key)
 }
 
-func (m *memReviews) Forget(taskID string) {
+// ForgetItem forgets every worktree of an item.
+func (m *memReviews) ForgetItem(itemID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.calls = append(m.calls, "forget:"+taskID)
-	delete(m.tracked, taskID)
+	m.calls = append(m.calls, "forget:"+itemID)
+	for key := range m.tracked {
+		if key.Item == itemID {
+			delete(m.tracked, key)
+		}
+	}
 }
 
-// activeOf says whether the worktree of a task is watched, and whether its
-// numbers matter now.
+// activeOf says whether a worktree of a task is watched, and whether its
+// numbers matter now: any of them.
 func (m *memReviews) activeOf(taskID string) (active, watched bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	active, watched = m.tracked[taskID]
+	for key, on := range m.tracked {
+		if key.Item == taskID {
+			watched = true
+			active = active || on
+		}
+	}
 	return active, watched
+}
+
+// setStepSnapshot makes the readings of one step answer with snap.
+func (m *memReviews) setStepSnapshot(taskID string, number int, snap review.Snapshot) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.steps[review.Key{Item: taskID, Step: number}] = snap
 }
 
 // setSnapshot makes every reading answer with snap.
@@ -2046,15 +2357,27 @@ func (m *memDivergenceStore) PutDivergence(_ context.Context, row divergence.Row
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.rows[row.ItemID] = row
+	m.rows[row.ItemID+"|"+row.Stage] = row
 	return nil
 }
 
-func (m *memDivergenceStore) DeleteDivergence(_ context.Context, itemID string) error {
+func (m *memDivergenceStore) DeleteDivergence(_ context.Context, itemID, stage string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	delete(m.rows, itemID)
+	delete(m.rows, itemID+"|"+stage)
+	return nil
+}
+
+func (m *memDivergenceStore) DeleteDivergences(_ context.Context, itemID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for key, row := range m.rows {
+		if row.ItemID == itemID {
+			delete(m.rows, key)
+		}
+	}
 	return nil
 }
 
@@ -2480,9 +2803,14 @@ func (f *fixture) stepState(t *testing.T, id string, number int) flow.StepState 
 func (f *fixture) waitWorktreeCalls(t *testing.T, want ...string) {
 	t.Helper()
 
-	waitFor(t, "worktree calls "+strings.Join(want, " "), func() bool {
-		return slices.Equal(f.worktrees.recorded(), want)
-	})
+	deadline := time.Now().Add(pollTimeout)
+	for time.Now().Before(deadline) {
+		if slices.Equal(f.worktrees.recorded(), want) {
+			return
+		}
+		time.Sleep(pollStep)
+	}
+	t.Fatalf("worktree calls = %q, want %q", f.worktrees.recorded(), want)
 }
 
 // waitStage polls until a task reaches a stage.
@@ -2556,11 +2884,20 @@ func (f *fixture) diverge(t *testing.T, tk task.Task, stage string, kind diverge
 	}
 }
 
+// openDivergence is the oldest divergence task-1 has open.
+func (f *fixture) openDivergence() (divergence.Divergence, bool) {
+	list := f.divergences.List("task-1")
+	if len(list) == 0 {
+		return divergence.Divergence{}, false
+	}
+	return list[0], true
+}
+
 // wantDivergence fails the test unless task-1 has this divergence open.
 func (f *fixture) wantDivergence(t *testing.T, stage string, kind divergence.Kind, facts divergence.Facts) {
 	t.Helper()
 
-	d, ok := f.divergences.Get("task-1")
+	d, ok := f.openDivergence()
 	if !ok {
 		t.Fatalf("divergence = none, want %s in %s", kind, stage)
 	}
@@ -2576,7 +2913,17 @@ func (f *fixture) wantDivergence(t *testing.T, stage string, kind divergence.Kin
 func (f *fixture) wantNoDivergence(t *testing.T) {
 	t.Helper()
 
-	if d, ok := f.divergences.Get("task-1"); ok {
+	if d, ok := f.openDivergence(); ok {
 		t.Errorf("divergence = %s in %s, want none", d.Kind, d.Stage)
 	}
+}
+
+// dstage is the conversation the divergence the task has open belongs to, ""
+// when there is none: what the user's actions on a divergence name.
+func (f *fixture) dstage() string {
+	d, ok := f.openDivergence()
+	if !ok {
+		return ""
+	}
+	return d.Stage
 }

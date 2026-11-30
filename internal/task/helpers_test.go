@@ -203,6 +203,22 @@ func (r *memRepo) UpdateArtifactVersion(_ context.Context, id string, version in
 	return nil
 }
 
+func (r *memRepo) UpdatePaused(_ context.Context, id string, pausedAt, updatedAt time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.updateErr != nil {
+		return r.updateErr
+	}
+	index := r.indexOf(id)
+	if index < 0 {
+		return task.ErrNotFound
+	}
+	r.items[index].PausedAt = pausedAt
+	r.items[index].UpdatedAt = updatedAt
+	return nil
+}
+
 func (r *memRepo) UpdateModels(_ context.Context, id string, m task.Models, updatedAt time.Time) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

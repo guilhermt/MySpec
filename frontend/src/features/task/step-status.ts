@@ -1,11 +1,72 @@
-import type { SessionState } from "@/features/chat/session";
+import { IDLE_SESSION, type SessionState } from "@/features/chat/session";
 import type { StatusTone } from "@/features/task/status";
-import type { Review, Step, TaskSummary } from "@/lib/wails";
-import { asBlockReason, asReviewMode, asSessionStatus, asStepStatus } from "@/lib/wails";
+import type { Divergence, Review, Situation, Step, TaskSummary } from "@/lib/wails";
+import {
+  asBlockReason,
+  asPlaceKind,
+  asReviewMode,
+  asSessionStatus,
+  asStepStatus,
+} from "@/lib/wails";
 
-/** currentStepOf is the step that runs or runs next, null when there is none. */
-export function currentStepOf(task: TaskSummary): Step | null {
-  return (task.steps ?? []).find((step) => step.number === task.currentStep) ?? null;
+/**
+ * screenStepOf is the step on screen of a task in implementation: the one the user chose when it is
+ * active, else the step Go says the screen opens on (currentStep). null outside the implementation
+ * and without a step to show.
+ */
+export function screenStepOf(task: TaskSummary, chosen: number | undefined): Step | null {
+  if (task.stage !== "implementation") {
+    return null;
+  }
+  const steps = task.steps ?? [];
+  const picked =
+    chosen !== undefined && (task.activeSteps ?? []).includes(chosen)
+      ? steps.find((step) => step.number === chosen)
+      : undefined;
+  return picked ?? steps.find((step) => step.number === task.currentStep) ?? null;
+}
+
+/** activeStepsOf is the active steps of a task in implementation, in the order of the plan. */
+export function activeStepsOf(task: TaskSummary): Step[] {
+  const active = task.activeSteps ?? [];
+  return (task.steps ?? []).filter((step) => active.includes(step.number));
+}
+
+/**
+ * stepSituationOf is the most severe situation of a step, the first of the ones the task carries
+ * (they come ordered) whose place is the step or its reviewer. null when the step asks nothing.
+ */
+export function stepSituationOf(task: TaskSummary, step: Step): Situation | null {
+  return (
+    (task.situations ?? []).find((situation) => {
+      const kind = asPlaceKind(situation.place.kind);
+      return (kind === "step" || kind === "step_review") && situation.place.step === step.number;
+    }) ?? null
+  );
+}
+
+/**
+ * divergenceOf is the divergence the bar of a task shows: the one of the PR stage the task carries,
+ * or the one of the step on screen in the implementation.
+ */
+export function divergenceOf(task: TaskSummary, step: Step | null): Divergence | null {
+  return task.divergence ?? step?.divergence ?? null;
+}
+
+/**
+ * editorStepOf is the step whose worktree the editor opens: the step on screen in the implementation,
+ * and 0, the worktree of the task, in the other stages.
+ */
+export function editorStepOf(task: TaskSummary, step: Step | null): number {
+  return task.stage === "implementation" ? (step?.number ?? 0) : 0;
+}
+
+/** editorPathOf is the folder the editor opens for a task, "" when it has none yet. */
+export function editorPathOf(task: TaskSummary, step: Step | null): string {
+  if (task.stage === "implementation") {
+    return step?.worktreePath ?? "";
+  }
+  return task.worktreePath;
 }
 
 /** stepStage is the session key of a step, the way the Go side names it. */
@@ -28,6 +89,7 @@ export function hasStepSession(step: Step | null): boolean {
     case "nothing_to_commit":
     case "review_failed":
     case "committing":
+    case "resolving_conflict":
     case "diverged":
       return true;
     case "not_started":
@@ -65,6 +127,8 @@ export function stepStatusLabel(step: Step): string {
       return "Can't read the worktree";
     case "committing":
       return "Committing";
+    case "resolving_conflict":
+      return "Resolving conflict";
     case "diverged":
       return "Not as expected";
     case "done":
@@ -83,6 +147,7 @@ export function stepStatusTone(step: Step): StatusTone {
     case "implementing":
     case "agent_review":
     case "addressing_review":
+    case "resolving_conflict":
     case "committing":
       return "working";
     case "done":
@@ -109,12 +174,14 @@ export function canApprove(step: Step): boolean {
   return asStepStatus(step.status) === "ready_to_approve";
 }
 
-/** canReviewMyself reports whether the review of a step can be taken back from the agent: it is under the agent review and not committing. */
+/** canReviewMyself reports whether the review of a step can be taken back from the agent: it is under the agent review, not committing and not resolving a conflict. */
 export function canReviewMyself(step: Step): boolean {
+  const status = asStepStatus(step.status);
   return (
     asReviewMode(step.reviewMode) === "agent" &&
     hasStepSession(step) &&
-    asStepStatus(step.status) !== "committing"
+    status !== "committing" &&
+    status !== "resolving_conflict"
   );
 }
 
@@ -144,39 +211,29 @@ export interface LoopSession extends SessionState {
   stage: string;
 }
 
-/** loopSession is the conversation the current step of a task waits on. */
-export function loopSession(task: TaskSummary, step: Step): LoopSession {
+/** loopSession is the conversation a step waits on. */
+export function loopSession(step: Step): LoopSession {
   if (asStepStatus(step.status) === "agent_review" && step.reviewer !== null) {
     return { ...step.reviewer, stage: step.reviewer.sessionStage };
   }
-  return {
-    stage: stepStage(step.number),
-    sessionStatus: task.sessionStatus,
-    sessionModel: task.sessionModel,
-    sessionEffort: task.sessionEffort,
-    turnRunning: task.turnRunning,
-    processRunning: task.processRunning,
-    retryAttempt: task.retryAttempt,
-    retryMax: task.retryMax,
-    retryAt: task.retryAt,
-    retryReason: task.retryReason,
-    turnStartedAt: task.turnStartedAt,
-    lastError: task.lastError,
-    turnFailed: task.turnFailed,
-    pausedAt: task.pausedAt,
-    contextPercent: task.contextPercent,
-  };
+  const implementer = step.implementer ?? { ...IDLE_SESSION, sessionStage: stepStage(step.number) };
+  return { ...implementer, stage: stepStage(step.number) };
 }
 
 // What the conversation a running step waits on says, when that comes before
 // the step: a paused, failed or asking session. null while it simply works or
 // rests, and for a step with no conversation in progress.
-function sessionDisplay(task: TaskSummary, step: Step): StepDisplay | null {
+function sessionDisplay(step: Step): StepDisplay | null {
   const status = asStepStatus(step.status);
-  if (status !== "implementing" && status !== "agent_review" && status !== "addressing_review") {
+  if (
+    status !== "implementing" &&
+    status !== "agent_review" &&
+    status !== "addressing_review" &&
+    status !== "resolving_conflict"
+  ) {
     return null;
   }
-  switch (asSessionStatus(loopSession(task, step).sessionStatus)) {
+  switch (asSessionStatus(loopSession(step).sessionStatus)) {
     case "paused":
       return { label: "Paused", tone: "paused" };
     case "error":
@@ -197,8 +254,7 @@ function sessionDisplay(task: TaskSummary, step: Step): StepDisplay | null {
  * stepStatusTone, it leaves the colour of what waits on the user to the
  * situations.
  */
-export function currentStepDisplay(task: TaskSummary): StepDisplay {
-  const step = currentStepOf(task);
+export function currentStepDisplay(task: TaskSummary, step: Step | null): StepDisplay {
   if (step === null) {
     // No current step with a plan behind it means every step is committed.
     return (task.steps ?? []).length > 0
@@ -209,7 +265,7 @@ export function currentStepDisplay(task: TaskSummary): StepDisplay {
   if (status === "in_review" || status === "ready_to_approve") {
     return { label: `Review ${step.review?.percent ?? 0}%`, tone: stepStatusTone(step) };
   }
-  return sessionDisplay(task, step) ?? { label: stepStatusLabel(step), tone: stepStatusTone(step) };
+  return sessionDisplay(step) ?? { label: stepStatusLabel(step), tone: stepStatusTone(step) };
 }
 
 /** blockHint tells the user what to do about a block. */

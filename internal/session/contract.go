@@ -46,6 +46,10 @@ func turnOf(e *Entry, t TaskInfo) contract.Turn {
 		return contract.TurnCommit
 	case AppApply, AppReport:
 		return contract.TurnApply
+	case AppConflict, AppResolutionPass:
+		// The resolution of a conflict is no turn of its own: the implementer
+		// may only do what a local turn allows, `git add` included.
+		return contract.TurnNone
 	default:
 	}
 	if u.Prompt && t.Stage == PRFixStage && (t.Request.Kind == AppApply || t.Request.Kind == AppReport) {

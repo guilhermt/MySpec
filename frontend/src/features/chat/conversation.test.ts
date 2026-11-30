@@ -40,6 +40,7 @@ const MARKER: MarkerEntry = {
   conflict: false,
   title: "",
   files: 0,
+  paths: [],
   problems: [],
   model: "",
   effort: "",
@@ -489,6 +490,8 @@ describe("buildConversation stretches", () => {
         product({ appKind: "apply", appCount: 3 }, at(32)),
         product({ appKind: "correction", appRound: 1, appRounds: 3, appCount: 2 }, at(33)),
         product({ appKind: "open" }, at(34)),
+        product({ appKind: "conflict", appCount: 2 }, at(35)),
+        product({ appKind: "resolution_pass", appPass: 2, appCount: 2 }, at(36)),
       ],
       "Implementer",
     );
@@ -543,6 +546,22 @@ describe("buildConversation stretches", () => {
         startedAt: at(33),
         endedAt: at(34),
         rows: 2,
+      },
+      {
+        from: "Resolve the conflict · 2 files",
+        speeches: 0,
+        actions: 0,
+        startedAt: at(35),
+        endedAt: at(35),
+        rows: 1,
+      },
+      {
+        from: "pass 2 · review the conflict resolution",
+        speeches: 0,
+        actions: 0,
+        startedAt: at(36),
+        endedAt: at(36),
+        rows: 1,
       },
     ]);
     expect(model.stretches[0]?.key).toBe(start.id);

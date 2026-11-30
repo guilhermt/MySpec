@@ -306,6 +306,29 @@ func TestPurgeRemovesTheWorktreeOfATask(t *testing.T) {
 	}
 }
 
+func TestPurgeRemovesThePlacesOfTheStepsToo(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, true)
+	wt := f.ensure(t)
+	place := f.ensureStep(t, 2)
+
+	if left, kept := f.svc.Purge(t.Context(), f.task.ID); kept {
+		t.Errorf("Purge() = %+v, want nothing left behind", left)
+	}
+
+	for _, path := range []string{wt.Path, place.Path} {
+		if exists(t, path) {
+			t.Errorf("%s is still on disk, want it gone", path)
+		}
+	}
+	if branchExists(t, f.repo.Path, place.Branch) {
+		t.Errorf("the branch %s of the step is still there, want it deleted", place.Branch)
+	}
+	if _, ok := f.svc.GetStep(f.task.ID, 2); ok {
+		t.Error("the place of the step is still registered, want it forgotten")
+	}
+}
+
 func TestPurgeOfATaskWithoutAWorktreeLeavesNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, true)

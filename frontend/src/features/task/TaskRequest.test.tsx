@@ -38,6 +38,7 @@ function inStep(step: Partial<Step>, situations: Situation[], sessionStatus = "w
     currentStep: 1,
     worktreePath: "/w/api/add-login",
     sessionStatus,
+    pausedAt: sessionStatus === "paused" ? "2026-09-27T14:52:00Z" : "",
     steps: [makeStep({ worktreePath: "/w/api/add-login", ...step })],
     situations,
   };
@@ -99,7 +100,7 @@ describe("TaskRequest", () => {
 
     await user.click(screen.getByRole("button", { name: "Approve" }));
 
-    expect(api.approveStep).toHaveBeenCalledWith("task-1");
+    expect(api.approveStep).toHaveBeenCalledWith("task-1", 1);
     expect(await screen.findByRole("button", { name: "Approving…" })).toHaveAttribute(
       "aria-busy",
       "true",
@@ -115,7 +116,7 @@ describe("TaskRequest", () => {
 
     await user.click(screen.getByRole("button", { name: "Open in VS Code" }));
 
-    expect(api.openInEditor).toHaveBeenCalledWith("task-1");
+    expect(api.openInEditor).toHaveBeenCalledWith("task-1", 1);
   });
 
   it("asks before discarding a step without changes", async () => {
@@ -319,7 +320,7 @@ describe("TaskRequest", () => {
 
     await user.click(screen.getByRole("button", { name: "Try again" }));
 
-    expect(api.retryStep).toHaveBeenCalledWith("task-1");
+    expect(api.retryStep).toHaveBeenCalledWith("task-1", 1);
   });
 
   it("changes the path of a missing clone", async () => {
@@ -352,7 +353,7 @@ describe("TaskRequest", () => {
     expect(dialog).toHaveTextContent("M src/app.ts");
     await user.click(within(dialog).getByRole("button", { name: "Clean and start" }));
 
-    expect(api.cleanAndStartStep).toHaveBeenCalledWith("task-1");
+    expect(api.cleanAndStartStep).toHaveBeenCalledWith("task-1", 1);
   });
 
   it("tries the blocked pull request again", async () => {
@@ -399,8 +400,8 @@ describe("TaskRequest", () => {
       await user.click(screen.getByRole("button", { name: "Check again" }));
       await user.click(screen.getByRole("button", { name: "Ask the agent again" }));
 
-      expect(api.checkAgainTask).toHaveBeenCalledWith("task-1");
-      expect(api.askAgainTask).toHaveBeenCalledWith("task-1");
+      expect(api.checkAgainTask).toHaveBeenCalledWith("task-1", "pr");
+      expect(api.askAgainTask).toHaveBeenCalledWith("task-1", "pr");
     });
 
     it("adopts the pull request the button names", async () => {
@@ -410,7 +411,7 @@ describe("TaskRequest", () => {
 
       await user.click(screen.getByRole("button", { name: "Adopt #14" }));
 
-      expect(api.adoptTask).toHaveBeenCalledWith("task-1", "14");
+      expect(api.adoptTask).toHaveBeenCalledWith("task-1", "pr", "14");
     });
 
     it("continues without changes with an empty choice", async () => {
@@ -424,7 +425,7 @@ describe("TaskRequest", () => {
 
       await user.click(screen.getByRole("button", { name: "Continue without changes" }));
 
-      expect(api.adoptTask).toHaveBeenCalledWith("task-1", "");
+      expect(api.adoptTask).toHaveBeenCalledWith("task-1", "pr_fix", "");
     });
 
     it("opens the pull request of the draft GitHub doesn't have", async () => {
@@ -528,8 +529,8 @@ describe("TaskRequest", () => {
   // P3: Retry restarts the session of the situation, and a reviewer that comes back without the
   // report of its pass waits for a reply, answered through the composer.
   it("retries the reviewer that stopped, then waits for its reply", async () => {
-    const stopped = makeTask(
-      inStep(
+    const stopped = makeTask({
+      ...inStep(
         {
           number: 3,
           status: "agent_review",
@@ -537,19 +538,17 @@ describe("TaskRequest", () => {
         },
         [makeSituation({ kind: "session_error", group: "error", place: REVIEWER_3 })],
       ),
-    );
-    const { user, rerender } = renderWithStore(
-      <TaskRequest task={{ ...stopped, currentStep: 3 }} tab="reviewer" />,
-      {
-        state: makeState({ tasks: [stopped] }),
-      },
-    );
+      currentStep: 3,
+    });
+    const { user, rerender } = renderWithStore(<TaskRequest task={stopped} tab="reviewer" />, {
+      state: makeState({ tasks: [stopped] }),
+    });
 
     await user.click(screen.getByRole("button", { name: "Retry reviewer" }));
     expect(api.retry).toHaveBeenCalledWith("task-1", "step_review:3");
 
-    const waiting = makeTask(
-      inStep(
+    const waiting = makeTask({
+      ...inStep(
         {
           number: 3,
           status: "agent_review",
@@ -557,8 +556,10 @@ describe("TaskRequest", () => {
         },
         [makeSituation({ id: "s-reply", kind: "reply", place: REVIEWER_3 })],
       ),
-    );
-    rerender(<TaskRequest task={{ ...waiting, currentStep: 3 }} tab="reviewer" />);
+      currentStep: 3,
+    });
+    useAppStore.setState({ app: makeState({ tasks: [waiting] }) });
+    rerender(<TaskRequest task={waiting} tab="reviewer" />);
 
     const bar = screen.getByRole("region", { name: "Request" });
     expect(bar).toHaveTextContent("Waiting for reply");
@@ -590,5 +591,199 @@ describe("TaskRequest", () => {
       "aria-disabled",
       "true",
     );
+  });
+});
+
+describe("TaskRequest with two active steps", () => {
+  const at = (step: number, kind = "step") => ({ kind, stage: "", step });
+
+  /** twoActive is the steps 1 and 2 running; the second one reviews, as its situation says. */
+  function twoActive(
+    first: Partial<Step>,
+    second: Partial<Step>,
+    situations: Situation[],
+  ): TaskSummary {
+    return makeTask({
+      stage: "implementation",
+      currentStep: 1,
+      activeSteps: [1, 2],
+      worktreePath: "/w/api/add-login",
+      steps: [
+        makeStep({ number: 1, status: "implementing", worktreePath: "/w/api/step-1", ...first }),
+        makeStep({ number: 2, status: "implementing", worktreePath: "/w/api/step-2", ...second }),
+      ],
+      situations,
+    });
+  }
+
+  function renderTwo(
+    task: TaskSummary,
+    chosen: number,
+    tab: "implementer" | "reviewer" = "implementer",
+  ) {
+    return renderWithStore(<TaskRequest task={task} tab={tab} />, {
+      state: makeState({ tasks: [task] }),
+      ui: { openStep: { [task.id]: chosen } },
+    });
+  }
+
+  const question = (step: number, startedAt = "2026-09-27T10:00:00Z") =>
+    makeSituation({
+      id: `s-q-${step}`,
+      kind: "question",
+      group: "waiting",
+      place: at(step),
+      startedAt,
+    });
+
+  it("draws only the bar of the step on screen", () => {
+    const task = twoActive({}, { status: "in_review", review: makeReview() }, [
+      makeSituation({ id: "s-r", kind: "step_review", group: "waiting", place: at(2) }),
+    ]);
+
+    renderTwo(task, 2);
+
+    expect(screen.getByRole("region", { name: "Request" })).toHaveTextContent("Review step 2");
+  });
+
+  it("acts on the step on screen: approving and opening its worktree", async () => {
+    const task = twoActive({}, { status: "ready_to_approve", review: STAGED }, [
+      makeSituation({
+        id: "s-r",
+        kind: "step_review",
+        group: "waiting",
+        form: "approve",
+        place: at(2),
+      }),
+    ]);
+    const { user } = renderTwo(task, 2);
+
+    await user.click(screen.getByRole("button", { name: "Open in VS Code" }));
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+
+    expect(api.openInEditor).toHaveBeenCalledWith("task-1", 2);
+    expect(api.approveStep).toHaveBeenCalledWith("task-1", 2);
+  });
+
+  it("leads to the other step that waits, with its note, and puts it on screen", async () => {
+    const task = twoActive({}, {}, [question(2)]);
+    const { user } = renderTwo(task, 1);
+
+    const bar = screen.getByRole("region", { name: "Request" });
+    expect(bar).toHaveTextContent("Step 2 waits · Question");
+    await user.click(screen.getByRole("button", { name: "Go to step 2" }));
+
+    expect(useAppStore.getState().openStep["task-1"]).toBe(2);
+    expect(useAppStore.getState().openStepTab["task-1|2"]).toBe("implementer");
+  });
+
+  it("puts the way to the other step after the actions of the bar of the step on screen", () => {
+    const task = twoActive({ status: "ready_to_approve", review: makeReview() }, {}, [
+      makeSituation({ id: "s-r", kind: "step_review", group: "waiting", form: "", place: at(1) }),
+      makeSituation({
+        id: "s-e",
+        kind: "session_error",
+        group: "error",
+        place: at(2),
+        startedAt: "2026-09-27T10:00:00Z",
+      }),
+    ]);
+
+    renderTwo(task, 1);
+
+    const bar = screen.getByRole("region", { name: "Request" });
+    const buttons = within(bar)
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+    expect(buttons.at(-1)).toBe("Go to step 2");
+    expect(bar).toHaveTextContent("Step 2 · Session error");
+  });
+
+  it("shows no way to another step when the step on screen asks as much", () => {
+    const task = twoActive({}, {}, [
+      question(1, "2026-09-27T09:00:00Z"),
+      question(2, "2026-09-27T10:00:00Z"),
+    ]);
+
+    renderTwo(task, 1);
+
+    expect(screen.queryByRole("button", { name: /^Go to step/ })).not.toBeInTheDocument();
+  });
+
+  it("follows Go to reviewer with Go to step when the reviewer of the step on screen asks", async () => {
+    const task = twoActive(
+      {
+        status: "agent_review",
+        reviewer: makeStepReviewer({ sessionStage: "step_review:1" }),
+      },
+      {},
+      [
+        makeSituation({
+          id: "s-rv",
+          kind: "question",
+          group: "waiting",
+          place: at(1, "step_review"),
+          startedAt: "2026-09-27T11:00:00Z",
+        }),
+        makeSituation({
+          id: "s-e",
+          kind: "session_error",
+          group: "error",
+          place: at(2),
+          startedAt: "2026-09-27T10:00:00Z",
+        }),
+      ],
+    );
+    // The reviewer asks (on the other tab) and the implementer of step 2 asks more: its session
+    // stopped with an error.
+    const { user } = renderTwo(task, 1, "implementer");
+
+    const buttons = within(screen.getByRole("region", { name: "Request" }))
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+    expect(buttons).toEqual(["Go to reviewer", "Go to step 2"]);
+    await user.click(screen.getByRole("button", { name: "Go to reviewer" }));
+    expect(useAppStore.getState().openStepTab["task-1|1"]).toBe("reviewer");
+  });
+
+  it("shows no way to another step that asks as much as the reviewer of the step on screen", () => {
+    const task = twoActive(
+      {
+        status: "agent_review",
+        reviewer: makeStepReviewer({ sessionStage: "step_review:1" }),
+      },
+      {},
+      [
+        makeSituation({
+          id: "s-rv",
+          kind: "question",
+          group: "waiting",
+          place: at(1, "step_review"),
+          startedAt: "2026-09-27T11:00:00Z",
+        }),
+        question(2, "2026-09-27T10:00:00Z"),
+      ],
+    );
+
+    renderTwo(task, 1, "implementer");
+
+    expect(screen.getByRole("button", { name: "Go to reviewer" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Go to step/ })).not.toBeInTheDocument();
+  });
+
+  it("names the conversation of the divergence of the step on screen in its buttons", async () => {
+    const divergence = makeDivergence({
+      stage: "step:2",
+      kind: "conflict_unresolved",
+      conflicts: ["go.mod", "main.go"],
+    });
+    const task = twoActive({}, { status: "diverged", divergence }, [
+      makeSituation({ id: "s-d", kind: "divergence", group: "error", place: at(2) }),
+    ]);
+    const { user } = renderTwo(task, 2);
+
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+
+    expect(api.checkAgainTask).toHaveBeenCalledWith("task-1", "step:2");
   });
 });

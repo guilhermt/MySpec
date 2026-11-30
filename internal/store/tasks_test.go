@@ -496,3 +496,30 @@ func TestTasksUpdateCard(t *testing.T) {
 		t.Errorf("Get() card mismatch (-want +got):\n%s", diff)
 	}
 }
+
+func TestTasksCarryTheirPause(t *testing.T) {
+	t.Parallel()
+	s := newStoreWithRepositories(t)
+
+	if err := s.Tasks.Insert(t.Context(), newTask("task-1", webRepo, "first", fixedTime)); err != nil {
+		t.Fatalf("Insert() = %v, want nil", err)
+	}
+	pausedAt := fixedTime.Add(time.Hour)
+	if err := s.Tasks.UpdatePaused(t.Context(), "task-1", pausedAt, pausedAt); err != nil {
+		t.Fatalf("UpdatePaused() = %v, want nil", err)
+	}
+	got, err := s.Tasks.Get(t.Context(), "task-1")
+	if err != nil {
+		t.Fatalf("Get() = %v, want nil", err)
+	}
+	if !got.PausedAt.Equal(pausedAt) {
+		t.Errorf("PausedAt = %v, want %v", got.PausedAt, pausedAt)
+	}
+
+	if err = s.Tasks.UpdatePaused(t.Context(), "task-1", time.Time{}, pausedAt); err != nil {
+		t.Fatalf("UpdatePaused(zero) = %v, want nil", err)
+	}
+	if got, err = s.Tasks.Get(t.Context(), "task-1"); err != nil || got.Paused() {
+		t.Errorf("Get() = paused %v, %v, want the pause cleared", got.Paused(), err)
+	}
+}

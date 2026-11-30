@@ -50,7 +50,7 @@ function CleanAndStartBody({
 
   const clean = async () => {
     setCleaning(true);
-    const failure = await cleanAndStartStep(taskId);
+    const failure = await cleanAndStartStep(taskId, step.number);
     setCleaning(false);
     if (failure === null) {
       onOpenChange(false);

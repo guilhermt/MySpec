@@ -1,6 +1,7 @@
 import { hasReviewConversation, prPlaceOf } from "@/features/task/place";
+import { stepStatusLabel } from "@/features/task/step-status";
 import type { StepperGlyph } from "@/features/task/stepper";
-import { stepperOf } from "@/features/task/stepper";
+import { stepGlyphOf } from "@/features/task/stepper";
 import { baseName, prBaseName } from "@/lib/pull-requests";
 import { fallbackReason, prFallbackReason, stepReportLabel } from "@/lib/review-modes";
 import { asLifecycleStage, lifecycleOf, stageLabel } from "@/lib/stages";
@@ -50,6 +51,12 @@ export type DetailsStepRow =
       number: number;
       title: string;
       glyph: StepperGlyph;
+      /** now is the step on screen. */
+      now: boolean;
+      /** parallel is a step among two or more active ones: it says its status and opens the step. */
+      parallel: boolean;
+      /** status is how the step reads on its own, "" with a single active step. */
+      status: string;
       mode: "Agent" | "Manual";
       fallbackReason: string;
       reports: DetailsReport[];
@@ -83,6 +90,8 @@ export interface DetailsModel {
     branch: string;
     base: string;
     worktree: string;
+    /** stepWorktree is the place of the step on screen, null when it has none of its own. */
+    stepWorktree: { path: string; branch: string } | null;
     startedAt: string;
   };
 }
@@ -139,7 +148,12 @@ function stepReports(task: TaskSummary, step: Step): DetailsReport[] {
   });
 }
 
-function stepRow(task: TaskSummary, step: Step, onScreenStage: string | null): DetailsStepRow {
+function stepRow(
+  task: TaskSummary,
+  step: Step,
+  onScreenStage: string | null,
+  screenStep: number,
+): DetailsStepRow {
   if (asStepStatus(step.status) === "done") {
     return {
       kind: "committed",
@@ -152,13 +166,20 @@ function stepRow(task: TaskSummary, step: Step, onScreenStage: string | null): D
       reports: stepReports(task, step),
     };
   }
-  if (asTaskStage(task.stage) === "implementation" && step.number === task.currentStep) {
+  const active = task.activeSteps ?? [];
+  if (
+    asTaskStage(task.stage) === "implementation" &&
+    (active.includes(step.number) || step.number === task.currentStep)
+  ) {
+    const parallel = active.length > 1;
     return {
       kind: "current",
       number: step.number,
       title: step.title,
-      // The glyph of the pill does not depend on the clock; only the time of a pause does.
-      glyph: stepperOf(task, 0).pill.glyph,
+      glyph: stepGlyphOf(task, step),
+      now: step.number === screenStep,
+      parallel,
+      status: parallel ? stepStatusLabel(step) : "",
       mode: asReviewMode(step.reviewMode) === "agent" ? "Agent" : "Manual",
       fallbackReason: fallbackReason(asReviewFallback(step.reviewFallback)),
       reports: stepReports(task, step),
@@ -167,7 +188,11 @@ function stepRow(task: TaskSummary, step: Step, onScreenStage: string | null): D
   return { kind: "not_started", step };
 }
 
-function stepsGroup(task: TaskSummary, onScreenStage: string | null): DetailsModel["steps"] {
+function stepsGroup(
+  task: TaskSummary,
+  onScreenStage: string | null,
+  screenStep: number,
+): DetailsModel["steps"] {
   const steps = task.steps ?? [];
   if (steps.length === 0) {
     return { legend: "Steps", rows: [], empty: "Steps come from the plan." };
@@ -178,18 +203,22 @@ function stepsGroup(task: TaskSummary, onScreenStage: string | null): DetailsMod
       committed === steps.length
         ? `Steps · ${committed} committed`
         : `Steps · ${committed} of ${steps.length} committed`,
-    rows: steps.map((step) => stepRow(task, step, onScreenStage)),
+    rows: steps.map((step) => stepRow(task, step, onScreenStage, screenStep)),
     empty: null,
   };
 }
 
-function implementationRow(task: TaskSummary, onScreenStage: string | null): DetailsStepRow | null {
+function implementationRow(
+  task: TaskSummary,
+  onScreenStage: string | null,
+  screenStep: number,
+): DetailsStepRow | null {
   const stage = asTaskStage(task.stage);
   const [step] = task.steps ?? [];
   if ((stage !== "implementation" && stage !== "pr") || step === undefined) {
     return null;
   }
-  return stepRow(task, step, onScreenStage);
+  return stepRow(task, step, onScreenStage, screenStep);
 }
 
 function planningConversations(
@@ -267,11 +296,19 @@ export function detailsOf(
   repository: Repository | null,
   onScreenStage: string | null,
   tab: StepTab = "reviewer",
+  screenStep: Step | null = null,
 ): DetailsModel {
   const oneShot = asTaskMode(task.mode) === "one_shot";
+  const screen = screenStep?.number ?? task.currentStep;
+  const stepPlace =
+    asTaskStage(task.stage) === "implementation" &&
+    screenStep !== null &&
+    screenStep.worktreePath !== ""
+      ? { path: screenStep.worktreePath, branch: screenStep.branch }
+      : null;
   return {
-    steps: oneShot ? null : stepsGroup(task, onScreenStage),
-    implementation: oneShot ? implementationRow(task, onScreenStage) : null,
+    steps: oneShot ? null : stepsGroup(task, onScreenStage, screen),
+    implementation: oneShot ? implementationRow(task, onScreenStage, screen) : null,
     planning: planningConversations(task, onScreenStage),
     pullRequest: pullRequestGroup(task, onScreenStage, tab),
     task: {
@@ -286,6 +323,7 @@ export function detailsOf(
       branch: task.branch,
       base: baseName(task.baseBranch),
       worktree: task.worktreePath,
+      stepWorktree: stepPlace,
       startedAt: task.createdAt,
     },
   };
@@ -322,7 +360,11 @@ export function earlierPlace(task: TaskSummary, stage: string): string {
 }
 
 /** backTarget is the <agora> of Back to …: step 3, the implementation, the PRD, the pull request… */
-export function backTarget(task: TaskSummary, screenStage: string | null): string {
+export function backTarget(
+  task: TaskSummary,
+  screenStage: string | null,
+  step: Step | null,
+): string {
   switch (asTaskStage(task.stage)) {
     case "prd":
       return "the PRD";
@@ -333,9 +375,9 @@ export function backTarget(task: TaskSummary, screenStage: string | null): strin
     case "one_shot":
       return "planning";
     case "implementation":
-      return asTaskMode(task.mode) === "one_shot" || task.currentStep === 0
+      return asTaskMode(task.mode) === "one_shot" || step === null
         ? "the implementation"
-        : `step ${task.currentStep}`;
+        : `step ${step.number}`;
     case "pr":
       switch (screenStage) {
         case "pr_review":

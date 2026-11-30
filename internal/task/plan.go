@@ -311,25 +311,18 @@ func cycleProblem(cycle []int) PlanProblem {
 	)}
 }
 
-// NextStep is the index in steps of the step that runs or runs next: the
-// lowest-numbered one not done whose dependencies are all done. Steps that
-// are left and all wait on one another, which only an invalid plan has, give
-// the lowest-numbered one not done, so that a plan never passes for finished
-// while a step is left. It is -1 when every step is done.
-func NextStep(steps []Step, done func(number int) bool) int {
-	firstLeft := -1
+// ReadySteps are the indexes in steps of the steps not done whose
+// dependencies are all done, in the order of the plan. It is empty when every
+// step is done, and also when the steps left all wait on one another, which
+// only an invalid plan has.
+func ReadySteps(steps []Step, done func(number int) bool) []int {
+	var ready []int
 	for i, step := range steps {
-		if done(step.Number) {
-			continue
-		}
-		if firstLeft < 0 {
-			firstLeft = i
-		}
-		if allDone(step.DependsOn, done) {
-			return i
+		if !done(step.Number) && allDone(step.DependsOn, done) {
+			ready = append(ready, i)
 		}
 	}
-	return firstLeft
+	return ready
 }
 
 // allDone reports whether every step in numbers is done.

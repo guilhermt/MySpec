@@ -1,14 +1,16 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { TaskHeader } from "@/features/task/TaskHeader";
-import { api, type TaskSummary } from "@/lib/wails";
+import { api, type Step, type TaskSummary } from "@/lib/wails";
 import { type StepTab, stepTabKey, useAppStore } from "@/store/app-store";
 import { renderWithStore } from "@/test/render";
 import {
   makePullRequest,
+  makeRunningTask,
   makeSituation,
   makeState,
   makeStep,
+  makeStepImplementer,
   makeStepReviewer,
   makeTask,
   makeTaskCard,
@@ -32,15 +34,49 @@ function inPass(reviewer: Parameters<typeof makeStepReviewer>[0], task: Partial<
   return {
     stage: "implementation",
     currentStep: 1,
+    activeSteps: [1],
     steps: [
       makeStep({
         status: "agent_review",
         reviewMode: "agent",
         reviewPass: 1,
+        implementer: makeStepImplementer({ sessionStatus: "waiting" }),
         reviewer: makeStepReviewer(reviewer),
       }),
     ],
     ...task,
+  };
+}
+
+/** running is a step with its implementer in a state, in a task with that step the only active one. */
+function running(sessionStatus: string, step: Partial<Step> = {}): Partial<TaskSummary> {
+  return {
+    stage: "implementation",
+    currentStep: 1,
+    activeSteps: [1],
+    steps: [
+      makeStep({
+        status: "implementing",
+        implementer: makeStepImplementer({ sessionStatus }),
+        ...step,
+      }),
+    ],
+  };
+}
+
+/** twoRunning is a task with the steps 1 and 2 active, each with its implementer in a state. */
+function twoRunning(first: string, second: string): Partial<TaskSummary> {
+  const step = (number: number, sessionStatus: string) =>
+    makeStep({
+      number,
+      status: "implementing",
+      implementer: makeStepImplementer({ sessionStage: `step:${number}`, sessionStatus }),
+    });
+  return {
+    stage: "implementation",
+    currentStep: 1,
+    activeSteps: [1, 2],
+    steps: [step(1, first), step(2, second)],
   };
 }
 
@@ -200,9 +236,14 @@ describe("TaskHeader", () => {
         "Nothing is running to pause: the planning agent's session stopped with an error. Retry it, or discard and restart planning.",
       ],
       [
-        "a step",
-        inPass({ sessionStatus: "error" }),
-        "Nothing is running to pause: the reviewer's session stopped with an error. Retry it, or discard the step.",
+        "the only active step",
+        running("error"),
+        "Nothing is running to pause: every active step is blocked or stopped with an error.",
+      ],
+      [
+        "every active step",
+        twoRunning("error", "error"),
+        "Nothing is running to pause: every active step is blocked or stopped with an error.",
       ],
     ])("has nothing to pause on a session that stopped on an error in %s", (_, task, reason) => {
       header(task);
@@ -234,55 +275,93 @@ describe("TaskHeader", () => {
       expect(api.pause).toHaveBeenCalledWith("task-1", "pr");
     });
 
-    it("pauses the session of the step being implemented", async () => {
-      const { user } = header({
-        stage: "implementation",
-        steps: [makeStep({ status: "implementing" })],
-        currentStep: 1,
-      });
+    it("pauses the whole task in the implementation, whichever step is on screen", async () => {
+      const { user } = header(running("working"));
 
       await user.click(screen.getByRole("button", { name: "Pause" }));
 
-      expect(api.pause).toHaveBeenCalledWith("task-1", "step:1");
+      expect(api.pauseTask).toHaveBeenCalledWith("task-1");
+      expect(api.pause).not.toHaveBeenCalled();
     });
 
-    it("pauses the reviewer during a pass, whichever tab is chosen", async () => {
-      const { user } = header(
-        inPass({ sessionStatus: "working" }, { sessionStatus: "waiting" }),
-        "implementer",
+    it("pauses once for two active steps, holding both", async () => {
+      const { user } = header(twoRunning("working", "working"));
+
+      await user.click(screen.getByRole("button", { name: "Pause" }));
+
+      expect(api.pauseTask).toHaveBeenCalledTimes(1);
+      expect(api.pause).not.toHaveBeenCalled();
+    });
+
+    it("can pause while one active step stopped with an error and the other works", () => {
+      header(twoRunning("error", "working"));
+
+      expect(screen.getByRole("button", { name: "Pause" })).toHaveAttribute(
+        "aria-disabled",
+        "false",
       );
+    });
+
+    it("pauses the task during a pass of the reviewer, whichever tab is chosen", async () => {
+      const { user } = header(inPass({ sessionStatus: "working" }), "implementer");
 
       await user.click(screen.getByRole("button", { name: "Pause" }));
 
-      expect(api.pause).toHaveBeenCalledWith("task-1", "step_review:1");
+      expect(api.pauseTask).toHaveBeenCalledWith("task-1");
     });
 
-    it("resumes the reviewer paused during a pass", async () => {
-      const { user } = header(inPass({ sessionStatus: "paused" }));
+    it("resumes the task paused in the implementation, saying since when", async () => {
+      const at = new Date();
+      const { user } = header({ ...twoRunning("paused", "paused"), pausedAt: at.toISOString() });
+      const button = screen.getByRole("button", { name: "Resume" });
 
-      await user.click(screen.getByRole("button", { name: "Resume" }));
+      expect(button).toHaveAccessibleDescription(`Resume the task · paused since ${clock(at)}`);
+      await user.click(button);
 
-      expect(api.resume).toHaveBeenCalledWith("task-1", "step_review:1");
+      expect(api.resumeTask).toHaveBeenCalledWith("task-1");
+      expect(api.resume).not.toHaveBeenCalled();
     });
 
-    it("pauses the implementer while it addresses a report", async () => {
-      const { user } = header({
+    it("keeps Resume on a paused task with no active step", () => {
+      header({
         stage: "implementation",
-        sessionStatus: "working",
-        steps: [
-          makeStep({
-            status: "addressing_review",
-            reviewMode: "agent",
-            reviewRound: 1,
-            reviewer: makeStepReviewer({ sessionStatus: "paused" }),
-          }),
-        ],
         currentStep: 1,
+        activeSteps: [],
+        steps: [makeStep({ status: "blocked" })],
+        pausedAt: new Date().toISOString(),
+      });
+
+      expect(screen.getByRole("button", { name: "Resume" })).toBeInTheDocument();
+    });
+
+    it("asks before pausing when a subagent runs in the conversation of any active step", async () => {
+      const { user } = header({
+        ...twoRunning("working", "working"),
+        running: [
+          { stage: "step:1", tasks: [] },
+          { stage: "step_review:2", tasks: [makeRunningTask({ kind: "agent" })] },
+        ],
       });
 
       await user.click(screen.getByRole("button", { name: "Pause" }));
 
-      expect(api.pause).toHaveBeenCalledWith("task-1", "step:1");
+      expect(api.pauseTask).not.toHaveBeenCalled();
+      await user.click(await screen.findByRole("button", { name: "Stop and pause" }));
+      expect(api.pauseTask).toHaveBeenCalledWith("task-1");
+    });
+
+    it("raises the notice when the pause of the task fails", async () => {
+      vi.mocked(api.pauseTask).mockRejectedValueOnce(new Error("pausing failed"));
+      const { user } = header(running("working"));
+
+      await user.click(screen.getByRole("button", { name: "Pause" }));
+
+      await vi.waitFor(() =>
+        expect(useAppStore.getState().error).toMatchObject({
+          label: "Couldn't pause the task",
+          detail: "pausing failed",
+        }),
+      );
     });
   });
 
