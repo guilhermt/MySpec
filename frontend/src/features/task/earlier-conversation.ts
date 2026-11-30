@@ -1,9 +1,25 @@
 import { flushSync } from "react-dom";
+import { sessionKey } from "@/lib/wails";
+import { loadTranscript } from "@/store/actions";
 import { useAppStore } from "@/store/app-store";
 
 /** earlierRowId is the id of the row of Details that opens the earlier conversation of a stage. */
 export function earlierRowId(stage: string): string {
   return `earlier-${stage}`;
+}
+
+/**
+ * openEarlierStepConversation reads an earlier conversation of a step, once, and puts it in place of
+ * the step graph; a reading that fails raises the app notice, and nothing opens.
+ */
+export async function openEarlierStepConversation(taskId: string, stage: string): Promise<void> {
+  const key = sessionKey(taskId, stage);
+  if (useAppStore.getState().transcripts[key]?.status !== "ready") {
+    await loadTranscript(taskId, stage);
+  }
+  if (useAppStore.getState().transcripts[key]?.status === "ready") {
+    useAppStore.getState().openEarlierConversation(taskId, stage, false);
+  }
 }
 
 /**
@@ -25,9 +41,13 @@ export function leaveEarlierConversation(returnTo?: HTMLElement | null): void {
     (earlierConversation.from === "panel" && panel !== null
       ? document.getElementById(earlierRowId(earlierConversation.stage))
       : null);
+  // On the step graph, the focus goes back to the node the graph holds.
+  const node = () =>
+    document.querySelector<HTMLElement>('[data-slot="step-graph"] [data-node][tabindex="0"]');
   flushSync(closeEarlierConversation);
   (
     row ??
+    node() ??
     // The column of a place without a conversation holds no feed, so it takes no focus back.
     document.querySelector("[role=feed]")?.closest<HTMLElement>('[data-slot="conversation"]') ??
     document.querySelector<HTMLElement>("h1")

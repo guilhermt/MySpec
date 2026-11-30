@@ -94,6 +94,14 @@
   --sidebar-width: round(down, clamp(18rem, calc(8vw + 12.5rem), 23.75rem), 1px);
   --sidebar-collapsed: 3.75rem;
 
+  /* The step graph (components.md, Grafo dos steps): the narrowest and widest node, its fixed height,
+     the gap between columns and between rows (the lanes and gutters of the edges), the space between
+     parallel edges, the corner of an edge, the padding of the canvas and the opacity of what the
+     highlight leaves out. */
+  --graph-node-min: 15rem; --graph-node-max: 20rem; --graph-node-h: 8.5rem;
+  --graph-col-gap: 2.5rem; --graph-row-gap: 3rem; --graph-track: 0.25rem;
+  --graph-corner: var(--radius-sm); --graph-pad: var(--space-6); --graph-dim: 45%;
+
   /* Layout of lists, wide dialogs and Settings (components.md, Tamanhos de layout). The list column is
      the scan width of a row; the columns of a row are fixed so they line up from row to row. */
   --list-measure: calc(var(--measure) + var(--space-16) * 5);      /* the board, Reviews and History lists: 70rem */
