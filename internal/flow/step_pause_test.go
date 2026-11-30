@@ -136,3 +136,35 @@ func TestPauseAndResumeNeedATaskInImplementation(t *testing.T) {
 	wantErrIs(t, f.service.PauseSteps(t.Context(), "task-1"), flow.ErrNotImplementing)
 	wantErrIs(t, f.service.ResumeSteps(t.Context(), "task-1"), flow.ErrNotImplementing)
 }
+
+func TestPausingCancelsAPreparationUnderWay(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.worktrees.setStatus(git.Status{Head: startCommit})
+	release := f.worktrees.blockEnsure()
+	defer close(release)
+	implementing(f, "task-1", plan())
+	f.service.Sync(t.Context())
+	f.waitWorktreeCalls(t, "ensure:task-1:dev/web")
+
+	// The preparation holds the lock of the task while it fetches: Pause gets
+	// through only by cancelling it.
+	done := make(chan error, 1)
+	go func() { done <- f.service.PauseSteps(t.Context(), "task-1") }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("PauseSteps: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("PauseSteps waited for the preparation instead of cancelling it")
+	}
+
+	if state := f.stepState(t, "task-1", 1); state.Status != flow.StepPreparing {
+		t.Errorf("step 1 status = %q, want preparing until the resume", state.Status)
+	}
+	if calls := f.sessions.recorded(); slices.ContainsFunc(calls, func(c string) bool { return c == "start:task-1:step:1:restarted=false" }) {
+		t.Errorf("session calls = %v, want the step not started while paused", calls)
+	}
+}

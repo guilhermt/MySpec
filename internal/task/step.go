@@ -94,6 +94,12 @@ type StepRun struct {
 	ConflictAsked    bool     // the app asked the implementer to resolve it
 	ResolutionReview bool     // agent review: the next pass reviews the resolution
 	ConflictPasses   int      // passes that reviewed a resolution, which count as no round
+
+	// InTaskWorktree marks a step that was already running in the worktree of
+	// the task when steps got worktrees of their own: it finishes there. It is
+	// set only by the migration that introduced the places, and cleared when
+	// the step starts over or is done.
+	InTaskWorktree bool
 }
 
 // Active reports whether the step has started and is not done: it is being

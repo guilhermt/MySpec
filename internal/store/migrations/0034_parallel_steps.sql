@@ -39,6 +39,11 @@ ALTER TABLE steps ADD COLUMN conflict_asked  INTEGER NOT NULL DEFAULT 0; -- the 
 ALTER TABLE steps ADD COLUMN resolution_review INTEGER NOT NULL DEFAULT 0; -- agent review: the next pass reviews a resolution
 ALTER TABLE steps ADD COLUMN conflict_passes INTEGER NOT NULL DEFAULT 0;  -- passes that reviewed a resolution, which count as no round
 
+-- A step already running when places came in finishes in the worktree of its
+-- task; every other step without a place has none yet.
+ALTER TABLE steps ADD COLUMN in_task_worktree INTEGER NOT NULL DEFAULT 0;
+UPDATE steps SET in_task_worktree = 1 WHERE status IN ('started', 'committing', 'conflicted');
+
 -- The pause of a task in implementation, which holds every step; '' when it
 -- is not paused.
 ALTER TABLE tasks ADD COLUMN paused_at TEXT NOT NULL DEFAULT '';

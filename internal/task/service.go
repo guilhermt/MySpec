@@ -835,6 +835,7 @@ func (s *Service) SetStepStarted(ctx context.Context, id string, number int, sta
 	return s.updateStepRun(ctx, id, number, func(run *StepRun) {
 		run.Status = StepStarted
 		run.StartCommit = startCommit
+		run.InTaskWorktree = false
 	})
 }
 
@@ -847,6 +848,7 @@ func (s *Service) SetStepCommitted(
 		run.Status = StepDone
 		run.CommitSHA, run.CommitSubject, run.CommittedAt = sha, subject, committedAt
 		run.clearConflict()
+		run.InTaskWorktree = false
 	})
 	if err != nil {
 		return StepRun{}, err

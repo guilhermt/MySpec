@@ -6,7 +6,7 @@ import { hasStepSession, loopSession, stepStage } from "@/features/task/step-sta
 import { hasReviewConversation } from "@/lib/pull-requests";
 import { lowerFirst } from "@/lib/situations";
 import type { AgentSession, Step, TaskSummary } from "@/lib/wails";
-import { asPRStatus, asSessionStatus, asTaskStage } from "@/lib/wails";
+import { asPRStatus, asSessionStatus, asStepStatus, asTaskStage } from "@/lib/wails";
 import type { StepTab } from "@/store/app-store";
 
 /** TaskSession is a session of a task seen from its screen: where it talks, who talks, and its state. */
@@ -152,7 +152,8 @@ export function speaker(session: TaskSession): string {
 /**
  * pauseSessionOf is the session the Pause of the header acts on. In the implementation it is one for
  * the whole task, under the stage "steps": paused when the task is, working when a session of an active
- * step is, null without an active step. In the other stages, the one the task waits on.
+ * step is, null without an active step; whether it can pause is for pauseRefusal. In the other
+ * stages, the one the task waits on.
  */
 export function pauseSessionOf(task: TaskSummary): TaskSession | null {
   if (asTaskStage(task.stage) !== "implementation") {
@@ -160,7 +161,7 @@ export function pauseSessionOf(task: TaskSummary): TaskSession | null {
   }
   const paused = task.pausedAt !== "";
   const sessions = activeSessionsOf(task);
-  if (!paused && sessions.length === 0) {
+  if (!paused && (task.activeSteps ?? []).length === 0) {
     return null;
   }
   const working = sessions.some((one) => asSessionStatus(one.sessionStatus) === "working");
@@ -187,15 +188,20 @@ export function activeSessionsOf(task: TaskSummary): AgentSession[] {
 
 /**
  * pauseRefusal is why Pause can't act: the conversation the task waits on stopped with an error, so
- * nothing runs. In the implementation it refuses only when no active step has a session that can
- * pause, every one in error or without a session. Null when it can.
+ * nothing runs. In the implementation it refuses only when no active step is being prepared or has
+ * a session that can pause, every one blocked, in error or without a session. Null when it can.
  */
 export function pauseRefusal(task: TaskSummary, session: TaskSession): string | null {
   const stage = asTaskStage(task.stage);
   if (stage === "implementation") {
-    const pausable = activeSessionsOf(task).some(
-      (one) => asSessionStatus(one.sessionStatus) !== "error",
+    // A step being prepared pauses too: its preparation stops and waits for Resume.
+    const active = task.activeSteps ?? [];
+    const preparing = (task.steps ?? []).some(
+      (step) => active.includes(step.number) && asStepStatus(step.status) === "preparing",
     );
+    const pausable =
+      preparing ||
+      activeSessionsOf(task).some((one) => asSessionStatus(one.sessionStatus) !== "error");
     return pausable
       ? null
       : "Nothing is running to pause: every active step is blocked or stopped with an error.";

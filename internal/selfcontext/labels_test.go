@@ -234,7 +234,7 @@ func TestTheDivergencesOfAStepThatDidNotGoOntoTheBranchSayWhatTheyExpected(t *te
 		Facts: divergence.Facts{Conflicts: []string{"a.go", "b.go"}},
 	}
 	expected, found := selfcontext.DivergenceText(conflict)
-	if expected != "the conflict resolved" || found != "2 files still in conflict: a.go, b.go" {
+	if expected != "the conflict of step 2 resolved" || found != "2 files still in conflict: a.go, b.go" {
 		t.Errorf("conflict text = (%q, %q)", expected, found)
 	}
 	labels, _ := selfcontext.DivergenceActions(conflict)
@@ -247,7 +247,7 @@ func TestTheDivergencesOfAStepThatDidNotGoOntoTheBranchSayWhatTheyExpected(t *te
 		Facts: divergence.Facts{Branch: "feature/login", Reason: "not possible to fast-forward"},
 	}
 	expected, found = selfcontext.DivergenceText(failed)
-	if expected != "the commit of step 3 on the branch feature/login" || found != "git refused it: not possible to fast-forward" {
+	if expected != "the commit of step 3 on the branch feature/login" || found != "git refused: not possible to fast-forward" {
 		t.Errorf("merge text = (%q, %q)", expected, found)
 	}
 	labels, _ = selfcontext.DivergenceActions(failed)

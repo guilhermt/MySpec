@@ -206,6 +206,7 @@ func TestStepsCarryTheConflictOfTheStep(t *testing.T) {
 	run.ConflictCommit, run.ConflictBase = "aaaa", "bbbb"
 	run.ConflictFiles = []string{"a.go", "dir/b.go"}
 	run.ConflictAsked, run.ResolutionReview, run.ConflictPasses = true, true, 2
+	run.InTaskWorktree = true
 	if err := s.Tasks.UpsertStepRun(t.Context(), run); err != nil {
 		t.Fatalf("UpsertStepRun() = %v, want nil", err)
 	}

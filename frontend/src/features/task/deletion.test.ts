@@ -147,7 +147,7 @@ describe("deletionLines", () => {
     );
     expect(lines).toEqual([
       expect.objectContaining({
-        text: "The worktree and the worktree of step 5 is removed",
+        text: "The worktree and the worktree of step 5 are removed",
         tag: "4 uncommitted files",
       }),
       {
@@ -179,6 +179,36 @@ describe("deletionLines", () => {
         icon: "blocked",
         text: "Couldn't read the worktree",
         detail: "git status failed. Deleting still removes it.",
+      },
+    ]);
+  });
+
+  it("keeps the places git read, with their files, when the worktree of the task could not be read", () => {
+    const lines = linesOf(
+      ready({
+        worktree: { ...WORKTREE, dirty: false, files: 0, error: "git status failed" },
+        steps: [
+          { step: 4, path: "/wt/4", files: 2, error: "" },
+          { step: 5, path: "/wt/5", files: 0, error: "locked" },
+        ],
+        branch: null,
+        pr: null,
+      }),
+    );
+    expect(lines).toEqual([
+      {
+        icon: "blocked",
+        text: "Couldn't read the worktree",
+        detail: "git status failed. Deleting still removes it.",
+      },
+      expect.objectContaining({
+        text: "The worktree of step 4 is removed",
+        tag: "2 uncommitted files",
+      }),
+      {
+        icon: "blocked",
+        text: "Couldn't read the worktree of step 5",
+        detail: "locked. Deleting still removes it.",
       },
     ]);
   });

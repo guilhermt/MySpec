@@ -165,6 +165,7 @@ type Worktrees interface {
 	Status(ctx context.Context, wt worktree.Worktree) (git.Status, error)
 	Commit(ctx context.Context, wt worktree.Worktree, rev string) (git.Commit, error)
 	Clean(ctx context.Context, wt worktree.Worktree) error
+	Rewind(ctx context.Context, wt worktree.Worktree, rev string) error
 	Push(ctx context.Context, wt worktree.Worktree, branch string) error
 	Pushed(ctx context.Context, wt worktree.Worktree, branch string) (bool, error)
 	Merging(ctx context.Context, wt worktree.Worktree) (bool, error)

@@ -142,7 +142,7 @@ func (s *Service) Steps(id string) []StepState {
 			run := runs[index]
 			state.Fallback = run.Fallback
 			agent := agentReviewed(t, number, run)
-			if place, ok := s.placeOf(t, number); ok && run.Active() {
+			if place, ok := s.placeOf(t, run); ok && run.Active() {
 				state.WorktreePath, state.Branch = place.Path, place.Branch
 			}
 			snap, read := s.review.Snapshot(review.Key{Item: id, Step: number})
@@ -266,21 +266,29 @@ func (s *Service) StepWorktreePath(id string, number int) string {
 	if index < 0 || !runs[index].Active() {
 		return ""
 	}
-	if place, ok := s.placeOf(t, number); ok {
+	if place, ok := s.placeOf(t, runs[index]); ok {
 		return place.Path
 	}
 	return ""
 }
 
-// placeOf is the worktree step number of a task runs in: its own place, or the
-// worktree of the task when it has none, which is the case of a step that was
-// already running when places were introduced: it finishes there, and its
-// commit is already on the branch of the task.
-func (s *Service) placeOf(t task.Task, number int) (worktree.Worktree, bool) {
-	if place, ok := s.worktrees.GetStep(t.ID, number); ok {
+// placeOf is the worktree a step of a task runs in: its own place, or the
+// worktree of the task for a step that was already running there when places
+// were introduced (run.InTaskWorktree): it finishes there, and its commit is
+// already on the branch of the task. Any other step without a place has none:
+// it is not prepared yet, or its place is gone.
+func (s *Service) placeOf(t task.Task, run task.StepRun) (worktree.Worktree, bool) {
+	if place, ok := s.worktrees.GetStep(t.ID, run.Number); ok {
 		return place, true
 	}
-	return s.worktrees.Get(t.ID)
+	switch run.Status {
+	case task.StepStarted, task.StepCommitting, task.StepConflicted:
+		if run.InTaskWorktree {
+			return s.worktrees.Get(t.ID)
+		}
+	case task.StepPreparing, task.StepBlocked, task.StepDone:
+	}
+	return worktree.Worktree{}, false
 }
 
 // ownPlace says whether a worktree is the place of one step, not the worktree
@@ -595,7 +603,7 @@ func (s *Service) resumeSteps(ctx context.Context, t task.Task) {
 // reopenStepSession opens again the session of a step the app left running and
 // the one of its reviewer. A step with no place to run in is blocked.
 func (s *Service) reopenStepSession(ctx context.Context, t task.Task, step task.Step, run task.StepRun) {
-	place, ok := s.placeOf(t, step.Number)
+	place, ok := s.placeOf(t, run)
 	if !ok {
 		s.log.Error("the worktree of a started step is missing", "task", t.ID, "step", step.Number)
 		blocked := &task.StepBlock{
@@ -661,7 +669,7 @@ func (s *Service) evaluateStep(ctx context.Context, t task.Task) {
 func (s *Service) evaluateActiveStep(
 	ctx context.Context, t task.Task, plan task.Plan, step task.Step, run task.StepRun,
 ) {
-	place, ok := s.placeOf(t, step.Number)
+	place, ok := s.placeOf(t, run)
 	if !ok {
 		return
 	}
@@ -988,8 +996,8 @@ func (s *Service) CleanAndStartStep(ctx context.Context, id string, number int) 
 
 // DiscardStep ends the sessions of a started step, deletes the conversations of
 // its implementer and of its reviewer, forgets its agent review and its
-// conflict, and starts the step over, optionally cleaning its place first. The
-// place stays and is used again.
+// conflict, and starts the step over from the commit it had started on,
+// optionally cleaning its place first. The place stays and is used again.
 func (s *Service) DiscardStep(ctx context.Context, id string, number int, cleanWorktree bool) error {
 	s.abortStepPrepare(id, number)
 
@@ -1003,6 +1011,15 @@ func (s *Service) DiscardStep(ctx context.Context, id string, number int, cleanW
 	}
 	if run == nil || (run.Status != task.StepStarted && run.Status != task.StepConflicted) {
 		return fmt.Errorf("discard step %d of task %s: %w", step.Number, id, ErrStepNotStarted)
+	}
+	// The place goes back to the commit the step started on, so that the step
+	// starts over from it and not from a commit of the discarded work, which
+	// never went onto the branch of the task. Its changes stay as changes of the
+	// place, which cleaning throws away.
+	if place, own := s.worktrees.GetStep(id, step.Number); own && run.StartCommit != "" {
+		if err := s.worktrees.Rewind(ctx, place, run.StartCommit); err != nil {
+			return fmt.Errorf("discard step %d of task %s: %w", step.Number, id, err)
+		}
 	}
 	if err := s.sessions.Discard(ctx, id, session.StepStage(step.Number), session.StepReviewStage(step.Number)); err != nil {
 		return err
@@ -1065,10 +1082,12 @@ func (s *Service) abortStepPrepare(id string, number int) {
 	}
 }
 
-// tearDownSteps stops the step session, removes the worktree and the branch of
-// a task and forgets its steps. It is what discarding the plan, going back and
-// deleting the task have in common, and it fails whole: a worktree git cannot
-// remove leaves everything as it was, with the session open again.
+// tearDownSteps stops the step sessions, removes the places of the steps and
+// the worktree and branch of a task, and forgets its steps. It is what
+// discarding the plan, going back and deleting the task have in common. A
+// worktree git cannot remove keeps the steps and opens their sessions again;
+// the places removed before it stay gone, and their steps are blocked when
+// they reopen, never run in the worktree of the task.
 func (s *Service) tearDownSteps(ctx context.Context, t task.Task) error {
 	// The PR sessions run inside the worktree of the task, so they go first.
 	if err := s.tearDownPR(ctx, t); err != nil {
@@ -1098,7 +1117,7 @@ func (s *Service) tearDownSteps(ctx context.Context, t task.Task) error {
 	}
 
 	if err := s.worktrees.Remove(ctx, t.ID); err != nil {
-		// Nothing was removed, so the user is left where they were.
+		// The steps stay; one whose place was removed is blocked as it reopens.
 		if stepOpen {
 			s.reopenSteps(ctx, t)
 		}

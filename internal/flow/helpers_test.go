@@ -1984,6 +1984,14 @@ func (m *memWorktrees) Clean(_ context.Context, wt worktree.Worktree) error {
 	return nil
 }
 
+func (m *memWorktrees) Rewind(_ context.Context, wt worktree.Worktree, rev string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.calls = append(m.calls, "rewind:"+wt.TaskID+":"+strconv.Itoa(wt.Step)+":"+rev)
+	return nil
+}
+
 func (m *memWorktrees) Push(_ context.Context, wt worktree.Worktree, branch string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

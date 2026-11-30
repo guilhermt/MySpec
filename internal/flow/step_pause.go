@@ -12,6 +12,11 @@ import (
 // PauseSteps pauses a task in implementation: every session of its active
 // steps stops, and no step starts until ResumeSteps.
 func (s *Service) PauseSteps(ctx context.Context, id string) error {
+	// A preparation holds the lock of the task from start to end, so it is
+	// cancelled before the lock is taken. A cancelled preparation leaves its
+	// step preparing, and ResumeSteps prepares it again.
+	s.abortPreparations(id)
+
 	l := s.lockOf(id)
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -35,8 +40,6 @@ func (s *Service) PauseSteps(ctx context.Context, id string) error {
 			s.log.Warn("pause step session failed", "task", id, "stage", key.Stage, "error", err)
 		}
 	}
-	// A preparation under way leaves its step as it was, preparing.
-	s.abortPreparations(id)
 	s.log.Info("steps paused", "task", id)
 	return nil
 }

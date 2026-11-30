@@ -215,6 +215,27 @@ describe("Composer", () => {
     );
   });
 
+  it("lifts the pause of a paused task from a step, not the session of the step alone", async () => {
+    const task = makeTask({
+      id: "task-1",
+      sessionStatus: "paused",
+      pausedAt: "2026-11-30T09:00:00Z",
+    });
+    const { user } = renderWithStore(composer(task, {}, "step:2"), {
+      state: makeState({ tasks: [task] }),
+      ui: { drafts: { "task-1|step:2": "ship it" } },
+    });
+
+    await user.click(screen.getByRole("textbox"));
+    await user.keyboard("{Enter}");
+
+    await waitFor(() =>
+      expect(api.sendMessage).toHaveBeenCalledWith("task-1", "step:2", "ship it", []),
+    );
+    expect(api.resumeTask).toHaveBeenCalledWith("task-1");
+    expect(api.resume).not.toHaveBeenCalled();
+  });
+
   it("stops at a resume that fails, telling it under the field without the app notice", async () => {
     vi.mocked(api.resume).mockRejectedValueOnce(new Error("the worktree is gone"));
     const task = makeTask({ sessionStatus: "paused" });

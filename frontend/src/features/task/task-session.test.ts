@@ -458,6 +458,23 @@ describe("pauseRefusal", () => {
     expect(pauseRefusal(one, sessionOf(one))).toBeNull();
   });
 
+  it("refuses when every active step is blocked, and pauses while a step is being prepared", () => {
+    const blocked = twoActive(
+      { status: "blocked", implementer: null },
+      { status: "blocked", implementer: null },
+    );
+    const preparing = twoActive(
+      { status: "preparing", implementer: null },
+      { status: "blocked", implementer: null },
+    );
+
+    expect(pauseSessionOf(blocked)).toMatchObject({ stage: "steps", sessionStatus: "waiting" });
+    expect(pauseRefusal(blocked, sessionOf(blocked))).toBe(
+      "Nothing is running to pause: every active step is blocked or stopped with an error.",
+    );
+    expect(pauseRefusal(preparing, sessionOf(preparing))).toBeNull();
+  });
+
   it("refuses with a single active step stopped with an error", () => {
     const task = inStep(
       {

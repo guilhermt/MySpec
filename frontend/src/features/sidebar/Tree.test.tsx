@@ -103,7 +103,7 @@ describe("Tree", () => {
     );
   });
 
-  it("counts the other situations of a task on its line and in its name", () => {
+  it("counts the other situations of a task on its line and names each in its name", () => {
     const task = makeTask({
       id: "task-4",
       name: "two-asks",
@@ -117,7 +117,8 @@ describe("Tree", () => {
 
     const row = screen.getByRole("treeitem", { name: /^task two-asks\./ });
     expect(row).toHaveTextContent(/· and 1 more/);
-    expect(row).toHaveAccessibleName(/, and 1 more situation\./);
+    expect(row).toHaveAccessibleName(/Question.*; waiting for you: Permission/);
+    expect(row).not.toHaveAccessibleName(/more situation/);
   });
 
   it("tells a board with nothing active", () => {

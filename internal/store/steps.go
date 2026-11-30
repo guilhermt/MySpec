@@ -12,7 +12,8 @@ import (
 // stepColumns is the column list every step query selects, in scan order.
 const stepColumns = `task_id, number, status, block_reason, block_detail, block_files,
 	created_at, updated_at, start_commit, commit_sha, commit_subject, review_pass, reported_pass, review_fallback, committed_at,
-	conflict_commit, conflict_base, conflict_files, conflict_asked, resolution_review, conflict_passes`
+	conflict_commit, conflict_base, conflict_files, conflict_asked, resolution_review, conflict_passes,
+	in_task_worktree`
 
 // ListStepRuns returns what the app recorded about the steps of a task, by
 // number.
@@ -41,7 +42,7 @@ func (r *TasksRepo) ListStepRuns(ctx context.Context, taskID string) ([]task.Ste
 
 // UpsertStepRun stores the state of a step, rewriting what was there.
 func (r *TasksRepo) UpsertStepRun(ctx context.Context, run task.StepRun) error {
-	const stmt = `INSERT INTO steps (` + stepColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	const stmt = `INSERT INTO steps (` + stepColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (task_id, number) DO UPDATE SET
 			status = excluded.status,
 			block_reason = excluded.block_reason,
@@ -60,7 +61,8 @@ func (r *TasksRepo) UpsertStepRun(ctx context.Context, run task.StepRun) error {
 			conflict_files = excluded.conflict_files,
 			conflict_asked = excluded.conflict_asked,
 			resolution_review = excluded.resolution_review,
-			conflict_passes = excluded.conflict_passes`
+			conflict_passes = excluded.conflict_passes,
+			in_task_worktree = excluded.in_task_worktree`
 
 	var block task.StepBlock
 	if run.Block != nil {
@@ -75,7 +77,8 @@ func (r *TasksRepo) UpsertStepRun(ctx context.Context, run task.StepRun) error {
 		formatTime(run.CreatedAt), formatTime(run.UpdatedAt),
 		run.StartCommit, run.CommitSHA, run.CommitSubject,
 		run.ReviewPass, run.ReportedPass, string(run.Fallback), formatTimeOrEmpty(run.CommittedAt),
-		run.ConflictCommit, run.ConflictBase, files, run.ConflictAsked, run.ResolutionReview, run.ConflictPasses)
+		run.ConflictCommit, run.ConflictBase, files, run.ConflictAsked, run.ResolutionReview, run.ConflictPasses,
+		run.InTaskWorktree)
 	if err != nil {
 		return fmt.Errorf("upsert step %d of task %s: %w", run.Number, run.TaskID, err)
 	}
@@ -107,7 +110,7 @@ func scanStepRun(row scanner) (task.StepRun, error) {
 		&run.StartCommit, &run.CommitSHA, &run.CommitSubject,
 		&run.ReviewPass, &run.ReportedPass, &fallback, &committedAt,
 		&run.ConflictCommit, &run.ConflictBase, &conflictFiles, &run.ConflictAsked, &run.ResolutionReview,
-		&run.ConflictPasses)
+		&run.ConflictPasses, &run.InTaskWorktree)
 	if err != nil {
 		return task.StepRun{}, fmt.Errorf("scan step: %w", err)
 	}

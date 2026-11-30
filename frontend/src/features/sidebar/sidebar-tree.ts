@@ -889,11 +889,8 @@ function buildRow(owner: Owner, parts: RowParts, now: number): ItemRow {
       (situation) =>
         `${GROUP_WORDS[asSituationGroup(situation.group)]}: ${situationText(owner, situation).long}, for ${forWait(situation.startedAt, now)}`,
     );
-    const more =
-      others.length === 0
-        ? ""
-        : `, and ${others.length} more ${others.length === 1 ? "situation" : "situations"}`;
-    sentences.push(`${told.join("; ")}${more}.`, `${position(owner)}.`);
+    // Every situation is named, so no count of the others follows them.
+    sentences.push(`${told.join("; ")}.`, `${position(owner)}.`);
   }
   if (session !== null) {
     const does =

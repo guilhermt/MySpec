@@ -60,8 +60,9 @@ export function interruptedSentence(role: string): string {
   return `The ${role}'s answer in progress is interrupted.`;
 }
 
-// worktreeLines is the line of the worktree: removed, with the uncommitted files git counted, or
-// unreadable, with what git said, in place of the count it couldn't make.
+// worktreeLines is the line of the worktree: removed, with the uncommitted files git counted in
+// every place it could read, or unreadable, with what git said, in place of the count it couldn't
+// make. The places of the steps git read keep their line when the worktree of the task is unread.
 function worktreeLines(preview: DeletePreview): DeletionLine[] {
   const worktree = preview.worktree;
   const places = preview.steps ?? [];
@@ -72,35 +73,40 @@ function worktreeLines(preview: DeletePreview): DeletionLine[] {
       text: `Couldn't read the worktree of step ${place.step}`,
       detail: `${displayPaths(place.error)}. Deleting still removes it.`,
     }));
-  if (worktree === null) {
-    return unread;
-  }
-  if (worktree.error !== "") {
-    return [
-      {
+  const readable = places.filter((place) => place.error === "");
+  const files = uncommittedFiles(preview);
+  const tag = files > 0 ? { tag: counted(files, "uncommitted file") } : {};
+  const steps = `step${readable.length === 1 ? "" : "s"} ${listed(readable.map((place) => String(place.step)))}`;
+  const ownRead = worktree !== null && worktree.error === "";
+  const lines: DeletionLine[] = [];
+  if (ownRead) {
+    lines.push({
+      icon: ICONS.folder,
+      text:
+        readable.length === 0
+          ? "The worktree is removed"
+          : `The worktree and the worktree${readable.length === 1 ? "" : "s"} of ${steps} are removed`,
+      ...tag,
+      detail: displayPath(worktree.path),
+      detailMono: true,
+    });
+  } else {
+    if (worktree !== null) {
+      lines.push({
         icon: "blocked",
         text: "Couldn't read the worktree",
         detail: `${displayPaths(worktree.error)}. Deleting still removes it.`,
-      },
-      ...unread,
-    ];
+      });
+    }
+    if (readable.length > 0) {
+      lines.push({
+        icon: ICONS.folder,
+        text: `The worktree${readable.length === 1 ? "" : "s"} of ${steps} ${readable.length === 1 ? "is" : "are"} removed`,
+        ...tag,
+      });
+    }
   }
-  const files = uncommittedFiles(preview);
-  const readable = places.filter((place) => place.error === "");
-  const text =
-    readable.length === 0
-      ? "The worktree is removed"
-      : `The worktree and the worktree${readable.length === 1 ? "" : "s"} of step${readable.length === 1 ? "" : "s"} ${listed(readable.map((place) => String(place.step)))} ${readable.length === 1 ? "is" : "are"} removed`;
-  return [
-    {
-      icon: ICONS.folder,
-      text,
-      ...(files > 0 ? { tag: `${counted(files, "uncommitted file")}` } : {}),
-      detail: displayPath(worktree.path),
-      detailMono: true,
-    },
-    ...unread,
-  ];
+  return [...lines, ...unread];
 }
 
 function branchLine(preview: DeletePreview): DeletionLine[] {

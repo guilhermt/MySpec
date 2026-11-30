@@ -396,6 +396,7 @@ func TestSyncReopensTheSessionOfAStartedStep(t *testing.T) {
 	created := implementing(f, "task-1", twoStepPlan())
 	f.tasks.setStepRun("task-1", task.StepRun{Number: 1, Status: task.StepStarted})
 	f.worktrees.seed(created)
+	f.worktrees.seedStep(created, 1)
 
 	f.service.Sync(t.Context())
 
@@ -634,6 +635,7 @@ func TestDiscardStepCancelsAPreparationInFlight(t *testing.T) {
 	created := implementing(f, "task-1", twoStepPlan())
 	f.tasks.setStepRun("task-1", task.StepRun{Number: 1, Status: task.StepStarted})
 	f.worktrees.seed(created)
+	f.worktrees.seedStep(created, 1)
 
 	f.service.Sync(t.Context())
 	f.waitCalls(t, "open:task-1:step:1")
@@ -984,7 +986,9 @@ func TestAStepStartedBeforePlacesExistedRunsInTheWorktreeOfTheTask(t *testing.T)
 	f := newFixture(t)
 	tk := implementing(f, "task-1", plan())
 	wt := f.worktrees.seed(tk)
-	f.tasks.setRun("task-1", task.StepRun{Number: 1, Status: task.StepStarted, StartCommit: startCommit})
+	f.tasks.setRun("task-1", task.StepRun{
+		Number: 1, Status: task.StepStarted, StartCommit: startCommit, InTaskWorktree: true,
+	})
 	f.reviews.setSnapshot(review.Snapshot{Head: commitSHA})
 
 	f.service.Sync(t.Context())
@@ -1023,4 +1027,53 @@ func TestPreviewDeleteListsThePlacesOfTheSteps(t *testing.T) {
 	if !slices.Equal(preview.Steps, want) {
 		t.Errorf("preview steps = %+v, want %+v", preview.Steps, want)
 	}
+}
+
+func TestAStepWithoutItsPlaceYetShowsNoWorktree(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	tk := implementing(f, "task-1", plan())
+	f.worktrees.seed(tk)
+	f.tasks.setRun("task-1", task.StepRun{Number: 1, Status: task.StepBlocked, Block: &task.StepBlock{Reason: task.BlockGitFailed}})
+
+	if state := f.stepState(t, "task-1", 1); state.WorktreePath != "" || state.Branch != "" {
+		t.Errorf("blocked step place = %q on %q, want none before its place exists", state.WorktreePath, state.Branch)
+	}
+	if got := f.service.StepWorktreePath("task-1", 1); got != "" {
+		t.Errorf("StepWorktreePath(1) = %q, want none before the place exists", got)
+	}
+}
+
+func TestAStartedStepWhosePlaceIsGoneIsBlockedNotRunInTheWorktreeOfTheTask(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	tk := implementing(f, "task-1", plan())
+	f.worktrees.seed(tk)
+	f.tasks.setRun("task-1", task.StepRun{Number: 1, Status: task.StepStarted, StartCommit: startCommit})
+
+	f.service.Sync(t.Context())
+	f.waitStep(t, "task-1", 1, flow.StepBlocked)
+	if calls := f.sessions.recorded(); slices.Contains(calls, "open:task-1:step:1") {
+		t.Errorf("session calls = %v, want the step not opened in the worktree of the task", calls)
+	}
+}
+
+func TestDiscardStepTakesThePlaceBackToTheCommitTheStepStartedOn(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	created := implementing(f, "task-1", twoStepPlan())
+	f.worktrees.seed(created)
+	f.worktrees.seedStep(created, 1)
+	f.tasks.setStepRun("task-1", task.StepRun{Number: 1, Status: task.StepStarted, StartCommit: startCommit})
+
+	f.service.Sync(t.Context())
+	f.waitCalls(t, "open:task-1:step:1")
+
+	if err := f.service.DiscardStep(t.Context(), "task-1", 1, true); err != nil {
+		t.Fatalf("DiscardStep: %v", err)
+	}
+	f.waitWorktreeCalls(t, "rewind:task-1:1:"+startCommit)
 }

@@ -471,6 +471,21 @@ func (s *Service) Clean(ctx context.Context, wt Worktree) error {
 	return nil
 }
 
+// Rewind moves the branch of a worktree back to rev, keeping its files: what
+// the commits after rev changed is left as changes of the worktree.
+func (s *Service) Rewind(ctx context.Context, wt Worktree, rev string) error {
+	unlock := s.lockRepo(wt.RepoPath)
+	defer unlock()
+
+	if err := do(ctx, CommandTimeout, func(ctx context.Context) error {
+		return s.git.ResetTo(ctx, wt.Path, rev)
+	}); err != nil {
+		return err
+	}
+	s.log.Info("worktree rewound", "task", wt.TaskID, "path", wt.Path, "commit", rev)
+	return nil
+}
+
 // Remove removes the places of the steps of an item and then its worktree,
 // each with its branch, with what git said when it refuses. An item without
 // any has nothing to remove.

@@ -671,6 +671,25 @@ export function screenSituationOf(
   return found !== null && TASK_KINDS.includes(asSituationKind(found.kind)) ? found : null;
 }
 
+/**
+ * stepScreenSituationOf is the most serious situation of the step on screen, in either of its tabs,
+ * which is what decides whether another step asks more; without a step, the situation of the tab.
+ */
+export function stepScreenSituationOf(
+  task: TaskSummary,
+  step: Step | null,
+  tab: StepTab,
+): Situation | null {
+  if (step === null) {
+    return screenSituationOf(task, null, tab);
+  }
+  const found = [
+    screenSituationOf(task, step, "implementer"),
+    screenSituationOf(task, step, "reviewer"),
+  ].filter((situation): situation is Situation => situation !== null);
+  return found.sort(compareSeverity)[0] ?? null;
+}
+
 /** screenSituationKindOf is the kind of the situation of the conversation on screen, null without one. */
 export function screenSituationKindOf(
   task: TaskSummary,

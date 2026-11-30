@@ -1407,6 +1407,10 @@ func TestTheParallelStepsMigrationKeepsTheWorktreeAndTheDivergenceOfAnItem(t *te
 			VALUES ('t-1', '/code/api', '/data/wt/task', 'task', 'origin/main', '2026-09-06T11:00:00Z')`,
 		`INSERT INTO divergences (item_id, stage, kind, facts, started_at)
 			VALUES ('t-1', 'step:2', 'commit_missing', '{"branch":"task"}', '2026-09-06T12:00:00Z')`,
+		`INSERT INTO steps (task_id, number, status, created_at, updated_at) VALUES
+			('t-1', 1, 'done', '2026-09-06T10:00:00Z', '2026-09-06T10:00:00Z'),
+			('t-1', 2, 'committing', '2026-09-06T10:00:00Z', '2026-09-06T10:00:00Z'),
+			('t-1', 3, 'preparing', '2026-09-06T10:00:00Z', '2026-09-06T10:00:00Z')`,
 	} {
 		if _, err := db.ExecContext(t.Context(), stmt); err != nil {
 			t.Fatalf("seed %q: %v", stmt, err)
@@ -1431,5 +1435,11 @@ func TestTheParallelStepsMigrationKeepsTheWorktreeAndTheDivergenceOfAnItem(t *te
 	}
 	if got := readOne(t, db, `SELECT paused_at FROM tasks WHERE id = 't-1'`); got != "" {
 		t.Errorf("paused_at = %q, want empty", got)
+	}
+	// Only the step already running finishes in the worktree of the task.
+	const legacyQuery = `SELECT group_concat(number || ':' || in_task_worktree, ',') FROM
+		(SELECT number, in_task_worktree FROM steps WHERE task_id = 't-1' ORDER BY number)`
+	if got, want := readOne(t, db, legacyQuery), "1:0,2:1,3:0"; got != want {
+		t.Errorf("in_task_worktree = %q, want %q", got, want)
 	}
 }

@@ -1277,7 +1277,7 @@ describe("the accessible name", () => {
     });
 
     expect(taskRow(makeState(), task, NOW).label).toBe(
-      "task add-login. waiting for you: Question · Implementer · Step 3/7, for 2 hours; waiting for you: Draft to approve · PR, for 3 minutes, and 1 more situation. Step 3/7. web#42.",
+      "task add-login. waiting for you: Question · Implementer · Step 3/7, for 2 hours; waiting for you: Draft to approve · PR, for 3 minutes. Step 3/7. web#42.",
     );
   });
 

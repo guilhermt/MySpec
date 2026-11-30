@@ -5,8 +5,8 @@ import {
   otherConversationOf,
   otherStepWaitingOf,
   pendingRequestOf,
-  screenSituationOf,
   screenStageOf,
+  stepScreenSituationOf,
   type TaskRequestModel,
   taskRequestOf,
 } from "@/features/task/request";
@@ -49,6 +49,6 @@ export function useTaskRequest(task: TaskSummary, tab: StepTab): TaskRequestView
   return {
     request,
     other: request === null ? otherConversationOf(task, step, tab, now) : null,
-    otherStep: otherStepWaitingOf(task, step, screenSituationOf(task, step, tab), now),
+    otherStep: otherStepWaitingOf(task, step, stepScreenSituationOf(task, step, tab), now),
   };
 }

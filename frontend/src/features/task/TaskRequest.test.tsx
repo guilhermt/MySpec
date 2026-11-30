@@ -725,10 +725,17 @@ describe("TaskRequest with two active steps", () => {
           place: at(1, "step_review"),
           startedAt: "2026-09-27T11:00:00Z",
         }),
-        question(2, "2026-09-27T10:00:00Z"),
+        makeSituation({
+          id: "s-e",
+          kind: "session_error",
+          group: "error",
+          place: at(2),
+          startedAt: "2026-09-27T10:00:00Z",
+        }),
       ],
     );
-    // The reviewer asks (on the other tab) and the implementer of step 2 asks more.
+    // The reviewer asks (on the other tab) and the implementer of step 2 asks more: its session
+    // stopped with an error.
     const { user } = renderTwo(task, 1, "implementer");
 
     const buttons = within(screen.getByRole("region", { name: "Request" }))
@@ -737,6 +744,31 @@ describe("TaskRequest with two active steps", () => {
     expect(buttons).toEqual(["Go to reviewer", "Go to step 2"]);
     await user.click(screen.getByRole("button", { name: "Go to reviewer" }));
     expect(useAppStore.getState().openStepTab["task-1|1"]).toBe("reviewer");
+  });
+
+  it("shows no way to another step that asks as much as the reviewer of the step on screen", () => {
+    const task = twoActive(
+      {
+        status: "agent_review",
+        reviewer: makeStepReviewer({ sessionStage: "step_review:1" }),
+      },
+      {},
+      [
+        makeSituation({
+          id: "s-rv",
+          kind: "question",
+          group: "waiting",
+          place: at(1, "step_review"),
+          startedAt: "2026-09-27T11:00:00Z",
+        }),
+        question(2, "2026-09-27T10:00:00Z"),
+      ],
+    );
+
+    renderTwo(task, 1, "implementer");
+
+    expect(screen.getByRole("button", { name: "Go to reviewer" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Go to step/ })).not.toBeInTheDocument();
   });
 
   it("names the conversation of the divergence of the step on screen in its buttons", async () => {

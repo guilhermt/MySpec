@@ -632,6 +632,13 @@ func (r *Runner) ResetHardTo(ctx context.Context, dir, rev string) error {
 	return err
 }
 
+// ResetTo moves the branch checked out at dir to rev and the index with it,
+// keeping the files of the working tree as they are.
+func (r *Runner) ResetTo(ctx context.Context, dir, rev string) error {
+	_, err := r.Run(ctx, dir, "reset", "--quiet", rev)
+	return err
+}
+
 // Unstage takes everything out of the index of dir and ends the state of a
 // conflict, keeping the files as they are.
 func (r *Runner) Unstage(ctx context.Context, dir string) error {

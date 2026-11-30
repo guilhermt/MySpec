@@ -908,6 +908,7 @@ func TestTheLastRoundThatStillAsksForChangesHandsTheStepToTheUser(t *testing.T) 
 	f.reviews.setSnapshot(staged(0, 2))
 	created := implementing(f, "task-1", twoStepPlan())
 	f.worktrees.seed(created)
+	f.worktrees.seedStep(created, 1)
 	f.tasks.setStepRun("task-1", task.StepRun{
 		Number: 1, Status: task.StepStarted, StartCommit: startCommit, ReviewPass: 4, ReportedPass: 3,
 	})
@@ -1000,6 +1001,7 @@ func TestSyncReopensTheReviewerOfAStepThatHadAPass(t *testing.T) {
 		f := newFixture(t)
 		created := implementing(f, "task-1", twoStepPlan())
 		f.worktrees.seed(created)
+		f.worktrees.seedStep(created, 1)
 		f.tasks.setStepRun("task-1", task.StepRun{
 			Number: 1, Status: task.StepStarted, StartCommit: startCommit, ReviewPass: 2, ReportedPass: 1,
 		})
