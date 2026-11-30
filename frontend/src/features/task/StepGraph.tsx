@@ -74,7 +74,6 @@ const sameMetrics = (a: FlowMetrics, b: FlowMetrics): boolean =>
 // useFlowMetrics is the width of the viewport and the metrics of the tokens, measured before the
 // first paint and again when the viewport changes size; null until the first measure.
 function useFlowMetrics(viewport: HTMLElement | null) {
-  const container = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLDivElement>(null);
   const [measured, setMeasured] = useState<{ width: number; metrics: FlowMetrics } | null>(null);
 
@@ -95,7 +94,7 @@ function useFlowMetrics(viewport: HTMLElement | null) {
     return observeSize(element, measure);
   }, [viewport]);
 
-  return { container, probe, measured };
+  return { probe, measured };
 }
 
 // flowEdgeClass is the stroke of an edge: green from a committed step, violet when it reaches a
@@ -130,7 +129,7 @@ export function StepGraph({ task, now, viewport, onLayout }: StepGraphProps) {
   const signature = planSignature(graphSteps);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the signature is the plan
   const plan = useMemo(() => graphSteps, [signature]);
-  const { container, probe, measured } = useFlowMetrics(viewport);
+  const { probe, measured } = useFlowMetrics(viewport);
   const layout = useMemo(
     () => (measured === null ? null : layoutFlow(plan, measured.width, measured.metrics)),
     [plan, measured],
@@ -179,11 +178,7 @@ export function StepGraph({ task, now, viewport, onLayout }: StepGraphProps) {
 
   const probes = <Probe probe={probe} />;
   if (layout === null) {
-    return (
-      <div ref={container} className="relative w-full">
-        {probes}
-      </div>
-    );
+    return <div className="relative w-full">{probes}</div>;
   }
 
   const active = hovered ?? focused;
@@ -209,9 +204,7 @@ export function StepGraph({ task, now, viewport, onLayout }: StepGraphProps) {
           : "todo"
         : liveAt(edge.to)
           ? "live"
-          : doneAt(edge.to)
-            ? "done"
-            : "todo";
+          : "done";
   const views = new Map(
     steps.map((step) => [step.number, stepNodeOf(task, step, plan, now)] as const),
   );
@@ -237,7 +230,7 @@ export function StepGraph({ task, now, viewport, onLayout }: StepGraphProps) {
   }
 
   return (
-    <div ref={container} className="relative flex min-h-full w-full items-center">
+    <div className="relative flex min-h-full w-full items-center">
       {probes}
       {/* biome-ignore lint/a11y/useSemanticElements: a group named and described as a graph, whose nodes are the buttons */}
       <div
@@ -281,6 +274,7 @@ export function StepGraph({ task, now, viewport, onLayout }: StepGraphProps) {
           return (
             <div
               key={terminal}
+              aria-hidden="true"
               className="absolute flex flex-col items-center"
               style={{ left: node.left, top: node.top, width: node.width }}
             >

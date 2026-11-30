@@ -97,8 +97,8 @@ describe("layoutFlow", () => {
           for (const other of layout.nodes) {
             if (other.number === edge.from || other.number === edge.to) continue;
             const inside =
-              point.x > other.left &&
-              point.x < other.left + other.width &&
+              point.x >= other.left &&
+              point.x <= other.left + other.width &&
               point.y > other.top &&
               point.y < other.top + other.height;
             expect(inside).toBe(false);
