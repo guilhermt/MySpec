@@ -49,7 +49,7 @@ flowchart LR
     1 -->|"tables the API reads"| 2
     2 -->|"endpoints the screen calls"| 3
     1 -->|"names used in the docs"| 4
-    classDef longest fill:#fde68a,stroke:#b45309,stroke-width:2px
+    classDef longest fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#1c1917
     class 1,2,3 longest
     linkStyle 0,1 stroke:#b45309,stroke-width:3px
 ```
