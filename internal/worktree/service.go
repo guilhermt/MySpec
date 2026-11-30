@@ -471,16 +471,32 @@ func (s *Service) Clean(ctx context.Context, wt Worktree) error {
 	return nil
 }
 
-// Remove removes the worktree of an item with its branch, with what git said
-// when it refuses. An item without one has nothing to remove.
+// Remove removes the places of the steps of an item and then its worktree,
+// each with its branch, with what git said when it refuses. An item without
+// any has nothing to remove.
 func (s *Service) Remove(ctx context.Context, itemID string) error {
+	places := s.Steps(itemID)
 	wt, ok := s.Get(itemID)
-	if !ok {
+	if !ok && len(places) == 0 {
 		return nil
 	}
 
-	unlock := s.lockRepo(wt.RepoPath)
+	repoPath := wt.RepoPath
+	if !ok {
+		repoPath = places[0].RepoPath
+	}
+	unlock := s.lockRepo(repoPath)
 	defer unlock()
+
+	for _, place := range places {
+		if err := s.discard(ctx, place); err != nil {
+			return err
+		}
+		s.log.Info("step worktree removed", "task", itemID, "step", place.Step, "path", place.Path)
+	}
+	if !ok {
+		return nil
+	}
 
 	if err := s.discard(ctx, wt); err != nil {
 		return err

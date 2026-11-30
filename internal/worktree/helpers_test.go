@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -286,4 +287,16 @@ func (f fixture) ensureDetached(t *testing.T) worktree.Worktree {
 		t.Fatalf("EnsureDetached() = %v, want nil", err)
 	}
 	return wt
+}
+
+// runGit runs git in dir and returns what it printed with the error, so that a
+// test can expect a command to fail.
+func runGit(t *testing.T, dir string, args ...string) (string, error) {
+	t.Helper()
+
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = gittest.Env(t)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
 }

@@ -22,6 +22,15 @@ func (s *Service) Close(ctx context.Context, wt Worktree, base string, policy Br
 	unlock := s.lockRepo(wt.RepoPath)
 	defer unlock()
 
+	// The places of the steps that are left go first: their branches start from
+	// the one of the task. One that stays does not change the result.
+	for _, place := range s.Steps(wt.TaskID) {
+		if err := s.discard(ctx, place); err != nil {
+			s.log.Warn("step worktree not removed",
+				"task", wt.TaskID, "step", place.Step, "path", place.Path, "error", err)
+		}
+	}
+
 	result := task.CloseResult{WorktreePath: wt.Path, BranchName: wt.Branch, BaseBranch: base}
 	result.Worktree = s.closeWorktree(ctx, wt)
 	result.Branch = s.closeBranch(ctx, wt, base, policy)

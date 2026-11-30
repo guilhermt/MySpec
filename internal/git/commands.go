@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -170,6 +172,13 @@ func (c Change) Staged() bool { return c.X != '.' && c.X != '?' && c.Y == '.' }
 // HEAD and the working tree differs from the index.
 func (c Change) Partial() bool { return c.X != '.' && c.X != '?' && c.Y != '.' }
 
+// Unmerged reports whether the path is in conflict, which git codes with a U on
+// either side, or with the same letter on both for a path both sides added or
+// deleted.
+func (c Change) Unmerged() bool {
+	return c.X == 'U' || c.Y == 'U' || (c.X == 'A' && c.Y == 'A') || (c.X == 'D' && c.Y == 'D')
+}
+
 // Kind names the change for the interface.
 func (c Change) Kind() Kind {
 	switch {
@@ -216,6 +225,18 @@ type Status struct {
 
 // Clean reports whether nothing is modified, staged, deleted or untracked.
 func (s Status) Clean() bool { return len(s.Changes) == 0 }
+
+// Unmerged are the paths that are in conflict: the ones a merge, a rebase or a
+// three-way apply left for somebody to resolve.
+func (s Status) Unmerged() []string {
+	var paths []string
+	for _, change := range s.Changes {
+		if change.Unmerged() {
+			paths = append(paths, change.Path)
+		}
+	}
+	return paths
+}
 
 // Lines renders the changes as git status --porcelain=v1 would print them.
 func (s Status) Lines() []string {
@@ -561,4 +582,112 @@ func (r *Runner) RemoteHead(ctx context.Context, dir, branch string) (string, er
 		return "", nil
 	}
 	return "", err
+}
+
+// RevParse is the commit rev names, as the full sha.
+func (r *Runner) RevParse(ctx context.Context, dir, rev string) (string, error) {
+	return r.Run(ctx, dir, "rev-parse", "--verify", "--end-of-options", rev+"^{commit}")
+}
+
+// Rebase replays the commits of the branch checked out at dir that come after
+// upstream onto onto: git rebase --onto. A conflict leaves the rebase under
+// way, for RebaseAbort to undo.
+func (r *Runner) Rebase(ctx context.Context, dir, onto, upstream string) error {
+	_, err := r.Run(ctx, dir, "rebase", "--quiet", "--onto", onto, upstream)
+	return err
+}
+
+// RebaseAbort undoes a rebase under way at dir, restoring the branch as it was
+// before it.
+func (r *Runner) RebaseAbort(ctx context.Context, dir string) error {
+	_, err := r.Run(ctx, dir, "rebase", "--abort")
+	return err
+}
+
+// RebaseInProgress reports whether a rebase is under way at dir, which is when
+// git keeps the state of one in its git directory. The state is read from the
+// directory because git has no command that asks.
+func (r *Runner) RebaseInProgress(ctx context.Context, dir string) (bool, error) {
+	for _, name := range []string{"rebase-merge", "rebase-apply"} {
+		out, err := r.Run(ctx, dir, "rev-parse", "--git-path", name)
+		if err != nil {
+			return false, err
+		}
+		if !filepath.IsAbs(out) {
+			out = filepath.Join(dir, out)
+		}
+		if _, err = os.Stat(out); err == nil {
+			return true, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return false, fmt.Errorf("read the rebase state: %w", err)
+		}
+	}
+	return false, nil
+}
+
+// ResetHardTo moves the branch checked out at dir to rev and makes the index
+// and the working tree match it, throwing away every change.
+func (r *Runner) ResetHardTo(ctx context.Context, dir, rev string) error {
+	_, err := r.Run(ctx, dir, "reset", "--hard", "--quiet", rev)
+	return err
+}
+
+// Unstage takes everything out of the index of dir and ends the state of a
+// conflict, keeping the files as they are.
+func (r *Runner) Unstage(ctx context.Context, dir string) error {
+	_, err := r.Run(ctx, dir, "reset", "--quiet")
+	return err
+}
+
+// DiffToFile writes to file what changed from one commit to another, in the
+// form git apply reads: binary files included, renames followed.
+func (r *Runner) DiffToFile(ctx context.Context, dir, from, to, file string) error {
+	_, err := r.Run(ctx, dir, "diff", "--binary", "-M", "--output="+file, from, to)
+	return err
+}
+
+// ApplyThreeWay applies the patch in file to the index and the working tree of
+// dir, merging each path that does not fit as it is. A path that conflicts
+// makes the command fail and is left with the markers and an unmerged entry.
+func (r *Runner) ApplyThreeWay(ctx context.Context, dir, file string) error {
+	_, err := r.Run(ctx, dir, "apply", "--3way", "--whitespace=nowarn", file)
+	return err
+}
+
+// markerLine is a line of git diff --check about a leftover conflict marker.
+var markerLine = regexp.MustCompile(`^(.+):\d+: leftover conflict marker`)
+
+// diffCheckFound is what git diff --check exits with when it finds a problem.
+const diffCheckFound = 2
+
+// ConflictMarkers are the paths, among paths, that still hold a conflict
+// marker in the working tree, in the order git reports them and with no
+// repeats. Other problems git diff --check finds, like whitespace, are not
+// markers and are ignored.
+func (r *Runner) ConflictMarkers(ctx context.Context, dir string, paths []string) ([]string, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+
+	args := append([]string{"-c", "core.quotepath=off", "diff", "HEAD", "--check", "--"}, paths...)
+	out, stdout, err := r.run(ctx, dir, args...)
+	if err != nil {
+		var gitErr *Error
+		if !errors.As(err, &gitErr) || gitErr.ExitCode != diffCheckFound {
+			return nil, err
+		}
+		out = stdout
+	}
+
+	var found []string
+	for line := range strings.SplitSeq(out, "\n") {
+		match := markerLine.FindStringSubmatch(line)
+		if match == nil {
+			continue
+		}
+		if len(found) == 0 || found[len(found)-1] != match[1] {
+			found = append(found, match[1])
+		}
+	}
+	return found, nil
 }
