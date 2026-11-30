@@ -12,6 +12,7 @@ import {
   makeReviewSummary,
   makeSituation,
   makeState,
+  makeStep,
   makeTask,
   makeTaskCard,
 } from "@/test/wails-mock";
@@ -80,6 +81,43 @@ describe("Tree", () => {
     expect(
       within(group as HTMLElement).getByRole("treeitem", { name: /^task fix-header\./ }),
     ).toHaveAttribute("aria-level", "2");
+  });
+
+  it("tells a task with two active steps by how many steps are committed and active", () => {
+    const steps = [1, 2, 3, 4].map((number) =>
+      makeStep({ number, status: number === 1 ? "done" : "implementing" }),
+    );
+    const task = makeTask({
+      id: "task-3",
+      name: "parallel",
+      repositoryId: "repo-1",
+      stage: "implementation",
+      currentStep: 2,
+      activeSteps: [2, 3],
+      steps,
+    });
+    renderTree({ state: state({ tasks: [task] }) });
+
+    expect(screen.getByRole("treeitem", { name: /^task parallel\./ })).toHaveTextContent(
+      /Step 1\/4 · 2 active/,
+    );
+  });
+
+  it("counts the other situations of a task on its line and in its name", () => {
+    const task = makeTask({
+      id: "task-4",
+      name: "two-asks",
+      repositoryId: "repo-1",
+      situations: [
+        makeSituation({ id: "a", taskId: "task-4", kind: "question" }),
+        makeSituation({ id: "b", taskId: "task-4", kind: "permission" }),
+      ],
+    });
+    renderTree({ state: state({ tasks: [task] }) });
+
+    const row = screen.getByRole("treeitem", { name: /^task two-asks\./ });
+    expect(row).toHaveTextContent(/· and 1 more/);
+    expect(row).toHaveAccessibleName(/, and 1 more situation\./);
   });
 
   it("tells a board with nothing active", () => {

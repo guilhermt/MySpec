@@ -1,10 +1,15 @@
 import type { PillView, StepperGlyph } from "@/components/system/Pill";
 import type { StepperStepView } from "@/components/system/Stepper";
-import { screenStepOf } from "@/features/task/step-status";
+import {
+  activeStepsOf,
+  screenStepOf,
+  stepSituationOf,
+  stepStatusLabel,
+} from "@/features/task/step-status";
 import { isPaused, waitingSession } from "@/features/task/task-session";
 import { checkCounts, prChecks } from "@/lib/pull-requests";
 import { MAX_PR_REVIEW_ROUNDS } from "@/lib/review-modes";
-import { situationPillState } from "@/lib/situations";
+import { lowerFirst, situationLabel, situationPillState } from "@/lib/situations";
 import { type LifecycleStage, lifecycleOf, stageLabel, stageState } from "@/lib/stages";
 import type { PullRequest, SituationGroup, Step, TaskSummary } from "@/lib/wails";
 import {
@@ -66,6 +71,26 @@ const REPORTED: readonly string[] = [
   "trouble",
 ];
 
+/**
+ * stepGlyphOf is the glyph of one active step: the one of its most severe situation, else the pause
+ * of the task, else the spinner while the step or its session works. null when it just rests.
+ */
+export function stepGlyphOf(task: TaskSummary, step: Step): StepperGlyph {
+  const situation = stepSituationOf(task, step);
+  if (situation !== null) {
+    return SITUATION_GLYPHS[asSituationGroup(situation.group)];
+  }
+  if (isPaused(task)) {
+    return "paused";
+  }
+  const status = asStepStatus(step.status);
+  if (status === "preparing" || status === "not_started" || status === "committing") {
+    return "work";
+  }
+  const session = waitingSession(task, step);
+  return session !== null && asSessionStatus(session.sessionStatus) === "working" ? "work" : null;
+}
+
 function busy(name: string, state: string, extra: Partial<Moment> = {}): Moment {
   return {
     name,
@@ -86,8 +111,13 @@ function idle(name: string, extra: Partial<Moment> = {}): Moment {
 
 // agent is the moment of a stage whose agent may be working: the spinner while its session works,
 // also starting, and idle once it stopped on its own.
-function agent(task: TaskSummary, name: string, extra: Partial<Moment> = {}): Moment {
-  const session = waitingSession(task, screenStepOf(task, undefined));
+function agent(
+  task: TaskSummary,
+  chosen: number | undefined,
+  name: string,
+  extra: Partial<Moment> = {},
+): Moment {
+  const session = waitingSession(task, screenStepOf(task, chosen));
   if (session !== null && asSessionStatus(session.sessionStatus) === "working") {
     return busy(name, `${session.role} working`, extra);
   }
@@ -95,7 +125,7 @@ function agent(task: TaskSummary, name: string, extra: Partial<Moment> = {}): Mo
 }
 
 function planningMoment(task: TaskSummary, id: LifecycleStage): Moment {
-  return agent(task, stageLabel(id), { qualifier: task.revisiting ? "revisiting" : "" });
+  return agent(task, undefined, stageLabel(id), { qualifier: task.revisiting ? "revisiting" : "" });
 }
 
 function stepQualifier(step: Step): string {
@@ -121,11 +151,44 @@ function stepQualifier(step: Step): string {
   }
 }
 
-function implementationMoment(task: TaskSummary): Moment {
+// committedCount is how many steps of the plan are committed.
+function committedCount(task: TaskSummary): number {
+  return (task.steps ?? []).filter((step) => asStepStatus(step.status) === "done").length;
+}
+
+// parallelMoment is the moment of two or more active steps: the position counts the committed ones
+// and the qualifier says how many are active.
+function parallelMoment(task: TaskSummary, chosen: number | undefined, active: Step[]): Moment {
+  const name = stageLabel("implementation");
+  const extra = {
+    position: `${committedCount(task)}/${(task.steps ?? []).length}`,
+    qualifier: `${active.length} active`,
+  };
+  // The session of the step on screen speaks first when it works, else the first one that does.
+  const screen = screenStepOf(task, chosen);
+  const sessions = [...active]
+    .sort((a, b) => Number(b.number === screen?.number) - Number(a.number === screen?.number))
+    .map((step) => waitingSession(task, step))
+    .filter((session) => session !== null);
+  const working = sessions.find((session) => asSessionStatus(session.sessionStatus) === "working");
+  if (working !== undefined) {
+    return busy(name, `${working.role} working`, extra);
+  }
+  if (active.every((step) => asStepStatus(step.status) === "preparing")) {
+    return busy(name, "preparing the worktree", extra);
+  }
+  return agent(task, chosen, name, extra);
+}
+
+function implementationMoment(task: TaskSummary, chosen: number | undefined): Moment {
   const name = stageLabel("implementation");
   const oneShot = asTaskMode(task.mode) === "one_shot";
   const total = (task.steps ?? []).length;
-  const step = screenStepOf(task, undefined);
+  const active = activeStepsOf(task);
+  if (active.length > 1) {
+    return parallelMoment(task, chosen, active);
+  }
+  const step = active[0] ?? screenStepOf(task, chosen);
   if (step === null) {
     // No current step with a plan behind it means every step is committed.
     return total > 0
@@ -144,7 +207,7 @@ function implementationMoment(task: TaskSummary): Moment {
     case "committing":
       return busy(name, "committing", extra);
     default:
-      return agent(task, name, extra);
+      return agent(task, chosen, name, extra);
   }
 }
 
@@ -173,7 +236,7 @@ function prMoment(task: TaskSummary): Moment {
     case "opening":
       return busy(name, "opening the pull request");
     default:
-      return agent(task, name);
+      return agent(task, undefined, name);
   }
 }
 
@@ -212,7 +275,10 @@ function prReviewMoment(task: TaskSummary, pr: PullRequest): Moment {
         qualifier: prQualifier(task, pr),
       });
     default:
-      return agent(task, name, { position: reviewPassOf(pr), qualifier: prQualifier(task, pr) });
+      return agent(task, undefined, name, {
+        position: reviewPassOf(pr),
+        qualifier: prQualifier(task, pr),
+      });
   }
 }
 
@@ -223,10 +289,10 @@ function closingMoment(task: TaskSummary): Moment {
     : idle(name);
 }
 
-function momentOf(task: TaskSummary, id: LifecycleStage): Moment {
+function momentOf(task: TaskSummary, id: LifecycleStage, chosen: number | undefined): Moment {
   switch (id) {
     case "implementation":
-      return implementationMoment(task);
+      return implementationMoment(task, chosen);
     case "pr":
       return prMoment(task);
     case "pr_review":
@@ -238,10 +304,15 @@ function momentOf(task: TaskSummary, id: LifecycleStage): Moment {
   }
 }
 
-function pillOf(task: TaskSummary, id: LifecycleStage, now: number): PillModel {
-  const { shimmer, glyph, word, state, ...place } = momentOf(task, id);
+function pillOf(
+  task: TaskSummary,
+  id: LifecycleStage,
+  now: number,
+  chosen: number | undefined,
+): PillModel {
+  const { shimmer, glyph, word, state, ...place } = momentOf(task, id, chosen);
   if (isPaused(task)) {
-    const pausedAt = waitingSession(task, screenStepOf(task, undefined))?.pausedAt ?? "";
+    const pausedAt = pausedAtOf(task, chosen);
     return {
       ...place,
       glyph: "paused",
@@ -277,26 +348,70 @@ function pillText(pill: PillModel): string {
 
 const MARKS: Record<StepperStep["state"], string> = { done: "✓", current: "●", upcoming: "○" };
 
-/** stepperOf is the stepper of a task: its stages, the pill of the current one, its name and its tooltip. */
-export function stepperOf(task: TaskSummary, now: number): StepperModel {
+// pausedAtOf is when the task was paused: the pause of the task in implementation, else the one of
+// the conversation it waits on.
+function pausedAtOf(task: TaskSummary, chosen: number | undefined): string {
+  if (task.stage === "implementation" && task.pausedAt !== "") {
+    return task.pausedAt;
+  }
+  return waitingSession(task, screenStepOf(task, chosen))?.pausedAt ?? "";
+}
+
+// parallelDetail says, for two or more active steps, how far the plan is and what each one is
+// doing: "Implementation, 3 of 7 steps committed, 2 active: step 4 implementing, step 5 waits for
+// you: question". null with fewer than two.
+function parallelDetail(task: TaskSummary): string | null {
+  const active = activeStepsOf(task);
+  if (task.stage !== "implementation" || active.length < 2) {
+    return null;
+  }
+  const each = active.map((step) => {
+    const situation = stepSituationOf(task, step);
+    if (situation === null) {
+      return `step ${step.number} ${lowerFirst(stepStatusLabel(step))}`;
+    }
+    const asks = lowerFirst(situationLabel(situation));
+    return asSituationGroup(situation.group) === "waiting"
+      ? `step ${step.number} waits for you: ${asks}`
+      : `step ${step.number} ${asks}`;
+  });
+  return `${stageLabel("implementation")}, ${committedCount(task)} of ${(task.steps ?? []).length} steps committed, ${active.length} active: ${each.join(", ")}`;
+}
+
+/**
+ * stepperOf is the stepper of a task: its stages, the pill of the current one, its name and its
+ * tooltip. chosen is the step the user put on screen, which the pill follows when it is one of the
+ * active steps.
+ */
+export function stepperOf(
+  task: TaskSummary,
+  now: number,
+  chosen: number | undefined = undefined,
+): StepperModel {
   const steps = lifecycleOf(asTaskMode(task.mode)).map((id) => ({
     id,
     name: stageLabel(id),
     state: stageState(task, id),
   }));
   const current = steps.find((step) => step.state === "current") ?? steps[0];
-  const pill = pillOf(task, current?.id ?? "prd", now);
+  const pill = pillOf(task, current?.id ?? "prd", now, chosen);
   const list = steps
     .map((step) => `${MARKS[step.state]} ${step.state === "current" ? pillText(pill) : step.name}`)
     .join("  ");
-  const pausedAt = pill.paused
-    ? (waitingSession(task, screenStepOf(task, undefined))?.pausedAt ?? "")
-    : "";
+  const pausedAt = pill.paused ? pausedAtOf(task, chosen) : "";
+  const detail = parallelDetail(task);
+  const lines = [list];
+  if (detail !== null) {
+    lines.push(detail);
+  }
+  if (pausedAt !== "") {
+    lines.push(`Paused since ${clockTime(pausedAt, now)}`);
+  }
   return {
     steps,
     pill,
-    label: `Progress · ${pillText(pill)} · ${pill.state}`,
-    tooltip: pausedAt === "" ? [list] : [list, `Paused since ${clockTime(pausedAt, now)}`],
+    label: `Progress · ${detail === null ? `${pillText(pill)} · ${pill.state}` : `${detail}${pill.paused ? " · paused" : ""}`}`,
+    tooltip: lines,
   };
 }
 

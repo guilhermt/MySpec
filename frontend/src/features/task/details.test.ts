@@ -13,7 +13,9 @@ import {
   makePRReport,
   makePullRequest,
   makeRepository,
+  makeSituation,
   makeStep,
+  makeStepImplementer,
   makeStepReviewer,
   makeTask,
   makeTaskCard,
@@ -103,6 +105,9 @@ describe("detailsOf, Steps", () => {
       number: 3,
       title: "Wire the API",
       glyph: "work",
+      now: true,
+      parallel: false,
+      status: "",
       mode: "Agent",
       fallbackReason: "",
       reports: [
@@ -415,6 +420,85 @@ describe("earlierPlace and backTarget of the implementer of the review", () => {
   });
 });
 
+describe("detailsOf, two active steps", () => {
+  const working = { sessionStatus: "working" } as const;
+  const two = makeTask({
+    stage: "implementation",
+    reviewMode: "agent",
+    currentStep: 3,
+    activeSteps: [3, 4],
+    situations: [
+      makeSituation({
+        kind: "question",
+        group: "waiting",
+        place: { kind: "step", stage: "", step: 4 },
+      }),
+    ],
+    steps: [
+      committed(1),
+      committed(2),
+      makeStep({
+        number: 3,
+        title: "Wire the API",
+        status: "implementing",
+        worktreePath: "/wt/3",
+        branch: "task/3",
+        implementer: makeStepImplementer(working),
+      }),
+      makeStep({
+        number: 4,
+        title: "Add the limits",
+        status: "agent_review",
+        reviewMode: "agent",
+        reports: [{ pass: 1, file: "4-1.md", clean: false, findings: -1 }],
+        worktreePath: "/wt/4",
+        branch: "task/4",
+        implementer: makeStepImplementer({ sessionStage: "step:4" }),
+      }),
+      makeStep({ number: 5 }),
+    ],
+  });
+
+  it("lists a current row for each active step, now only on the one on screen", () => {
+    const rows = detailsOf(two, null, "step:3", "implementer", screenStepOf(two, 3)).steps?.rows;
+
+    expect(rows?.[2]).toMatchObject({
+      kind: "current",
+      number: 3,
+      now: true,
+      parallel: true,
+      status: "Implementing",
+      glyph: "work",
+    });
+    expect(rows?.[3]).toMatchObject({
+      kind: "current",
+      number: 4,
+      now: false,
+      parallel: true,
+      status: "Agent review",
+      // The glyph is the one of the situation of that step.
+      glyph: "wait",
+      mode: "Agent",
+      reports: [{ file: "step-reviews/4-1.md" }],
+    });
+    expect(rows?.[4]).toMatchObject({ kind: "not_started" });
+  });
+
+  it("follows the step the user put on screen", () => {
+    const rows = detailsOf(two, null, "step:4", "implementer", screenStepOf(two, 4)).steps?.rows;
+
+    expect(rows?.[2]).toMatchObject({ number: 3, now: false });
+    expect(rows?.[3]).toMatchObject({ number: 4, now: true });
+  });
+
+  it("tells the place of the step on screen next to the worktree of the task", () => {
+    const facts = detailsOf(two, null, "step:4", "implementer", screenStepOf(two, 4)).task;
+
+    expect(facts.stepWorktree).toEqual({ path: "/wt/4", branch: "task/4" });
+    expect(detailsOf(two, null, null).task.stepWorktree).toBeNull();
+  });
+});
+
 describe("detailsOf, Task", () => {
   it("tells the facts of a task with its worktree and card", () => {
     const card = makeTaskCard();
@@ -434,6 +518,7 @@ describe("detailsOf, Task", () => {
       branch: "rate-limit",
       base: "dev",
       worktree: "/home/dev/worktrees/rate-limit",
+      stepWorktree: null,
       startedAt: STRUCTURED.createdAt,
     });
   });

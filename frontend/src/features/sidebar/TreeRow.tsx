@@ -70,7 +70,7 @@ function TreeRowView({ row, level, selected, isNext, flash, narrow, tabIndex }: 
   const line3 = useRef<HTMLSpanElement>(null);
   const line3Measure = useRef<HTMLSpanElement>(null);
   const metaFits = useFits(line1, line1Measure, `${row.name} ${row.meta} ${row.waiting}`);
-  const longFits = useFits(line2, line2Measure, `${row.line2.long} ${row.more?.count ?? ""}`);
+  const longFits = useFits(line2, line2Measure, row.line2.long);
   const line3Fits = useFits(line3, line3Measure, row.line3?.long ?? "");
 
   // The open row comes into view: the tree follows the item on screen.
@@ -89,6 +89,17 @@ function TreeRowView({ row, level, selected, isNext, flash, narrow, tabIndex }: 
       openTask(row.id);
     }
   };
+  const line2Text = (
+    <span className="min-w-0 truncate">
+      {row.reading ? (
+        <Shimmer>{!narrow && longFits ? row.line2.long : row.line2.short}</Shimmer>
+      ) : !narrow && longFits ? (
+        row.line2.long
+      ) : (
+        row.line2.short
+      )}
+    </span>
+  );
   const showMeta = !narrow && metaFits;
   const { clock, line3: work } = row;
   // The meta the line does not carry, dropped or taken by the Ctrl J key, goes in the tooltip.
@@ -179,26 +190,10 @@ function TreeRowView({ row, level, selected, isNext, flash, narrow, tabIndex }: 
             selected && LINE_PRESSED,
           )}
         >
-          <span className="min-w-0 truncate">
-            {row.reading ? (
-              <Shimmer>{!narrow && longFits ? row.line2.long : row.line2.short}</Shimmer>
-            ) : !narrow && longFits ? (
-              row.line2.long
-            ) : (
-              row.line2.short
-            )}
-          </span>
-          {row.more !== null && (
-            <Tooltip content={row.more.tooltip}>
-              <span
-                className={cn(
-                  MICRO,
-                  "shrink-0 rounded-(--radius-pill) px-(--space-1) tabular-nums text-ink-3 shadow-[inset_0_0_0_var(--border)_var(--line-2)]",
-                )}
-              >
-                +{row.more.count}
-              </span>
-            </Tooltip>
+          {row.more === null ? (
+            line2Text
+          ) : (
+            <Tooltip content={row.more.tooltip}>{line2Text}</Tooltip>
           )}
           <span
             ref={line2Measure}
@@ -206,9 +201,6 @@ function TreeRowView({ row, level, selected, isNext, flash, narrow, tabIndex }: 
             className={cn(MEASURE, "flex gap-(--space-1-5)")}
           >
             <span>{row.line2.long}</span>
-            {row.more !== null && (
-              <span className={cn(MICRO, "px-(--space-1)")}>+{row.more.count}</span>
-            )}
           </span>
         </span>
         <span className="flex items-center justify-self-end">

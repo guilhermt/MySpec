@@ -6,7 +6,13 @@ import {
   interruptedSessions,
   type PreviewReading,
 } from "@/features/task/deletion";
-import { makeDeletePreview, makePullRequest, makeStep, makeTask } from "@/test/wails-mock";
+import {
+  makeDeletePreview,
+  makePullRequest,
+  makeStep,
+  makeStepImplementer,
+  makeTask,
+} from "@/test/wails-mock";
 
 const WORKTREE = {
   path: "/home/dev/.local/share/myspec/worktrees/dev/web/add-login",
@@ -48,11 +54,38 @@ describe("interruptedSessions", () => {
               sessionStatus: "working",
               turnRunning: true,
             } as never,
+            implementer: makeStepImplementer({ turnRunning: true }),
           }),
         ],
         sessionStatus: "working",
       }),
       ["implementer", "reviewer"],
+    ],
+    [
+      "the turns of two active steps, named by step",
+      makeTask({
+        stage: "implementation",
+        currentStep: 3,
+        activeSteps: [3, 4],
+        steps: [
+          makeStep({
+            number: 3,
+            status: "implementing",
+            implementer: makeStepImplementer({ turnRunning: true }),
+          }),
+          makeStep({
+            number: 4,
+            status: "implementing",
+            implementer: makeStepImplementer({ turnRunning: false }),
+          }),
+          makeStep({
+            number: 5,
+            status: "agent_review",
+            reviewer: { sessionStage: "step_review:5", turnRunning: true } as never,
+          }),
+        ],
+      }),
+      ["implementer of step 3", "reviewer of step 5"],
     ],
   ])("is %s", (_name, task, roles) => {
     expect(interruptedSessions(task)).toEqual(roles);
@@ -84,6 +117,45 @@ describe("deletionLines", () => {
       detail: "~/.local/share/myspec/worktrees/dev/web/add-login",
       detailMono: true,
     });
+  });
+
+  it("adds the files of the places of the steps to the count and names them", () => {
+    const lines = linesOf(
+      ready({
+        worktree: WORKTREE,
+        steps: [
+          { step: 4, path: "/wt/4", files: 2, error: "" },
+          { step: 5, path: "/wt/5", files: 4, error: "" },
+        ],
+      }),
+    );
+    expect(lines?.[0]).toMatchObject({
+      text: "The worktree and the worktrees of steps 4 and 5 are removed",
+      tag: "9 uncommitted files",
+    });
+  });
+
+  it("says a place git couldn't read, apart from the count", () => {
+    const lines = linesOf(
+      ready({
+        worktree: WORKTREE,
+        steps: [
+          { step: 4, path: "/wt/4", files: 0, error: "locked" },
+          { step: 5, path: "/wt/5", files: 1, error: "" },
+        ],
+      }),
+    );
+    expect(lines).toEqual([
+      expect.objectContaining({
+        text: "The worktree and the worktree of step 5 is removed",
+        tag: "4 uncommitted files",
+      }),
+      {
+        icon: "blocked",
+        text: "Couldn't read the worktree of step 4",
+        detail: "locked. Deleting still removes it.",
+      },
+    ]);
   });
 
   it.each([
@@ -176,6 +248,35 @@ describe("deletionLines", () => {
         detail: "git is busy. Deleting still removes them.",
       },
     ]);
+  });
+});
+
+describe("discardStepTexts, with the places of the steps", () => {
+  const task = makeTask({ stage: "implementation", currentStep: 3, activeSteps: [3, 4] });
+  const reading = ready({
+    worktree: WORKTREE,
+    steps: [
+      { step: 3, path: "/wt/3", files: 2, error: "" },
+      { step: 4, path: "/wt/4", files: 6, error: "" },
+    ],
+  });
+
+  it("counts the files of the place of the step", () => {
+    expect(discardStepTexts(task, makeStep({ number: 4 }), reading, true).checkboxDescription).toBe(
+      "Discards the 6 uncommitted files in the worktree.",
+    );
+    expect(
+      discardStepTexts(task, makeStep({ number: 3 }), reading, false).checkboxDescription,
+    ).toBe(
+      "The 2 uncommitted files stay, and the step starts blocked until the worktree is clean.",
+    );
+  });
+
+  it("falls back to the worktree of the task for a step with no place", () => {
+    expect(
+      discardStepTexts(task, makeStep({ number: 9 }), ready({ worktree: WORKTREE }), true)
+        .checkboxDescription,
+    ).toBe("Discards the 3 uncommitted files in the worktree.");
   });
 });
 

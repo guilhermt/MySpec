@@ -82,6 +82,7 @@ function cardPanel(card: TaskCard) {
  */
 export function TaskHeader({ task }: TaskHeaderProps) {
   const now = useNow(60_000, task !== null);
+  const chosen = useAppStore((state) => (task === null ? undefined : state.openStep[task.id]));
   if (task === null) {
     return (
       <LocationHeader
@@ -98,7 +99,7 @@ export function TaskHeader({ task }: TaskHeaderProps) {
       />
     );
   }
-  const stepper = stepperOf(task, now);
+  const stepper = stepperOf(task, now, chosen);
   return (
     <LocationHeader
       hasStepper

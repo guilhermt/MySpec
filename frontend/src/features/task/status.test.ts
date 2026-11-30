@@ -40,6 +40,23 @@ describe("task status", () => {
     expect(taskStatusTone(task)).toBe("idle");
   });
 
+  it("counts the committed steps and the active ones when two run at once", () => {
+    const task = makeTask({
+      stage: "implementation",
+      currentStep: 3,
+      activeSteps: [3, 4],
+      steps: [
+        makeStep({ number: 1, status: "done" }),
+        makeStep({ number: 2, status: "done" }),
+        makeStep({ number: 3, status: "implementing" }),
+        makeStep({ number: 4, status: "implementing" }),
+        makeStep({ number: 5 }),
+      ],
+    });
+
+    expect(taskStatusLabel(task)).toBe("2 of 5 steps · 2 active");
+  });
+
   it("reads a working step through its session", () => {
     const task = makeTask({
       stage: "implementation",

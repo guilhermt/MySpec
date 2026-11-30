@@ -4,7 +4,7 @@ import { isOpen, isReviewed, prOf, troubleLabel } from "@/lib/pull-requests";
 import { situationTone, summaryLabel } from "@/lib/situations";
 import { stageLabel } from "@/lib/stages";
 import type { PullRequest, TaskSummary } from "@/lib/wails";
-import { asPRStatus, asSessionStatus, asTaskStage } from "@/lib/wails";
+import { asPRStatus, asSessionStatus, asStepStatus, asTaskStage } from "@/lib/wails";
 
 /**
  * StatusTone is how urgent the status of a task looks. attention and error
@@ -81,6 +81,11 @@ export function taskStatusLabel(task: TaskSummary): string {
   // The implementation stage has no conversation of its own: the current step
   // carries the state, and its number places the task in the plan.
   if (asTaskStage(task.stage) === "implementation") {
+    const active = (task.activeSteps ?? []).length;
+    if (active > 1) {
+      const committed = (task.steps ?? []).filter((step) => asStepStatus(step.status) === "done");
+      return `${committed.length} of ${(task.steps ?? []).length} steps · ${active} active`;
+    }
     const { label } = currentStepDisplay(task, screenStepOf(task, undefined));
     if (task.currentStep === 0) {
       return label;

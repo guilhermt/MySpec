@@ -58,6 +58,42 @@ describe("taskSessions", () => {
     ]);
   });
 
+  it("lists the implementer and the reviewer of every active step, named by the step", () => {
+    const task = implementing({
+      currentStep: 3,
+      activeSteps: [3, 4],
+      steps: [
+        makeStep({
+          number: 3,
+          status: "implementing",
+          implementer: makeStepImplementer({ sessionStage: "step:3" }),
+        }),
+        makeStep({
+          number: 4,
+          status: "agent_review",
+          implementer: makeStepImplementer({ sessionStage: "step:4" }),
+          reviewer: makeStepReviewer({ sessionStage: "step_review:4" }),
+        }),
+        makeStep({ number: 5 }),
+      ],
+    });
+
+    expect(taskSessions(task).map((session) => `${session.role} ${session.stage}`)).toEqual([
+      "Implementer · step 3 step:3",
+      "Implementer · step 4 step:4",
+      "Reviewer · step 4 step_review:4",
+    ]);
+  });
+
+  it("keeps the bare roles with a single active step", () => {
+    const task = implementing({
+      activeSteps: [1],
+      steps: [makeStep({ number: 1, status: "implementing", implementer: makeStepImplementer() })],
+    });
+
+    expect(roles(taskSessions(task))).toEqual(["Implementer step:1"]);
+  });
+
   it("has none before the step starts", () => {
     const task = implementing({ steps: [makeStep({ number: 1, status: "not_started" })] });
     expect(taskSessions(task)).toEqual([]);

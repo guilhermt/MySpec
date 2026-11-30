@@ -481,10 +481,10 @@ function taskCell(card: BoardCard, ctx: RowContext, discussions: readonly Discus
     return {
       kind: "task",
       tone: row.tone,
-      text: row.line2.short,
+      text: row.bare.short,
       strong: row.waiting || row.tone === "error",
       more: row.more?.count ?? null,
-      tooltip: `${task.name}: ${row.line2.long}${waitSuffix(row)}`,
+      tooltip: `${task.name}: ${row.bare.long}${waitSuffix(row)}`,
     } as const;
   }
   return discussions.length > 0

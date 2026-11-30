@@ -1,6 +1,6 @@
-import type { PreviewReading } from "@/features/task/deletion";
+import { type PreviewReading, uncommittedFiles, unreadPlaces } from "@/features/task/deletion";
 import { shortRef } from "@/lib/repositories";
-import { counted } from "@/lib/situations";
+import { counted, listed } from "@/lib/situations";
 import { stageLabel } from "@/lib/stages";
 import {
   asStepStatus,
@@ -96,11 +96,12 @@ function implementationItem(task: TaskSummary, mode: TaskMode): string | null {
   if (started.length === 1) {
     return withReports(`the conversation of step ${first.number}`, reports, "its");
   }
-  return withReports(
-    `the conversations of steps ${first.number} to ${last.number}`,
-    reports,
-    "their",
-  );
+  // Steps that ran side by side leave gaps: the ones that began are named, not ranged.
+  const contiguous = started.every((step, index) => step.number === first.number + index);
+  const which = contiguous
+    ? `${first.number} to ${last.number}`
+    : listed(started.map((step) => String(step.number)));
+  return withReports(`the conversations of steps ${which}`, reports, "their");
 }
 
 function pullRequestItem(task: TaskSummary): string | null {
@@ -124,19 +125,36 @@ function pullRequestItem(task: TaskSummary): string | null {
   return parts.length === 0 ? null : joinList(parts);
 }
 
+// placesOf are the numbers of the steps that have a worktree of their own: the ones the reading
+// found when it is ready, else the ones the task says.
+function placesOf(task: TaskSummary, reading: PreviewReading | null): number[] {
+  if (reading?.kind === "ready") {
+    return (reading.preview.steps ?? []).map((place) => place.step);
+  }
+  return (task.steps ?? [])
+    .filter((step) => step.worktreePath !== "" && step.worktreePath !== task.worktreePath)
+    .map((step) => step.number);
+}
+
 function worktreeItem(task: TaskSummary, reading: PreviewReading | null): string | null {
   if (task.worktreePath === "") {
     return null;
   }
   let uncommitted = ", with any uncommitted work in them";
   if (reading?.kind === "ready") {
-    const worktree = reading.preview.worktree;
-    uncommitted =
-      worktree?.dirty && worktree.files > 0
-        ? `, with ${counted(worktree.files, "uncommitted file")}`
+    const files = uncommittedFiles(reading.preview);
+    uncommitted = unreadPlaces(reading.preview)
+      ? ", with any uncommitted work in them"
+      : files > 0
+        ? `, with ${counted(files, "uncommitted file")}`
         : "";
   }
-  return `the worktree and the branch ${task.branch}${uncommitted}`;
+  const places = placesOf(task, reading);
+  const ofSteps =
+    places.length === 0
+      ? ""
+      : ` and the worktree${places.length === 1 ? "" : "s"} of step${places.length === 1 ? "" : "s"} ${listed(places.map(String))}`;
+  return `the worktree and the branch ${task.branch}${ofSteps}${uncommitted}`;
 }
 
 function stageItem(task: TaskSummary, mode: TaskMode, stage: TaskStage): string | null {

@@ -171,6 +171,43 @@ describe("stage actions", () => {
     );
   });
 
+  it("names the steps that began when the numbers have gaps", () => {
+    const steps = [
+      makeStep({ number: 1, status: "done" }),
+      makeStep({ number: 2, status: "done" }),
+      makeStep({ number: 3 }),
+      makeStep({ number: 4, status: "implementing", reports: [report] }),
+    ];
+
+    expect(lostItems(implementing({ currentStep: 4, steps }), "back", "plan", ready(0))[0]).toBe(
+      "the conversations of steps 1, 2 and 4 and their 1 review report",
+    );
+  });
+
+  it("names the worktrees of the steps and adds up their files", () => {
+    const places = makeDeletePreview({
+      worktree: { path: WORKTREE, dirty: true, files: 3, error: "" },
+      steps: [
+        { step: 4, path: "/wt/4", files: 1, error: "" },
+        { step: 5, path: "/wt/5", files: 1, error: "" },
+      ],
+    });
+
+    expect(
+      lostItems(implementing(), "back", "tech_spec", { kind: "ready", preview: places }).slice(-1),
+    ).toEqual([
+      "the worktree and the branch add-login and the worktrees of steps 4 and 5, with 5 uncommitted files",
+    ]);
+    const unread = makeDeletePreview({
+      steps: [{ step: 4, path: "/wt/4", files: 0, error: "locked" }],
+    });
+    expect(
+      lostItems(implementing(), "back", "tech_spec", { kind: "ready", preview: unread }).slice(-1),
+    ).toEqual([
+      "the worktree and the branch add-login and the worktree of step 4, with any uncommitted work in them",
+    ]);
+  });
+
   it("loses every step of the implementation from the pull request, where no step is current", () => {
     // Every step is done in the PR stage, and the state says so with a current step of 0.
     const task = implementing({

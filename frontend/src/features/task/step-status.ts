@@ -1,7 +1,13 @@
 import { IDLE_SESSION, type SessionState } from "@/features/chat/session";
 import type { StatusTone } from "@/features/task/status";
-import type { Divergence, Review, Step, TaskSummary } from "@/lib/wails";
-import { asBlockReason, asReviewMode, asSessionStatus, asStepStatus } from "@/lib/wails";
+import type { Divergence, Review, Situation, Step, TaskSummary } from "@/lib/wails";
+import {
+  asBlockReason,
+  asPlaceKind,
+  asReviewMode,
+  asSessionStatus,
+  asStepStatus,
+} from "@/lib/wails";
 
 /**
  * screenStepOf is the step on screen of a task in implementation: the one the user chose when it is
@@ -18,6 +24,25 @@ export function screenStepOf(task: TaskSummary, chosen: number | undefined): Ste
       ? steps.find((step) => step.number === chosen)
       : undefined;
   return picked ?? steps.find((step) => step.number === task.currentStep) ?? null;
+}
+
+/** activeStepsOf is the active steps of a task in implementation, in the order of the plan. */
+export function activeStepsOf(task: TaskSummary): Step[] {
+  const active = task.activeSteps ?? [];
+  return (task.steps ?? []).filter((step) => active.includes(step.number));
+}
+
+/**
+ * stepSituationOf is the most severe situation of a step, the first of the ones the task carries
+ * (they come ordered) whose place is the step or its reviewer. null when the step asks nothing.
+ */
+export function stepSituationOf(task: TaskSummary, step: Step): Situation | null {
+  return (
+    (task.situations ?? []).find((situation) => {
+      const kind = asPlaceKind(situation.place.kind);
+      return (kind === "step" || kind === "step_review") && situation.place.step === step.number;
+    }) ?? null
+  );
 }
 
 /**
