@@ -37,7 +37,7 @@ function stageOf(file: ReviewFile): string {
 }
 
 /** FileRow is one changed file, and the way into it in the editor. */
-function FileRow({ taskId, file }: { taskId: string; file: ReviewFile }) {
+function FileRow({ taskId, step, file }: { taskId: string; step: number; file: ReviewFile }) {
   const deleted = asReviewFileKind(file.kind) === "deleted";
   const stage = stageOf(file);
   return (
@@ -54,7 +54,7 @@ function FileRow({ taskId, file }: { taskId: string; file: ReviewFile }) {
           data-file-row
           tabIndex={-1}
           {...(deleted ? { "aria-disabled": true } : {})}
-          onClick={deleted ? undefined : () => void openFileInEditor(taskId, file.path)}
+          onClick={deleted ? undefined : () => void openFileInEditor(taskId, step, file.path)}
           className="-mx-(--space-2) grid w-[calc(100%+var(--space-2)*2)] min-h-(--size-control-sm) grid-cols-[var(--icon)_var(--key-size)_minmax(0,1fr)_auto] items-center gap-(--space-2) rounded-sm px-(--space-2) text-left text-(length:--text-meta) leading-(--leading-meta) outline-none transition-colors duration-(--duration-fast) ease-standard not-aria-disabled:hover:bg-veil-hover not-aria-disabled:active:bg-veil-press focus-visible:focus-ring aria-disabled:cursor-default"
         >
           <span className="grid place-items-center">
@@ -91,7 +91,7 @@ function FileRow({ taskId, file }: { taskId: string; file: ReviewFile }) {
 
 // Body is what the card holds: the skeleton before the first reading, the error of a reading that
 // failed, or the files.
-function Body({ taskId, review }: { taskId: string; review: Review | null }) {
+function Body({ taskId, step, review }: { taskId: string; step: number; review: Review | null }) {
   const [all, setAll] = useState(false);
   const listRef = useRef<HTMLUListElement>(null);
   // revealed is Show N more files pressed: the focus goes to the first file it shows, which takes
@@ -130,7 +130,7 @@ function Body({ taskId, review }: { taskId: string; review: Review | null }) {
   return (
     <ul ref={listRef} className="flex flex-col divide-y divide-line-1">
       {files.slice(0, files.length - more).map((file) => (
-        <FileRow key={file.path} taskId={taskId} file={file} />
+        <FileRow key={file.path} taskId={taskId} step={step} file={file} />
       ))}
       {more > 0 && (
         <li className="py-(--space-0-5)">
@@ -154,6 +154,8 @@ function Body({ taskId, review }: { taskId: string; review: Review | null }) {
 
 export interface ChangedFilesCardProps {
   taskId: string;
+  /** step is the step whose worktree the files are in; 0, the default, is the worktree of the task. */
+  step?: number;
   /** review is the last reading of the worktree; null before the first one. */
   review: Review | null;
 }
@@ -164,7 +166,7 @@ export interface ChangedFilesCardProps {
  * in VS Code. It is one stop of the feed: ↑ and ↓ walk its lines and go on to the entry before or
  * after it at its ends, and Enter opens the file.
  */
-export function ChangedFilesCard({ taskId, review }: ChangedFilesCardProps) {
+export function ChangedFilesCard({ taskId, step = 0, review }: ChangedFilesCardProps) {
   const ref = useRef<HTMLElement>(null);
   const count = review === null || review.error !== "" ? null : (review.files ?? []).length;
   const header = count === null ? "Changed files" : `Changed files · ${count}`;
@@ -204,7 +206,7 @@ export function ChangedFilesCard({ taskId, review }: ChangedFilesCardProps) {
         {header}
       </p>
       <div className="px-(--space-4) py-(--space-2)">
-        <Body taskId={taskId} review={review} />
+        <Body taskId={taskId} step={step} review={review} />
       </div>
     </article>
   );

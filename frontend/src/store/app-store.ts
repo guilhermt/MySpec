@@ -345,7 +345,7 @@ export interface AppStore {
   lastRepositoryId: string | null;
   historyQuery: string;
   /** leftovers are what git couldn't remove when an item was deleted, by its id, while the app runs. */
-  leftovers: Readonly<Record<string, Leftover>>;
+  leftovers: Readonly<Record<string, readonly Leftover[]>>;
   /**
    * flashing are the situations that just started while the user was looking,
    * by id, for the brief highlight.
@@ -2152,9 +2152,11 @@ export function useAnnouncement(): { id: number; text: string } | null {
   return useAppStore((state) => state.announcement);
 }
 
-/** useLeftoverOf is what git couldn't remove when an item was deleted, null when it removed everything. */
-export function useLeftoverOf(id: string): Leftover | null {
-  return useAppStore((state) => state.leftovers[id] ?? null);
+const NO_LEFTOVERS: readonly Leftover[] = [];
+
+/** useLeftoversOf is what git couldn't remove when an item was deleted, empty when it removed everything. */
+export function useLeftoversOf(id: string): readonly Leftover[] {
+  return useAppStore((state) => state.leftovers[id] ?? NO_LEFTOVERS);
 }
 
 // The history of places is kept whenever it changes, whatever changed it.

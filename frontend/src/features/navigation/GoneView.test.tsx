@@ -470,7 +470,7 @@ describe("GoneView", () => {
       const leftover = makeLeftover({ repoPath: "/home/dev/code/api", ...parts });
       renderWithStore(<GoneView location={gone("task", "task-1", "add-login")} />, {
         state: stateWith(),
-        ui: { location: gone("task", "task-1", "add-login"), leftovers: { "task-1": leftover } },
+        ui: { location: gone("task", "task-1", "add-login"), leftovers: { "task-1": [leftover] } },
       });
 
       expect(stayed()).toHaveTextContent("Git couldn't remove everything");
@@ -499,7 +499,7 @@ describe("GoneView", () => {
 
       act(() =>
         useAppStore.setState({
-          leftovers: { "task-1": makeLeftover({ worktree, branch: null }) },
+          leftovers: { "task-1": [makeLeftover({ worktree, branch: null })] },
         }),
       );
 
@@ -513,7 +513,7 @@ describe("GoneView", () => {
         state: stateWith(),
         ui: {
           location,
-          leftovers: { "review-1": makeLeftover({ repoPath: "/home/dev/code/web", worktree }) },
+          leftovers: { "review-1": [makeLeftover({ repoPath: "/home/dev/code/web", worktree })] },
         },
       });
 
@@ -528,7 +528,7 @@ describe("GoneView", () => {
         ui: {
           location,
           leftovers: {
-            "review-1": makeLeftover({ repoPath: "/home/dev/code/web", worktree: forgotten }),
+            "review-1": [makeLeftover({ repoPath: "/home/dev/code/web", worktree: forgotten })],
           },
         },
       });
@@ -541,7 +541,7 @@ describe("GoneView", () => {
       const location = gone("task", "task-1", "add-login");
       const { user } = renderWithStore(<GoneView location={location} />, {
         state: stateWith(),
-        ui: { location, leftovers: { "task-1": makeLeftover({ worktree, branch }) } },
+        ui: { location, leftovers: { "task-1": [makeLeftover({ worktree, branch })] } },
       });
       const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
 

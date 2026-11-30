@@ -17,7 +17,7 @@ import { ModelsPopover } from "@/features/task/ModelsPopover";
 import { ReviewModePopover } from "@/features/task/ReviewModePopover";
 import { StageActionDialog } from "@/features/task/StageActionDialog";
 import type { StageAction } from "@/features/task/stage-actions";
-import { currentStepOf } from "@/features/task/step-status";
+import { currentStepOf, editorStepOf } from "@/features/task/step-status";
 import { type TaskMenuAction, taskMenuOf } from "@/features/task/task-menu";
 import type { TaskStage, TaskSummary } from "@/lib/wails";
 import {
@@ -57,10 +57,10 @@ export function TaskMenu({ task }: TaskMenuProps) {
   const run = (action: TaskMenuAction) => {
     switch (action.kind) {
       case "reviewMyself":
-        void reviewStepMyself(task.id);
+        void reviewStepMyself(task.id, step?.number ?? 0);
         break;
       case "openInEditor":
-        void openInEditor(task.id);
+        void openInEditor(task.id, editorStepOf(task));
         break;
       case "discardDraft":
         void discardDraft(task.id);

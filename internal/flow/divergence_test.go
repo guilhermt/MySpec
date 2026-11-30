@@ -25,7 +25,7 @@ func TestDiscardingAStepEndsItsDivergence(t *testing.T) {
 	f.diverge(t, tk, session.StepStage(1), divergence.KindCommitMissing, divergence.Facts{Files: 2})
 
 	f.worktrees.setStatus(git.Status{})
-	if err := f.service.DiscardStep(t.Context(), "task-1", false); err != nil {
+	if err := f.service.DiscardStep(t.Context(), "task-1", 1, false); err != nil {
 		t.Fatalf("DiscardStep() = %v, want nil", err)
 	}
 	f.wantNoDivergence(t)

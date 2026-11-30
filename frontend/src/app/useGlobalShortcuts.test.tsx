@@ -462,7 +462,7 @@ describe("useGlobalShortcuts", () => {
     });
 
     expect(event?.defaultPrevented).toBe(true);
-    expect(api.openInEditor).toHaveBeenCalledWith("task-1");
+    expect(api.openInEditor).toHaveBeenCalledWith("task-1", 0);
   });
 
   it("leaves Ctrl+E alone on a task without a worktree", async () => {

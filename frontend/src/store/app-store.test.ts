@@ -41,7 +41,7 @@ import {
   useForwardTarget,
   useHistory,
   useHistoryUi,
-  useLeftoverOf,
+  useLeftoversOf,
   useMachine,
   useMigration,
   useModelCatalog,
@@ -1347,15 +1347,15 @@ describe("toasts", () => {
 
 describe("notices", () => {
   it("holds what the deletion of an item left on disk, by its id", () => {
-    const { result } = renderHook(() => useLeftoverOf("task-1"));
+    const { result } = renderHook(() => useLeftoversOf("task-1"));
     const leftover = makeLeftover();
 
-    expect(result.current).toBeNull();
+    expect(result.current).toEqual([]);
 
     act(() => {
-      useAppStore.setState({ leftovers: { "task-1": leftover } });
+      useAppStore.setState({ leftovers: { "task-1": [leftover] } });
     });
-    expect(result.current).toEqual(leftover);
+    expect(result.current).toEqual([leftover]);
   });
 });
 

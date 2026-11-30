@@ -6,6 +6,7 @@ import {
   addDraftDependency,
   addRepository,
   addRepositoryToBoard,
+  adoptTask,
   answerPermissionInPlace,
   answerQuestionInPlace,
   applyReview,
@@ -13,6 +14,7 @@ import {
   approveReview,
   approveStep,
   archiveDiscussionInPlace,
+  askAgainTask,
   askReviewAgain,
   backToStageInPlace,
   browseRepository,
@@ -20,6 +22,7 @@ import {
   cardContext,
   changeClonePath,
   changeRepositoryPath,
+  checkAgainTask,
   checkBoardRepository,
   checkMachine,
   checkMachineAgain,
@@ -54,6 +57,7 @@ import {
   openPR,
   openReviewInEditor,
   pause,
+  pauseTaskInPlace,
   previewBoard,
   previewEditBoard,
   previewRemoveBoard,
@@ -76,6 +80,7 @@ import {
   restartForUpdate,
   resume,
   resumeInPlace,
+  resumeTaskInPlace,
   retry,
   retryPR,
   retryPublish,
@@ -182,7 +187,7 @@ describe("the app notice of a failed action", () => {
     withState();
     vi.mocked(api.openInEditor).mockRejectedValueOnce(new Error("no worktree"));
 
-    await openInEditor("task-9");
+    await openInEditor("task-9", 0);
 
     expect(useAppStore.getState().error?.label).toBe("Couldn't open old-login in the editor");
   });
@@ -247,7 +252,7 @@ describe("the app notice of a failed action", () => {
     vi.mocked(api.discardStep).mockRejectedValueOnce(new Error("the clone is missing"));
 
     expect(await discardStageInPlace("task-1", "prd")).toBe("disk full");
-    expect(await discardStepInPlace("task-1", true)).toBe("the clone is missing");
+    expect(await discardStepInPlace("task-1", 2, true)).toBe("the clone is missing");
     expect(useAppStore.getState().error).toBeNull();
   });
 
@@ -255,7 +260,7 @@ describe("the app notice of a failed action", () => {
     withState(true);
     vi.mocked(api.retryStep).mockRejectedValueOnce(new Error("the clone is missing"));
 
-    await retryStep("task-1");
+    await retryStep("task-1", 2);
 
     expect(useAppStore.getState().error).toEqual({
       label: "Couldn't retry the step of add-login",
@@ -718,15 +723,15 @@ describe("task actions", () => {
     await backToStageInPlace("task-1", "prd");
     await discardStageInPlace("task-1", "tech_spec");
     await continueStage("task-1");
-    await retryStep("task-1");
-    await cleanAndStartStep("task-1");
-    await discardStepInPlace("task-1", true);
-    await openInEditor("task-1");
-    await approveStep("task-1");
+    await retryStep("task-1", 2);
+    await cleanAndStartStep("task-1", 2);
+    await discardStepInPlace("task-1", 2, true);
+    await openInEditor("task-1", 2);
+    await approveStep("task-1", 2);
     await setReviewMode("task-1", "agent");
     await setStepReviewMode("task-1", 2, "manual");
-    await reviewStepMyself("task-1");
-    await openFileInEditor("task-1", "src/login.ts");
+    await reviewStepMyself("task-1", 2);
+    await openFileInEditor("task-1", 2, "src/login.ts");
     await approvePR("task-1");
     await reviewAgain("task-1");
     await retryPR("task-1");
@@ -744,15 +749,15 @@ describe("task actions", () => {
     expect(api.backToStage).toHaveBeenCalledWith("task-1", "prd");
     expect(api.discardStage).toHaveBeenCalledWith("task-1", "tech_spec");
     expect(api.continueStage).toHaveBeenCalledWith("task-1");
-    expect(api.retryStep).toHaveBeenCalledWith("task-1");
-    expect(api.cleanAndStartStep).toHaveBeenCalledWith("task-1");
-    expect(api.discardStep).toHaveBeenCalledWith("task-1", true);
-    expect(api.openInEditor).toHaveBeenCalledWith("task-1");
-    expect(api.approveStep).toHaveBeenCalledWith("task-1");
+    expect(api.retryStep).toHaveBeenCalledWith("task-1", 2);
+    expect(api.cleanAndStartStep).toHaveBeenCalledWith("task-1", 2);
+    expect(api.discardStep).toHaveBeenCalledWith("task-1", 2, true);
+    expect(api.openInEditor).toHaveBeenCalledWith("task-1", 2);
+    expect(api.approveStep).toHaveBeenCalledWith("task-1", 2);
     expect(api.setReviewMode).toHaveBeenCalledWith("task-1", "agent");
     expect(api.setStepReviewMode).toHaveBeenCalledWith("task-1", 2, "manual");
-    expect(api.reviewStepMyself).toHaveBeenCalledWith("task-1");
-    expect(api.openFileInEditor).toHaveBeenCalledWith("task-1", "src/login.ts");
+    expect(api.reviewStepMyself).toHaveBeenCalledWith("task-1", 2);
+    expect(api.openFileInEditor).toHaveBeenCalledWith("task-1", 2, "src/login.ts");
     expect(api.approvePR).toHaveBeenCalledWith("task-1");
     expect(api.reviewAgain).toHaveBeenCalledWith("task-1");
     expect(api.retryPR).toHaveBeenCalledWith("task-1");
@@ -795,11 +800,11 @@ describe("task actions", () => {
     const leftover = makeLeftover({
       branch: { name: "add-login", kept: true, error: "branch is checked out" },
     });
-    vi.mocked(api.deleteTask).mockResolvedValueOnce({ leftover });
+    vi.mocked(api.deleteTask).mockResolvedValueOnce({ leftovers: [leftover] });
 
     expect(await deleteTaskInPlace("task-1")).toBeNull();
 
-    expect(useAppStore.getState().leftovers).toEqual({ "task-1": leftover });
+    expect(useAppStore.getState().leftovers).toEqual({ "task-1": [leftover] });
   });
 
   it("answers the refusal of the deletion of a task, as the dialog shows it", async () => {
@@ -821,7 +826,7 @@ describe("task actions", () => {
   });
 
   it("says nothing when the deletion left nothing behind", async () => {
-    vi.mocked(api.deleteTask).mockResolvedValueOnce({ leftover: null });
+    vi.mocked(api.deleteTask).mockResolvedValueOnce({ leftovers: [] });
 
     await deleteTaskInPlace("task-1");
 
@@ -857,10 +862,31 @@ describe("task actions", () => {
     expect(useAppStore.getState().error).toBeNull();
   });
 
+  it("pauses and resumes the steps of a task as a whole, answering what refused", async () => {
+    expect(await pauseTaskInPlace("task-1")).toBeNull();
+    expect(api.pauseTask).toHaveBeenCalledWith("task-1");
+
+    vi.mocked(api.resumeTask).mockRejectedValueOnce(new Error("the task isn't paused"));
+    expect(await resumeTaskInPlace("task-1")).toBe("the task isn't paused");
+    expect(useAppStore.getState().error).toBeNull();
+
+    expect(await resumeTaskInPlace("task-1")).toBe("");
+  });
+
+  it("names the conversation of a divergence when it checks, asks again or adopts", async () => {
+    await checkAgainTask("task-1", "step:3");
+    await askAgainTask("task-1", "step_review:3");
+    await adoptTask("task-1", "pr", "12");
+
+    expect(api.checkAgainTask).toHaveBeenCalledWith("task-1", "step:3");
+    expect(api.askAgainTask).toHaveBeenCalledWith("task-1", "step_review:3");
+    expect(api.adoptTask).toHaveBeenCalledWith("task-1", "pr", "12");
+  });
+
   it("answers the failure of cleaning the worktree instead of the app notice", async () => {
     vi.mocked(api.cleanAndStartStep).mockRejectedValueOnce(new Error("git clean failed"));
 
-    expect(await cleanAndStartStep("task-1")).toBe("git clean failed");
+    expect(await cleanAndStartStep("task-1", 2)).toBe("git clean failed");
     expect(useAppStore.getState().error).toBeNull();
   });
 
@@ -1211,12 +1237,12 @@ describe("review actions reported in the app notice", () => {
         locked: false,
       },
     });
-    vi.mocked(api.deleteReview).mockResolvedValueOnce({ leftover });
+    vi.mocked(api.deleteReview).mockResolvedValueOnce({ leftovers: [leftover] });
 
     expect(await deleteReviewInPlace("review-1")).toBeNull();
 
     expect(api.deleteReview).toHaveBeenCalledWith("review-1");
-    expect(useAppStore.getState().leftovers).toEqual({ "review-1": leftover });
+    expect(useAppStore.getState().leftovers).toEqual({ "review-1": [leftover] });
   });
 
   it("say nothing when the deletion of a review left nothing behind", async () => {

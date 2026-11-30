@@ -158,7 +158,7 @@ func TestAskingAgainAfterNoFileChangedSendsTheApprovedFindingsOnce(t *testing.T)
 	f.service.Check("task-1")
 	f.waitDivergence(t, divergence.KindNoChanges)
 
-	if err := f.service.AskAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.AskAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("AskAgain() = %v, want nil", err)
 	}
 
@@ -182,7 +182,7 @@ func TestContinuingWithoutChangesEndsTheReviewReady(t *testing.T) {
 	f.service.Check("task-1")
 	f.waitDivergence(t, divergence.KindNoChanges)
 
-	if err := f.service.Adopt(t.Context(), "task-1", ""); err != nil {
+	if err := f.service.Adopt(t.Context(), "task-1", f.dstage(), ""); err != nil {
 		t.Fatalf("Adopt() = %v, want nil", err)
 	}
 
@@ -339,7 +339,7 @@ func TestTwoReportsOfThePassAreADivergenceTheUserSettles(t *testing.T) {
 	if d.Stage != session.PRReviewStage || d.Facts.Path != "pr/review-1.md" {
 		t.Errorf("divergence = %+v, want the report of pass 1 in the review conversation", d)
 	}
-	if err := f.service.Adopt(t.Context(), "task-1", "b.md"); err != nil {
+	if err := f.service.Adopt(t.Context(), "task-1", f.dstage(), "b.md"); err != nil {
 		t.Fatalf("Adopt() = %v, want nil", err)
 	}
 	waitFor(t, "the report to be recorded", func() bool { return currentPassOf(t, f).Recorded })
@@ -354,7 +354,7 @@ func TestAskingForAMissingReportAgainSendsTheMessageOnce(t *testing.T) {
 	f.service.Check("task-1")
 	f.waitDivergence(t, divergence.KindReportMissing)
 
-	if err := f.service.AskAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.AskAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("AskAgain() = %v, want nil", err)
 	}
 

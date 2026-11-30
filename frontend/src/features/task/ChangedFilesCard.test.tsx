@@ -71,7 +71,7 @@ describe("ChangedFilesCard", () => {
 
     await user.click(row(/bucket\.go/));
 
-    expect(api.openFileInEditor).toHaveBeenCalledWith("task-1", "internal/limit/bucket.go");
+    expect(api.openFileInEditor).toHaveBeenCalledWith("task-1", 0, "internal/limit/bucket.go");
   });
 
   it("says a deleted file has nothing to open, and opens nothing", async () => {
@@ -178,6 +178,6 @@ describe("ChangedFilesCard", () => {
 
     await user.keyboard("{Enter}");
 
-    expect(api.openFileInEditor).toHaveBeenCalledWith("task-1", "internal/limit/bucket.go");
+    expect(api.openFileInEditor).toHaveBeenCalledWith("task-1", 0, "internal/limit/bucket.go");
   });
 });

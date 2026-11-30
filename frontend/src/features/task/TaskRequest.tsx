@@ -8,7 +8,7 @@ import { DiscardStepDialog } from "@/features/task/DiscardStepDialog";
 import { cardFindings } from "@/features/task/pr-findings";
 import type { TaskRequestAction, TaskRequestButton } from "@/features/task/request";
 import { RequestButtons } from "@/features/task/request-buttons";
-import { currentStepOf } from "@/features/task/step-status";
+import { currentStepOf, divergenceOf, editorStepOf } from "@/features/task/step-status";
 import { useBornStatus } from "@/features/task/useBornStatus";
 import { useFocusAfterApproveRest } from "@/features/task/useFocusAfterApproveRest";
 import { useTaskRequest } from "@/features/task/useTaskRequest";
@@ -47,11 +47,15 @@ import {
 function run(button: TaskRequestButton, task: TaskSummary, edited: PrDraft | null): Promise<void> {
   const taskId = task.id;
   const pr = task.pr;
+  // The step on screen is the one a step button acts on, and the conversation of the divergence the
+  // one its buttons name.
+  const stepNumber = currentStepOf(task)?.number ?? 0;
+  const stage = divergenceOf(task)?.stage ?? "";
   switch (button.action) {
     case "openInEditor":
-      return openInEditor(taskId);
+      return openInEditor(taskId, editorStepOf(task));
     case "approveStep":
-      return approveStep(taskId);
+      return approveStep(taskId, stepNumber);
     case "continue":
       return continueStage(taskId);
     case "approveDraft":
@@ -76,17 +80,17 @@ function run(button: TaskRequestButton, task: TaskSummary, edited: PrDraft | nul
     case "retrySession":
       return retry(taskId, button.stage ?? "");
     case "retryStep":
-      return retryStep(taskId);
+      return retryStep(taskId, stepNumber);
     case "retryPR":
       return retryPR(taskId);
     case "changePath":
       return changeClonePath(task.repositoryId);
     case "checkAgain":
-      return checkAgainTask(taskId);
+      return checkAgainTask(taskId, stage);
     case "askAgain":
-      return askAgainTask(taskId);
+      return askAgainTask(taskId, stage);
     case "adopt":
-      return adoptTask(taskId, button.choice ?? "");
+      return adoptTask(taskId, stage, button.choice ?? "");
     default:
       return Promise.resolve();
   }

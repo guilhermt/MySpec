@@ -639,8 +639,8 @@ func TestSeveralReportsAreADivergenceOfTheStepAndOneCanBeAdopted(t *testing.T) {
 	want := divergence.Facts{Pass: 1, Path: "step-reviews/1-review-1.md", Candidates: []string{"a-review.md", "b-review.md"}}
 	f.wantDivergence(t, session.StepReviewStage(1), divergence.KindReportsAmbiguous, want)
 
-	wantErrIs(t, f.service.Adopt(t.Context(), "task-1", "c-review.md"), flow.ErrNoCandidate)
-	if err := f.service.Adopt(t.Context(), "task-1", "b-review.md"); err != nil {
+	wantErrIs(t, f.service.Adopt(t.Context(), "task-1", f.dstage(), "c-review.md"), flow.ErrNoCandidate)
+	if err := f.service.Adopt(t.Context(), "task-1", f.dstage(), "b-review.md"); err != nil {
 		t.Fatalf("Adopt() = %v, want nil", err)
 	}
 	// The adopted file is the report, and it is clean: the step is committed.
@@ -660,7 +660,7 @@ func TestAskingForTheReportAgainRepeatsTheInstructionOnce(t *testing.T) {
 	f.service.Check("task-1")
 	f.waitStep(t, "task-1", 1, flow.StepDiverged)
 
-	if err := f.service.AskAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.AskAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("AskAgain() = %v, want nil", err)
 	}
 	tk, _ := f.tasks.Get("task-1")
@@ -694,7 +694,7 @@ func TestAskingForTheReportAgainTellsWhyItCantBeRead(t *testing.T) {
 	f.service.Check("task-1")
 	f.waitStep(t, "task-1", 1, flow.StepDiverged)
 
-	if err := f.service.AskAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.AskAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("AskAgain() = %v, want nil", err)
 	}
 	sent := f.sessions.sent()
@@ -713,7 +713,7 @@ func TestAFailedAskAgainKeepsTheDivergence(t *testing.T) {
 	f.waitStep(t, "task-1", 1, flow.StepDiverged)
 
 	f.sessions.failWith(errStart)
-	wantErrIs(t, f.service.AskAgain(t.Context(), "task-1"), errStart)
+	wantErrIs(t, f.service.AskAgain(t.Context(), "task-1", f.dstage()), errStart)
 	f.wantDivergence(t, session.StepReviewStage(1), divergence.KindReportMissing,
 		divergence.Facts{Pass: 1, Path: "step-reviews/1-review-1.md"})
 }
@@ -747,7 +747,7 @@ func TestTakingTheReviewBackEndsTheDivergenceOfTheReport(t *testing.T) {
 	f.service.Check("task-1")
 	f.waitStep(t, "task-1", 1, flow.StepDiverged)
 
-	if err := f.service.ReviewStepMyself(t.Context(), "task-1"); err != nil {
+	if err := f.service.ReviewStepMyself(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ReviewStepMyself() = %v, want nil", err)
 	}
 	f.wantNoDivergence(t)
@@ -947,7 +947,7 @@ func TestACommitAfterACleanReportThatDoesNotHappenIsADivergenceOfTheStep(t *test
 	f.service.Check("task-1")
 	f.waitStep(t, "task-1", 1, flow.StepDiverged)
 
-	want := divergence.Facts{Branch: "task-1", Commit: task.ShortSHA(startCommit), Files: 2, All: true}
+	want := divergence.Facts{Branch: "task-1_step-1", Commit: task.ShortSHA(startCommit), Files: 2, All: true}
 	f.wantDivergence(t, session.StepStage(1), divergence.KindCommitMissing, want)
 	// The review stays under the agent: no fallback is recorded.
 	if calls := f.tasks.recorded(); slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, "stepFallback:") }) {
@@ -958,7 +958,7 @@ func TestACommitAfterACleanReportThatDoesNotHappenIsADivergenceOfTheStep(t *test
 	}
 
 	// Asking again sends the same commit-all instruction and ends the divergence.
-	if err := f.service.AskAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.AskAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("AskAgain() = %v, want nil", err)
 	}
 	f.wantNoDivergence(t)
@@ -1041,7 +1041,7 @@ func TestReviewStepMyselfInterruptsAPassUnderWay(t *testing.T) {
 		Stage: session.StepReviewStage(1), Status: session.StatusWorking, TurnRunning: true,
 	})
 
-	if err := f.service.ReviewStepMyself(t.Context(), "task-1"); err != nil {
+	if err := f.service.ReviewStepMyself(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ReviewStepMyself() = %v, want nil", err)
 	}
 
@@ -1067,7 +1067,7 @@ func TestReviewStepMyselfLeavesAReviewerAtRestAlone(t *testing.T) {
 		Stage: session.StepStage(1), Status: session.StatusWorking, TurnRunning: true,
 	})
 
-	if err := f.service.ReviewStepMyself(t.Context(), "task-1"); err != nil {
+	if err := f.service.ReviewStepMyself(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ReviewStepMyself() = %v, want nil", err)
 	}
 
@@ -1119,7 +1119,7 @@ func TestReviewStepMyselfIsRefusedOutsideTheAgentReview(t *testing.T) {
 			implementing(f, "task-1", twoStepPlan())
 			f.tasks.setStepRun("task-1", tc.run)
 
-			wantErrIs(t, f.service.ReviewStepMyself(t.Context(), "task-1"), flow.ErrNoAgentReview)
+			wantErrIs(t, f.service.ReviewStepMyself(t.Context(), "task-1", 1), flow.ErrNoAgentReview)
 			f.wantTaskCalls(t)
 		})
 	}
@@ -1137,7 +1137,7 @@ func TestApprovingAStepUnderAgentReviewIsRefused(t *testing.T) {
 	f.sessions.setSummary("task-1", session.Summary{Stage: session.StepStage(1), Status: session.StatusWaiting, Idle: true})
 
 	// Everything is staged, and still only a clean report gets the step committed.
-	wantErrIs(t, f.service.ApproveStep(t.Context(), "task-1"), flow.ErrAgentReviewing)
+	wantErrIs(t, f.service.ApproveStep(t.Context(), "task-1", 1), flow.ErrAgentReviewing)
 	f.wantTaskCalls(t)
 	f.wantCalls(t)
 }
@@ -1148,7 +1148,7 @@ func TestDiscardStepThrowsTheReviewAway(t *testing.T) {
 	f := newFixture(t)
 	underAgentReview(t, f)
 
-	if err := f.service.DiscardStep(t.Context(), "task-1", false); err != nil {
+	if err := f.service.DiscardStep(t.Context(), "task-1", 1, false); err != nil {
 		t.Fatalf("DiscardStep() = %v, want nil", err)
 	}
 

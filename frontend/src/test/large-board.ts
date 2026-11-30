@@ -158,6 +158,7 @@ function task(of: BoardCard): TaskSummary {
     hasOneShot: false,
     steps: [],
     currentStep: 0,
+    activeSteps: [],
     pr: null,
     planProblems: [],
     situations: [],

@@ -53,7 +53,7 @@ describe("DiscardStepDialog", () => {
     expect(await screen.findByRole("checkbox", { name: "Also clean the worktree" })).toBeChecked();
     await user.click(screen.getByRole("button", { name: "Discard step" }));
 
-    expect(api.discardStep).toHaveBeenCalledWith("task-1", true);
+    expect(api.discardStep).toHaveBeenCalledWith("task-1", 3, true);
   });
 
   it("leaves the worktree alone when the user unchecks the box", async () => {
@@ -63,7 +63,7 @@ describe("DiscardStepDialog", () => {
     await user.click(await screen.findByRole("checkbox", { name: "Also clean the worktree" }));
     await user.click(screen.getByRole("button", { name: "Discard step" }));
 
-    expect(api.discardStep).toHaveBeenCalledWith("task-1", false);
+    expect(api.discardStep).toHaveBeenCalledWith("task-1", 3, false);
   });
 
   it("counts the uncommitted files in the description of the box, which changes with it", async () => {
@@ -116,7 +116,7 @@ describe("DiscardStepDialog", () => {
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Discard step" }));
 
-    expect(api.discardStep).toHaveBeenCalledWith("task-1", true);
+    expect(api.discardStep).toHaveBeenCalledWith("task-1", 3, true);
   });
 
   it("asks nothing of git for a task without a worktree", async () => {
@@ -292,7 +292,7 @@ describe("DiscardStepDialog", () => {
     expect(within(list).queryByText(/Other step/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Stop and discard" }));
 
-    await waitFor(() => expect(api.discardStep).toHaveBeenCalledWith("task-1", true));
+    await waitFor(() => expect(api.discardStep).toHaveBeenCalledWith("task-1", 3, true));
     expect(api.stopTasks).toHaveBeenCalledWith("task-1", "step:3", ["a"]);
   });
 });

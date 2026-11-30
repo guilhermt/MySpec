@@ -525,8 +525,8 @@ func TestDeleteReportsWhatGitCouldNotRemove(t *testing.T) {
 		Branch:    "task-1", BranchKept: true,
 		BranchError: "git branch -D: permission denied",
 	}
-	if result.Leftover == nil || *result.Leftover != want {
-		t.Errorf("leftover = %+v, want %+v", result.Leftover, want)
+	if len(result.Leftovers) != 1 || result.Leftovers[0] != want {
+		t.Errorf("leftovers = %+v, want %+v", result.Leftovers, want)
 	}
 	// A directory git could not take back never keeps the task in the app.
 	if _, ok := f.tasks.Get("task-1"); ok {

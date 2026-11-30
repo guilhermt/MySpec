@@ -166,6 +166,7 @@ export type {
     Step,
     StepBlock,
     StepReport,
+    StepWorktreePreview,
     TaskCard,
     TaskConversation,
     TaskStageModel,

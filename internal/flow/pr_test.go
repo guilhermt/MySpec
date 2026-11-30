@@ -94,7 +94,7 @@ func startPR(t *testing.T, f *fixture, plan task.Plan) {
 	f.waitStepSession(t, "task-1", last.Number)
 	f.sessions.goIdle("task-1")
 
-	if err := f.service.ApproveStep(t.Context(), "task-1"); err != nil {
+	if err := f.service.ApproveStep(t.Context(), "task-1", last.Number); err != nil {
 		t.Fatalf("ApproveStep() = %v, want nil", err)
 	}
 	f.reviews.setSnapshot(review.Snapshot{Head: commitSHA})

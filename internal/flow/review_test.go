@@ -211,19 +211,6 @@ func TestABlockedStepIsNotTheUsersToReview(t *testing.T) {
 	})
 }
 
-func TestATaskWithEveryStepCommittedIsWatchedNoMore(t *testing.T) {
-	t.Parallel()
-
-	f := newFixture(t)
-	implementing(f, "task-1", plan())
-	f.tasks.setRun("task-1", task.StepRun{Number: 1, Status: task.StepDone, CommitSHA: "2222222"})
-
-	f.service.Check("task-1")
-	waitFor(t, "the review of task-1 to be forgotten", func() bool {
-		return slices.Contains(f.reviews.reviewCalls(), "forget:task-1")
-	})
-}
-
 func TestTearingDownTheStepsForgetsTheReview(t *testing.T) {
 	t.Parallel()
 
@@ -245,7 +232,7 @@ func TestTheReviewOfAStepIsKeyedByItsTask(t *testing.T) {
 
 	f := newFixture(t)
 	readyToApprove(t, f, twoStepPlan(), staged(3, 3))
-	if err := f.service.ApproveStep(t.Context(), "task-1"); err != nil {
+	if err := f.service.ApproveStep(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ApproveStep() = %v, want nil", err)
 	}
 

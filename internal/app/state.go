@@ -110,7 +110,7 @@ func (a *App) snapshot() bindings.State {
 	}
 	for i := range state.Tasks {
 		state.Tasks[i].Running = bindings.RunningOf(state.Tasks[i].ID, summaries)
-		state.Tasks[i].Divergence = bindings.FromDivergence(taskDivergence(a.divergences.List(state.Tasks[i].ID)))
+		state.Tasks[i].Divergence = bindings.FromDivergence(prDivergence(a.divergences.List(state.Tasks[i].ID)))
 	}
 	for i := range state.Reviews {
 		state.Reviews[i].Running = bindings.RunningOf(state.Reviews[i].ID, summaries)
@@ -253,14 +253,15 @@ func (a *App) reviewDivergence(id string) *divergence.Divergence {
 	return a.divergenceAt(id, session.ReviewStage)
 }
 
-// taskDivergence is the divergence of a task that the task list carries: the
-// oldest it has open, which is the only one while the task runs one step at a
-// time.
-func taskDivergence(list []divergence.Divergence) (divergence.Divergence, bool) {
-	if len(list) == 0 {
-		return divergence.Divergence{}, false
+// prDivergence is the divergence of the PR stage of a task, the first one open
+// in one of its three conversations; the steps carry their own.
+func prDivergence(list []divergence.Divergence) (divergence.Divergence, bool) {
+	for _, d := range list {
+		if d.Stage == session.PRStage || d.Stage == session.PRReviewStage || d.Stage == session.PRFixStage {
+			return d, true
+		}
 	}
-	return list[0], true
+	return divergence.Divergence{}, false
 }
 
 // state is the snapshot the frontend asks for. It takes the lock a publish

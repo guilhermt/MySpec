@@ -154,7 +154,7 @@ func (s *Service) advance(ctx context.Context, t task.Task) error {
 	if !next.HasSession() {
 		// Implementation has no conversation of its own: its first step does.
 		if next == task.StageImplementation {
-			return s.beginStep(ctx, moved)
+			return s.startReleased(ctx, moved)
 		}
 		return nil
 	}
@@ -343,8 +343,8 @@ func (s *Service) Close() {
 	s.mu.Lock()
 	s.closed = true
 	for _, l := range s.locks {
-		if l.cancel != nil {
-			l.cancel()
+		for _, p := range l.prepares {
+			p.cancel()
 		}
 		if l.pr != nil && l.pr.cancel != nil {
 			l.pr.cancel()
@@ -370,7 +370,7 @@ func (s *Service) lockOf(id string) *taskLock {
 
 	l, ok := s.locks[id]
 	if !ok {
-		l = &taskLock{}
+		l = &taskLock{prepares: map[int]*prepareWork{}, retryMerge: map[int]bool{}}
 		s.locks[id] = l
 	}
 	return l

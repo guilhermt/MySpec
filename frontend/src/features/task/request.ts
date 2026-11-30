@@ -10,6 +10,7 @@ import {
 import { canCloseTask, closeHint, draftAtHand } from "@/features/task/pr-status";
 import {
   currentStepOf,
+  divergenceOf,
   hasStepSession,
   reviewCountLabel,
   stepStage,
@@ -552,7 +553,8 @@ function barOf(
     case "ready_to_continue":
       return continueBar(task);
     case "divergence": {
-      const { divergence, pr } = task;
+      const divergence = divergenceOf(task);
+      const { pr } = task;
       if (divergence === null) {
         return null;
       }

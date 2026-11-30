@@ -41,6 +41,7 @@ type Tasks interface {
 	SetReviewMode(ctx context.Context, id string, mode reviewmode.Mode) (task.Task, error)
 	SetPRReviewMode(ctx context.Context, id string, mode reviewmode.Mode) (task.Task, error)
 	SetStepReviewMode(ctx context.Context, id string, number int, mode reviewmode.Mode) (task.Task, error)
+	SetPaused(ctx context.Context, id string, at time.Time) (task.Task, error)
 	ClearStepReviewMode(ctx context.Context, id string, number int) (task.Task, error)
 	RemoveArtifacts(ctx context.Context, id string, from task.Stage) error
 	PRRun(id string) (task.PRRun, bool)
@@ -86,6 +87,7 @@ type Sessions interface {
 	CloseTask(ctx context.Context, taskID string) error
 	DiscardTask(ctx context.Context, taskID string) error
 	ForgetTask(taskID string)
+	Pause(ctx context.Context, k session.Key) error
 	Resume(ctx context.Context, k session.Key) error
 	Interrupt(ctx context.Context, k session.Key) error
 	SetChoice(ctx context.Context, k session.Key, c models.Choice) error
@@ -136,12 +138,19 @@ type GH interface {
 // Worktrees is what the flow needs from internal/worktree.
 type Worktrees interface {
 	Get(taskID string) (worktree.Worktree, bool)
+	GetStep(taskID string, number int) (worktree.Worktree, bool)
+	Steps(taskID string) []worktree.Worktree
 	Base(ctx context.Context, wt worktree.Worktree) (string, error)
 	Merged(ctx context.Context, wt worktree.Worktree, base string) (bool, error)
 	Ahead(ctx context.Context, wt worktree.Worktree, base string) (int, error)
 	Ensure(
 		ctx context.Context, t task.Task, repo repository.Repository, onPhase func(worktree.Phase),
 	) (worktree.Worktree, error)
+	EnsureStep(
+		ctx context.Context, t task.Task, repo repository.Repository, number int, onPhase func(worktree.Phase),
+	) (worktree.Worktree, error)
+	RemoveStep(ctx context.Context, taskID string, number int) error
+	Integrate(ctx context.Context, taskWT, place worktree.Worktree, startCommit string) (string, error)
 	Status(ctx context.Context, wt worktree.Worktree) (git.Status, error)
 	Commit(ctx context.Context, wt worktree.Worktree, rev string) (git.Commit, error)
 	Clean(ctx context.Context, wt worktree.Worktree) error
@@ -149,7 +158,7 @@ type Worktrees interface {
 	Pushed(ctx context.Context, wt worktree.Worktree, branch string) (bool, error)
 	Merging(ctx context.Context, wt worktree.Worktree) (bool, error)
 	Close(ctx context.Context, wt worktree.Worktree, base string, policy worktree.BranchPolicy) task.CloseResult
-	Purge(ctx context.Context, taskID string) (worktree.Leftover, bool)
+	Purge(ctx context.Context, taskID string) ([]worktree.Leftover, bool)
 	Remove(ctx context.Context, taskID string) error
 }
 
@@ -187,6 +196,8 @@ var (
 	ErrNotReady      = errors.New("flow: stage is not finished")
 	ErrInvalidTarget = errors.New("flow: stage cannot be reached from here")
 	ErrNotRevisiting = errors.New("flow: task is not revisiting a stage")
+	ErrPaused        = errors.New("flow: task is already paused")
+	ErrNotPaused     = errors.New("flow: task is not paused")
 )
 
 // Service is the state machine of every active task.
@@ -213,11 +224,14 @@ type Service struct {
 
 // taskLock serializes the work on one task and coalesces its pending checks.
 type taskLock struct {
-	mu        sync.Mutex
-	queued    bool
-	preparing bool               // a prepare goroutine exists for the task
-	cancel    context.CancelFunc // cancels it; nil when there is none
-	phase     Phase              // what that goroutine is doing
+	mu     sync.Mutex
+	queued bool
+	// prepares are the preparations under way, by step number.
+	prepares map[int]*prepareWork
+	// retryMerge lets the next evaluation try again the entry of a step whose
+	// commit git refused to bring onto the branch of the task: the user asked
+	// for it to be checked again.
+	retryMerge map[int]bool
 
 	// pr is the asynchronous work of the PR stage, while one is under way; the
 	// lock of the task is not held while it runs.
@@ -244,6 +258,13 @@ type taskLock struct {
 	// of the app, which tolerates one reading without checks, and how many
 	// readings without checks it saw.
 	checksWait checksWait
+}
+
+// prepareWork is the preparation of one step: the goroutine that makes its
+// place, and what it is doing.
+type prepareWork struct {
+	cancel context.CancelFunc
+	phase  Phase
 }
 
 // prWork is the goroutine that talks to git and to gh about the PR stage of a

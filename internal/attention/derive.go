@@ -2,6 +2,7 @@ package attention
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/guilhermt/myspec/internal/divergence"
@@ -120,28 +121,26 @@ func divergenceWhere(list []divergence.Divergence, match func(stage string) bool
 }
 
 // stepSituations are the situations of a task in implementation, the ones of
-// its current step, the one that runs or runs next: the step and its reviewer
-// are places of their own, each with one situation at most.
+// its active steps: the step and its reviewer are places of their own, each
+// with one situation at most.
 func stepSituations(in Input) []Found {
-	index := flow.CurrentIndex(in.Steps)
-	if index < 0 {
-		return nil
-	}
-	step := in.Steps[index]
 	var situations []Found
-	n := step.Step.Number
-	if found, ok := stepSituation(in.Task, step, in.Sessions,
-		divergenceWhere(in.Divergences, func(stage string) bool { return stage == session.StepStage(n) })); ok {
-		situations = append(situations, found)
-	}
-	if found, ok := reviewerSituation(in.Task, step,
-		divergenceWhere(in.Divergences, func(stage string) bool { return stage == session.StepReviewStage(n) })); ok {
-		situations = append(situations, found)
+	for _, n := range flow.ActiveNumbers(in.Steps) {
+		index := slices.IndexFunc(in.Steps, func(st flow.StepState) bool { return st.Step.Number == n })
+		step := in.Steps[index]
+		if found, ok := stepSituation(in.Task, step, in.Sessions,
+			divergenceWhere(in.Divergences, func(stage string) bool { return stage == session.StepStage(n) })); ok {
+			situations = append(situations, found)
+		}
+		if found, ok := reviewerSituation(in.Task, step,
+			divergenceWhere(in.Divergences, func(stage string) bool { return stage == session.StepReviewStage(n) })); ok {
+			situations = append(situations, found)
+		}
 	}
 	return situations
 }
 
-// stepSituation is the situation of the current step of a task in
+// stepSituation is the situation of an active step of a task in
 // implementation, in the conversation that implements it.
 func stepSituation(
 	t task.Task, step flow.StepState, sessions map[session.Key]session.Summary, d *divergence.Divergence,

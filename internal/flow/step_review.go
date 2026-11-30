@@ -125,7 +125,7 @@ func (s *Service) openStepReviewer(
 	}
 }
 
-// evaluateAgentReview drives the agent review of the current step of a task
+// evaluateAgentReview drives the agent review of a step of a task
 // once its implementer rests: it asks for a pass, or acts on the report a pass
 // left behind. A reviewer that works, asks, is paused or failed is where the
 // step waits, and so is a turn of the implementer that failed, and a divergence
@@ -207,12 +207,12 @@ func stepReportName(number, pass int) string {
 // it is when the app asks for it the first time, and a send that fails brings
 // the divergence back. The caller holds the lock of the task.
 func (s *Service) askStepReportAgain(ctx context.Context, d divergence.Divergence) error {
-	t, step, run, err := s.currentStepOf(d.ItemID)
+	number, _ := session.ParseStepReviewStage(d.Stage)
+	t, step, run, err := s.activeStepOf(d.ItemID, number)
 	if err != nil {
 		return err
 	}
-	if run == nil || run.Status != task.StepStarted || d.Stage != session.StepReviewStage(step.Number) ||
-		run.ReviewPass <= run.ReportedPass {
+	if run == nil || run.Status != task.StepStarted || run.ReviewPass <= run.ReportedPass {
 		return fmt.Errorf("ask again about step %d of task %s: %w", step.Number, d.ItemID, ErrStepNotStarted)
 	}
 	pass := run.ReviewPass
@@ -382,15 +382,15 @@ func (s *Service) fallBack(ctx context.Context, id string, number int, reason ta
 	return nil
 }
 
-// ReviewStepMyself takes the review of the current step of a task back from
-// the agent: the user reviews it from here on, and a pass under way is cut
-// short without a report.
-func (s *Service) ReviewStepMyself(ctx context.Context, id string) error {
+// ReviewStepMyself takes the review of a step of a task back from the agent:
+// the user reviews it from here on, and a pass under way is cut short without a
+// report.
+func (s *Service) ReviewStepMyself(ctx context.Context, id string, number int) error {
 	l := s.lockOf(id)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	t, step, run, err := s.currentStepOf(id)
+	t, step, run, err := s.activeStepOf(id, number)
 	if err != nil {
 		return err
 	}

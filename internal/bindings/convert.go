@@ -257,7 +257,7 @@ func FromTasks(
 		if found, ok := worktrees(t.ID); ok {
 			wt = found
 		}
-		summary := summaries[taskSessionKey(t, states)]
+		summary := summaries[taskSessionKey(t, states, situations[t.ID])]
 		if summary.Status == "" {
 			summary.Status = session.StatusWaiting
 		}
@@ -286,7 +286,7 @@ func FromTasks(
 			RetryReason:          summary.RetryReason,
 			TurnFailed:           summary.TurnFailed,
 			TurnStartedAt:        turnStart(summary),
-			PausedAt:             pausedAt(summary),
+			PausedAt:             taskPausedAt(t, summary),
 			ActionLabel:          summary.ActionLabel,
 			ActionTarget:         summary.ActionTarget,
 			ContextPercent:       summary.ContextPercent,
@@ -296,7 +296,8 @@ func FromTasks(
 			HasTechSpec:          a.TechSpec,
 			HasOneShot:           a.OneShot,
 			Steps:                fromSteps(states),
-			CurrentStep:          currentStep(states),
+			CurrentStep:          openingStep(states, situations[t.ID]),
+			ActiveSteps:          flow.ActiveNumbers(states),
 			PR:                   fromPullRequest(prPointer),
 			PlanProblems:         fromProblems(a.Plan.Problems),
 			Situations:           fromSituations(situations[t.ID]),
@@ -324,16 +325,26 @@ func fromConversations(list []session.Conversation) []TaskConversation {
 	return out
 }
 
+// taskPausedAt is when the task is paused: in implementation the pause of the
+// task, which holds every step; in the other stages the one of the session the
+// task shows.
+func taskPausedAt(t task.Task, summary session.Summary) string {
+	if t.Stage == task.StageImplementation {
+		return timeOrEmpty(t.PausedAt)
+	}
+	return pausedAt(summary)
+}
+
 // taskSessionKey is the session the task screen shows: the one of the stage
-// the task is in, which in the implementation stage is the step that runs. The
+// the task is in, which in the implementation stage is the step it opens on. The
 // PR stage has none of its own — its conversations belong to the pull request —
 // and its fields stay empty.
-func taskSessionKey(t task.Task, states []flow.StepState) session.Key {
+func taskSessionKey(t task.Task, states []flow.StepState, situations []attention.Situation) session.Key {
 	switch t.Stage {
 	case task.StagePR:
 		return session.Key{TaskID: t.ID}
 	case task.StageImplementation:
-		number := currentStep(states)
+		number := openingStep(states, situations)
 		if number == 0 {
 			return session.Key{TaskID: t.ID}
 		}
@@ -584,41 +595,45 @@ func FromDeletePreview(preview flow.DeletePreview) DeletePreview {
 	if pr := preview.PR; pr != nil {
 		converted.PR = &PRPreview{Number: pr.Number, URL: pr.URL, State: string(pr.State)}
 	}
+	converted.Steps = make([]StepWorktreePreview, len(preview.Steps))
+	for i, place := range preview.Steps {
+		converted.Steps[i] = StepWorktreePreview{Step: place.Step, Path: place.Path, Files: place.Files, Error: place.Err}
+	}
 	return converted
 }
 
-// FromDeleteResult converts what a deletion left on disk, keeping nil when git
-// removed everything.
+// FromDeleteResult converts what a deletion left on disk, one entry for each
+// worktree git could not remove.
 func FromDeleteResult(result flow.DeleteResult) DeleteResult {
-	if result.Leftover == nil {
-		return DeleteResult{}
-	}
-	left := result.Leftover
-	converted := &Leftover{RepoPath: left.RepoPath}
-	if left.Path != "" {
-		converted.Worktree = &LeftoverWorktree{
-			Path: left.Path, Kept: left.PathKept, Error: left.PathError,
-			Registered: left.PathRegistered, Locked: left.PathLocked,
+	converted := DeleteResult{Leftovers: make([]Leftover, 0, len(result.Leftovers))}
+	for _, left := range result.Leftovers {
+		item := Leftover{RepoPath: left.RepoPath}
+		if left.Path != "" {
+			item.Worktree = &LeftoverWorktree{
+				Path: left.Path, Kept: left.PathKept, Error: left.PathError,
+				Registered: left.PathRegistered, Locked: left.PathLocked,
+			}
 		}
+		if left.Branch != "" {
+			item.Branch = &LeftoverBranch{Name: left.Branch, Kept: left.BranchKept, Error: left.BranchError}
+		}
+		converted.Leftovers = append(converted.Leftovers, item)
 	}
-	if left.Branch != "" {
-		converted.Branch = &LeftoverBranch{Name: left.Branch, Kept: left.BranchKept, Error: left.BranchError}
-	}
-	return DeleteResult{Leftover: converted}
+	return converted
 }
 
-// FromReviewLeftover converts what deleting a review left on disk, keeping nil
-// when git removed everything.
+// FromReviewLeftover converts what deleting a review left on disk, with no
+// entry when git removed everything.
 func FromReviewLeftover(left reviewflow.Leftover) DeleteResult {
 	if left.WorktreePath == "" {
-		return DeleteResult{}
+		return DeleteResult{Leftovers: []Leftover{}}
 	}
-	return DeleteResult{Leftover: &Leftover{
+	return DeleteResult{Leftovers: []Leftover{{
 		RepoPath: left.RepoPath,
 		Worktree: &LeftoverWorktree{
 			Path: left.WorktreePath, Kept: true, Error: left.Error, Registered: left.Registered, Locked: left.Locked,
 		},
-	}}
+	}}}
 }
 
 // fromPRBlock converts why the pull request of a task cannot go on, keeping nil
@@ -722,6 +737,7 @@ func fromSteps(states []flow.StepState) []Step {
 			Phase:        string(state.Phase),
 			Block:        fromBlock(state.Block),
 			WorktreePath: state.WorktreePath,
+			Branch:       state.Branch,
 
 			Review:        fromReview(state.Review),
 			CommitSHA:     state.CommitSHA,
@@ -741,9 +757,20 @@ func fromSteps(states []flow.StepState) []Step {
 			ReviewRound:        state.ReviewRound,
 			Reports:            fromStepReports(state.Reports),
 			Reviewer:           fromAgentSession(state.ReviewerStage, state.Reviewer),
+			Implementer:        fromAgentSession(state.ImplementerStage, state.Implementer),
+			Divergence:         fromStepDivergence(state.Divergence),
+			Conflicts:          names(state.Conflicts),
 		}
 	}
 	return converted
+}
+
+// fromStepDivergence converts the divergence of a step, keeping nil for none.
+func fromStepDivergence(d *divergence.Divergence) *Divergence {
+	if d == nil {
+		return nil
+	}
+	return FromDivergence(*d, true)
 }
 
 // fromStepReports converts the passes of the agent review of a step, always
@@ -814,11 +841,39 @@ func fromBlock(block *task.StepBlock) *StepBlock {
 	return &StepBlock{Reason: string(block.Reason), Detail: block.Detail, Files: block.Files}
 }
 
-// currentStep is the number of the step that runs or runs next. It is 0 for a
-// task with no steps and for one whose steps are all committed.
-func currentStep(states []flow.StepState) int {
-	if i := flow.CurrentIndex(states); i >= 0 {
-		return states[i].Step.Number
+// openingStep is the step the task screen opens on when the user picked none:
+// the step of the oldest situation that belongs to a step or to its reviewer,
+// else the active step with the lowest number, else the first step not done
+// whose dependencies are done; 0 for a task with no steps and for one whose
+// steps are all committed.
+func openingStep(states []flow.StepState, situations []attention.Situation) int {
+	var oldest *attention.Situation
+	for i := range situations {
+		place := situations[i].Place
+		if place.Kind != attention.PlaceStep && place.Kind != attention.PlaceStepReview {
+			continue
+		}
+		if oldest == nil || situations[i].StartedAt.Before(oldest.StartedAt) {
+			oldest = &situations[i]
+		}
+	}
+	if oldest != nil {
+		return oldest.Place.Step
+	}
+	if active := flow.ActiveNumbers(states); len(active) > 0 {
+		return active[0]
+	}
+	steps := make([]task.Step, len(states))
+	for i, state := range states {
+		steps[i] = state.Step
+	}
+	done := func(number int) bool {
+		return slices.ContainsFunc(states, func(state flow.StepState) bool {
+			return state.Step.Number == number && state.Status == flow.StepDone
+		})
+	}
+	if ready := task.ReadySteps(steps, done); len(ready) > 0 {
+		return steps[ready[0]].Number
 	}
 	return 0
 }
@@ -1731,7 +1786,7 @@ func FromDivergence(d divergence.Divergence, ok bool) *Divergence {
 	return &Divergence{
 		Stage: d.Stage, Kind: string(d.Kind), Branch: f.Branch, Base: f.Base, Commit: f.Commit,
 		Files: f.Files, All: f.All, Pass: f.Pass, Approved: f.Approved, Path: f.Path, Reason: f.Reason,
-		Candidates: names(f.Candidates), PRs: prs, StartedAt: startedAt,
+		Candidates: names(f.Candidates), PRs: prs, Conflicts: names(f.Conflicts), StartedAt: startedAt,
 	}
 }
 

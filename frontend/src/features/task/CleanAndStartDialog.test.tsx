@@ -64,7 +64,7 @@ describe("CleanAndStartDialog", () => {
 
     await user.click(await screen.findByRole("button", { name: "Clean and start" }));
 
-    expect(api.cleanAndStartStep).toHaveBeenCalledWith("task-1");
+    expect(api.cleanAndStartStep).toHaveBeenCalledWith("task-1", 5);
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 

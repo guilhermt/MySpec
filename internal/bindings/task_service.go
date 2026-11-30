@@ -399,7 +399,7 @@ func (s *TaskService) ContinueStage(taskID string) error {
 
 // RetryStep prepares a blocked step again, which is what the user asks for
 // after fixing whatever git complained about.
-func (s *TaskService) RetryStep(taskID string) error {
+func (s *TaskService) RetryStep(taskID string, step int) error {
 	s, err := s.late.resolve(s)
 	if err != nil {
 		return err
@@ -407,7 +407,7 @@ func (s *TaskService) RetryStep(taskID string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
 
-	if err := s.flow.RetryStep(ctx, taskID); err != nil {
+	if err := s.flow.RetryStep(ctx, taskID, step); err != nil {
 		return s.fail("RetryStep", err)
 	}
 	return nil
@@ -415,7 +415,7 @@ func (s *TaskService) RetryStep(taskID string) error {
 
 // CleanAndStartStep throws away every change of the worktree of a step blocked
 // by a dirty one and prepares it again.
-func (s *TaskService) CleanAndStartStep(taskID string) error {
+func (s *TaskService) CleanAndStartStep(taskID string, step int) error {
 	s, err := s.late.resolve(s)
 	if err != nil {
 		return err
@@ -423,15 +423,15 @@ func (s *TaskService) CleanAndStartStep(taskID string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
 
-	if err := s.flow.CleanAndStartStep(ctx, taskID); err != nil {
+	if err := s.flow.CleanAndStartStep(ctx, taskID, step); err != nil {
 		return s.fail("CleanAndStartStep", err)
 	}
 	return nil
 }
 
-// DiscardStep throws away the conversation of the current step and starts it
-// over, optionally cleaning its worktree first.
-func (s *TaskService) DiscardStep(taskID string, cleanWorktree bool) error {
+// DiscardStep throws away the conversation of a step and starts it over,
+// optionally cleaning its worktree first.
+func (s *TaskService) DiscardStep(taskID string, step int, cleanWorktree bool) error {
 	s, err := s.late.resolve(s)
 	if err != nil {
 		return err
@@ -439,7 +439,7 @@ func (s *TaskService) DiscardStep(taskID string, cleanWorktree bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
 
-	if err := s.flow.DiscardStep(ctx, taskID, cleanWorktree); err != nil {
+	if err := s.flow.DiscardStep(ctx, taskID, step, cleanWorktree); err != nil {
 		return s.fail("DiscardStep", err)
 	}
 	return nil
@@ -590,9 +590,8 @@ func (s *TaskService) ClearStepReviewMode(taskID string, step int) error {
 	return nil
 }
 
-// ReviewStepMyself takes the review of the current step of a task back from
-// the agent.
-func (s *TaskService) ReviewStepMyself(taskID string) error {
+// ReviewStepMyself takes the review of a step of a task back from the agent.
+func (s *TaskService) ReviewStepMyself(taskID string, step int) error {
 	s, err := s.late.resolve(s)
 	if err != nil {
 		return err
@@ -600,7 +599,7 @@ func (s *TaskService) ReviewStepMyself(taskID string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
 
-	if err := s.flow.ReviewStepMyself(ctx, taskID); err != nil {
+	if err := s.flow.ReviewStepMyself(ctx, taskID, step); err != nil {
 		return s.fail("ReviewStepMyself", err)
 	}
 	return nil
@@ -622,13 +621,14 @@ func (s *TaskService) ReviewPRMyself(taskID string) error {
 	return nil
 }
 
-// OpenInEditor opens the worktree of a task in the editor.
-func (s *TaskService) OpenInEditor(taskID string) error {
+// OpenInEditor opens the worktree of a step of a task in the editor; step 0 is
+// the worktree of the task.
+func (s *TaskService) OpenInEditor(taskID string, step int) error {
 	s, err := s.late.resolve(s)
 	if err != nil {
 		return err
 	}
-	worktree, err := s.worktreeOf(taskID)
+	worktree, err := s.worktreeOf(taskID, step)
 	if err != nil {
 		return s.fail("OpenInEditor", err)
 	}
@@ -638,18 +638,19 @@ func (s *TaskService) OpenInEditor(taskID string) error {
 	return nil
 }
 
-// worktreeOf is the worktree a call acts on: the one of the task.
-func (s *TaskService) worktreeOf(taskID string) (string, error) {
-	path := s.flow.WorktreePath(taskID)
+// worktreeOf is the worktree a call acts on: the place of a step, or the one of
+// the task with step 0.
+func (s *TaskService) worktreeOf(taskID string, step int) (string, error) {
+	path := s.flow.StepWorktreePath(taskID, step)
 	if path == "" {
 		return "", fmt.Errorf("worktree of task %s: %w", taskID, flow.ErrNoWorktree)
 	}
 	return path, nil
 }
 
-// ApproveStep approves the review of the current step of a task and asks the
-// agent to commit what is staged.
-func (s *TaskService) ApproveStep(taskID string) error {
+// ApproveStep approves the review of a step of a task and asks the agent to
+// commit what is staged.
+func (s *TaskService) ApproveStep(taskID string, step int) error {
 	s, err := s.late.resolve(s)
 	if err != nil {
 		return err
@@ -657,15 +658,15 @@ func (s *TaskService) ApproveStep(taskID string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
 
-	if err := s.flow.ApproveStep(ctx, taskID); err != nil {
+	if err := s.flow.ApproveStep(ctx, taskID, step); err != nil {
 		return s.fail("ApproveStep", err)
 	}
 	return nil
 }
 
 // CheckAgain reads the real state of a task again after the user sorted out
-// what the app found otherwise than it expected.
-func (s *TaskService) CheckAgain(taskID string) error {
+// what the app found otherwise than it expected in the conversation stage.
+func (s *TaskService) CheckAgain(taskID, stage string) error {
 	s, err := s.late.resolve(s)
 	if err != nil {
 		return err
@@ -673,15 +674,15 @@ func (s *TaskService) CheckAgain(taskID string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
 
-	if err := s.flow.CheckAgain(ctx, taskID); err != nil {
+	if err := s.flow.CheckAgain(ctx, taskID, stage); err != nil {
 		return s.fail("CheckAgain", err)
 	}
 	return nil
 }
 
-// AskAgain sends the agent the instruction the divergence of a task is about
-// once more.
-func (s *TaskService) AskAgain(taskID string) error {
+// AskAgain sends the agent the instruction the divergence of a conversation of
+// a task is about once more.
+func (s *TaskService) AskAgain(taskID, stage string) error {
 	s, err := s.late.resolve(s)
 	if err != nil {
 		return err
@@ -689,7 +690,7 @@ func (s *TaskService) AskAgain(taskID string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
 
-	if err := s.flow.AskAgain(ctx, taskID); err != nil {
+	if err := s.flow.AskAgain(ctx, taskID, stage); err != nil {
 		return s.fail("AskAgain", err)
 	}
 	return nil
@@ -698,7 +699,7 @@ func (s *TaskService) AskAgain(taskID string) error {
 // Adopt accepts what the app found in place of what it expected: choice is the
 // path of a candidate or the number of a pull request, "" when the divergence
 // has one way out.
-func (s *TaskService) Adopt(taskID, choice string) error {
+func (s *TaskService) Adopt(taskID, stage, choice string) error {
 	s, err := s.late.resolve(s)
 	if err != nil {
 		return err
@@ -706,20 +707,20 @@ func (s *TaskService) Adopt(taskID, choice string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
 	defer cancel()
 
-	if err := s.flow.Adopt(ctx, taskID, choice); err != nil {
+	if err := s.flow.Adopt(ctx, taskID, stage, choice); err != nil {
 		return s.fail("Adopt", err)
 	}
 	return nil
 }
 
-// OpenFileInEditor opens one file of the worktree of a task in the editor, in
-// the window of that worktree.
-func (s *TaskService) OpenFileInEditor(taskID, path string) error {
+// OpenFileInEditor opens one file of the worktree of a step of a task in the
+// editor, in the window of that worktree; step 0 is the worktree of the task.
+func (s *TaskService) OpenFileInEditor(taskID string, step int, path string) error {
 	s, err := s.late.resolve(s)
 	if err != nil {
 		return err
 	}
-	worktree, err := s.worktreeOf(taskID)
+	worktree, err := s.worktreeOf(taskID, step)
 	if err != nil {
 		return s.fail("OpenFileInEditor", err)
 	}
@@ -1001,6 +1002,38 @@ func (s *TaskService) Interrupt(taskID, stage string) error {
 	return nil
 }
 
+// PauseTask pauses a task in implementation: every session of its active steps
+// stops, and no step starts until ResumeTask.
+func (s *TaskService) PauseTask(taskID string) error {
+	s, err := s.late.resolve(s)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+	defer cancel()
+
+	if err := s.flow.PauseSteps(ctx, taskID); err != nil {
+		return s.fail("PauseTask", err)
+	}
+	return nil
+}
+
+// ResumeTask lifts the pause of a task in implementation: the sessions of its
+// active steps resume, and the steps released start.
+func (s *TaskService) ResumeTask(taskID string) error {
+	s, err := s.late.resolve(s)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+	defer cancel()
+
+	if err := s.flow.ResumeSteps(ctx, taskID); err != nil {
+		return s.fail("ResumeTask", err)
+	}
+	return nil
+}
+
 // Pause stops the process of a task and holds every message until Resume.
 func (s *TaskService) Pause(taskID, stage string) error {
 	s, err := s.late.resolve(s)
@@ -1224,6 +1257,8 @@ var userMessages = []struct {
 	{session.ErrNoAnswer, "Claude Code did not answer."},
 	{flow.ErrInvalidTarget, "This stage can't be reached from here."},
 	{flow.ErrNotRevisiting, "The task isn't revisiting a stage."},
+	{flow.ErrPaused, "The task is already paused."},
+	{flow.ErrNotPaused, "The task isn't paused."},
 	{flow.ErrNotReady, "Wait for the agent to finish and the document to be written."},
 	{flow.ErrNotImplementing, "The task isn't implementing."},
 	{flow.ErrNoStep, "The task has no step to run."},

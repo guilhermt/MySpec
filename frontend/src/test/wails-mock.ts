@@ -190,7 +190,7 @@ export const api = {
 
   createTask: vi.fn<(req: CreateTaskRequest) => Promise<string>>(() => Promise.resolve("task-1")),
   deleteTask: vi.fn<(taskId: string) => Promise<DeleteResult>>(() =>
-    Promise.resolve({ leftover: null }),
+    Promise.resolve({ leftovers: [] }),
   ),
   previewDelete: vi.fn<(taskId: string) => Promise<DeletePreview>>(() =>
     Promise.resolve(makeDeletePreview()),
@@ -215,6 +215,8 @@ export const api = {
   ),
   interrupt: vi.fn<(taskId: string, stage: string) => Promise<void>>(() => Promise.resolve()),
   pause: vi.fn<(taskId: string, stage: string) => Promise<void>>(() => Promise.resolve()),
+  pauseTask: vi.fn<(taskId: string) => Promise<void>>(() => Promise.resolve()),
+  resumeTask: vi.fn<(taskId: string) => Promise<void>>(() => Promise.resolve()),
   resume: vi.fn<(taskId: string, stage: string) => Promise<void>>(() => Promise.resolve()),
   retry: vi.fn<(taskId: string, stage: string) => Promise<void>>(() => Promise.resolve()),
   answerPermission: vi.fn<
@@ -240,9 +242,11 @@ export const api = {
   backToStage: vi.fn<(taskId: string, stage: TaskStage) => Promise<void>>(() => Promise.resolve()),
   discardStage: vi.fn<(taskId: string, stage: TaskStage) => Promise<void>>(() => Promise.resolve()),
   continueStage: vi.fn<(taskId: string) => Promise<void>>(() => Promise.resolve()),
-  retryStep: vi.fn<(taskId: string) => Promise<void>>(() => Promise.resolve()),
-  cleanAndStartStep: vi.fn<(taskId: string) => Promise<void>>(() => Promise.resolve()),
-  discardStep: vi.fn<(taskId: string, cleanWorktree: boolean) => Promise<void>>(() =>
+  retryStep: vi.fn<(taskId: string, step: number) => Promise<void>>(() => Promise.resolve()),
+  cleanAndStartStep: vi.fn<(taskId: string, step: number) => Promise<void>>(() =>
+    Promise.resolve(),
+  ),
+  discardStep: vi.fn<(taskId: string, step: number, cleanWorktree: boolean) => Promise<void>>(() =>
     Promise.resolve(),
   ),
   setStageModel: vi.fn<
@@ -266,9 +270,9 @@ export const api = {
   clearStepReviewMode: vi.fn<(taskId: string, step: number) => Promise<void>>(() =>
     Promise.resolve(),
   ),
-  reviewStepMyself: vi.fn<(taskId: string) => Promise<void>>(() => Promise.resolve()),
+  reviewStepMyself: vi.fn<(taskId: string, step: number) => Promise<void>>(() => Promise.resolve()),
   reviewPRMyself: vi.fn<(taskId: string) => Promise<void>>(() => Promise.resolve()),
-  approveStep: vi.fn<(taskId: string) => Promise<void>>(() => Promise.resolve()),
+  approveStep: vi.fn<(taskId: string, step: number) => Promise<void>>(() => Promise.resolve()),
   openPR: vi.fn<(taskId: string, title: string, body: string) => Promise<void>>(() =>
     Promise.resolve(),
   ),
@@ -288,14 +292,18 @@ export const api = {
   ),
   reviewAgain: vi.fn<(taskId: string) => Promise<void>>(() => Promise.resolve()),
   discardDraft: vi.fn<(taskId: string) => Promise<void>>(() => Promise.resolve()),
-  checkAgainTask: vi.fn<(taskId: string) => Promise<void>>(() => Promise.resolve()),
-  askAgainTask: vi.fn<(taskId: string) => Promise<void>>(() => Promise.resolve()),
-  adoptTask: vi.fn<(taskId: string, choice: string) => Promise<void>>(() => Promise.resolve()),
+  checkAgainTask: vi.fn<(taskId: string, stage: string) => Promise<void>>(() => Promise.resolve()),
+  askAgainTask: vi.fn<(taskId: string, stage: string) => Promise<void>>(() => Promise.resolve()),
+  adoptTask: vi.fn<(taskId: string, stage: string, choice: string) => Promise<void>>(() =>
+    Promise.resolve(),
+  ),
   retryPR: vi.fn<(taskId: string) => Promise<void>>(() => Promise.resolve()),
   refreshPR: vi.fn<(taskId: string) => Promise<void>>(() => Promise.resolve()),
   closeTask: vi.fn<(taskId: string) => Promise<void>>(() => Promise.resolve()),
-  openInEditor: vi.fn<(taskId: string) => Promise<void>>(() => Promise.resolve()),
-  openFileInEditor: vi.fn<(taskId: string, path: string) => Promise<void>>(() => Promise.resolve()),
+  openInEditor: vi.fn<(taskId: string, step: number) => Promise<void>>(() => Promise.resolve()),
+  openFileInEditor: vi.fn<(taskId: string, step: number, path: string) => Promise<void>>(() =>
+    Promise.resolve(),
+  ),
   openExternal: vi.fn<(url: string) => Promise<void>>(() => Promise.resolve()),
 
   refreshPullRequests: vi.fn<() => Promise<void>>(() => Promise.resolve()),
@@ -329,7 +337,7 @@ export const api = {
     Promise.resolve(),
   ),
   deleteReview: vi.fn<(id: string) => Promise<DeleteResult>>(() =>
-    Promise.resolve({ leftover: null }),
+    Promise.resolve({ leftovers: [] }),
   ),
   readReviewArtifact: vi.fn<(id: string, name: string) => Promise<string>>(() =>
     Promise.resolve("## Findings\n"),
@@ -964,6 +972,7 @@ export function makeTask(overrides: Partial<TaskSummary> = {}): TaskSummary {
     hasOneShot: false,
     steps: [],
     currentStep: 0,
+    activeSteps: [],
     pr: null,
     planProblems: [],
     situations: [],
@@ -997,6 +1006,7 @@ export function makeDivergence(overrides: Partial<Divergence> = {}): Divergence 
     reason: "",
     candidates: [],
     prs: [],
+    conflicts: [],
     startedAt: "2026-01-01T00:00:00Z",
     ...overrides,
   };
@@ -1059,7 +1069,7 @@ export function makeArchivedTask(overrides: Partial<ArchivedTask> = {}): Archive
 }
 
 export function makeDeletePreview(overrides: Partial<DeletePreview> = {}): DeletePreview {
-  return { worktree: null, branch: null, pr: null, ...overrides };
+  return { worktree: null, branch: null, pr: null, steps: [], ...overrides };
 }
 
 export function makeLeftover(overrides: Partial<Leftover> = {}): Leftover {
@@ -1100,6 +1110,7 @@ export function makeStep(overrides: Partial<Step> = {}): Step {
     phase: "",
     block: null,
     worktreePath: "",
+    branch: "",
     review: null,
     commitSha: "",
     commitSubject: "",
@@ -1116,6 +1127,9 @@ export function makeStep(overrides: Partial<Step> = {}): Step {
     reviewRound: 0,
     reports: [],
     reviewer: null,
+    implementer: null,
+    divergence: null,
+    conflicts: [],
     ...overrides,
   };
 }
@@ -2026,8 +2040,8 @@ export function resetWailsMock(): void {
   api.getArchived.mockImplementation(() =>
     Promise.resolve({ task: null, review: null, discussion: null }),
   );
-  api.deleteTask.mockImplementation(() => Promise.resolve({ leftover: null }));
-  api.deleteReview.mockImplementation(() => Promise.resolve({ leftover: null }));
+  api.deleteTask.mockImplementation(() => Promise.resolve({ leftovers: [] }));
+  api.deleteReview.mockImplementation(() => Promise.resolve({ leftovers: [] }));
   api.readReviewArtifact.mockImplementation(() => Promise.resolve("## Findings\n"));
   api.getTaskOutput.mockImplementation(() =>
     Promise.resolve({ text: "", lines: 0, truncated: false }),

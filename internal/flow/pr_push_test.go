@@ -128,7 +128,7 @@ func TestCheckingAgainAfterARefusedPushTriesItOnce(t *testing.T) {
 
 	// The remote takes the commit now.
 	f.worktrees.failPush(nil)
-	if err := f.service.CheckAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.CheckAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("CheckAgain() = %v, want nil", err)
 	}
 
@@ -213,7 +213,7 @@ func TestACommitTurnThatCommitsNothingAsksAgainWithTheCommitPrompt(t *testing.T)
 	f.wantDivergence(t, session.PRFixStage, divergence.KindCommitMissing, divergence.Facts{
 		Branch: "task-1", Commit: task.ShortSHA(startCommit), Files: 3,
 	})
-	if err := f.service.AskAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.AskAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("AskAgain() = %v, want nil", err)
 	}
 
@@ -240,7 +240,7 @@ func TestAskingForTheCommitAgainNeedsTheChangesStaged(t *testing.T) {
 		t.Fatalf("open divergence: %v", err)
 	}
 
-	wantErrIs(t, f.service.AskAgain(t.Context(), "task-1"), flow.ErrStepNotReady)
+	wantErrIs(t, f.service.AskAgain(t.Context(), "task-1", f.dstage()), flow.ErrStepNotReady)
 
 	if sent := f.sessions.sent(); len(sent) != 0 {
 		t.Errorf("sent = %q, want nothing", sent)
@@ -263,7 +263,7 @@ func TestAskingForTheCommitAgainInTheAgentReviewCommitsEverything(t *testing.T) 
 	f.service.Check("task-1")
 	f.waitDivergence(t, divergence.KindCommitMissing)
 
-	if err := f.service.AskAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.AskAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("AskAgain() = %v, want nil", err)
 	}
 
@@ -300,7 +300,7 @@ func TestANetworkFailureAfterARefusedPushShowsTheBlock(t *testing.T) {
 	f.waitPRStatus(t, "task-1", task.PRReviewing)
 
 	f.worktrees.failPush(errors.New("git: network is unreachable"))
-	if err := f.service.CheckAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.CheckAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("CheckAgain() = %v, want nil", err)
 	}
 

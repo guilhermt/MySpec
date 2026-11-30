@@ -6,8 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/guilhermt/myspec/internal/review"
-
 	"github.com/guilhermt/myspec/internal/session"
 	"github.com/guilhermt/myspec/internal/task"
 	"github.com/guilhermt/myspec/internal/worktree"
@@ -84,7 +82,7 @@ func (s *Service) closeWork(ctx context.Context, id string) {
 		s.log.Error("record closed task failed", "task", id, "error", err)
 		return
 	}
-	s.review.Forget(review.ItemKey(id))
+	s.review.ForgetItem(id)
 	s.log.Info("task closed", "task", id,
 		"worktree", string(result.Worktree.Outcome),
 		"branch", string(result.Branch.Outcome),
@@ -126,7 +124,7 @@ func closeResultWithoutWorktree(at time.Time) task.CloseResult {
 // The caller holds the lock of the task.
 func (s *Service) archive(ctx context.Context, t task.Task) {
 	s.abortPRWork(t.ID)
-	s.review.Forget(review.ItemKey(t.ID))
+	s.review.ForgetItem(t.ID)
 	if err := s.sessions.DiscardTask(ctx, t.ID); err != nil {
 		s.log.Error("discard sessions failed", "task", t.ID, "error", err)
 		return
@@ -148,6 +146,17 @@ type DeletePreview struct {
 	Worktree *WorktreePreview // nil when the task has none
 	Branch   *BranchPreview   // nil when the task has no worktree
 	PR       *PRPreview       // nil when no pull request stays on GitHub
+	// Steps are the places of the steps that stay behind, one per place the app
+	// has registered, by step.
+	Steps []StepWorktreePreview
+}
+
+// StepWorktreePreview is the place of a step and the work it holds.
+type StepWorktreePreview struct {
+	Step  int
+	Path  string
+	Files int    // changed files
+	Err   string // what git said when the place could not be read
 }
 
 // WorktreePreview is the worktree of the task and whether it holds work.
@@ -176,7 +185,7 @@ type PRPreview struct {
 
 // DeleteResult is what deleting a task left behind.
 type DeleteResult struct {
-	Leftover *worktree.Leftover // nil when git removed everything
+	Leftovers []worktree.Leftover // what git could not remove; empty when it removed everything, never nil
 }
 
 // PreviewDelete reads what deleting a task would destroy. It holds the lock of
@@ -208,6 +217,12 @@ func (s *Service) PreviewDelete(ctx context.Context, id string) (DeletePreview, 
 		}
 		branch := s.branchPreview(ctx, wt, run, hasRun)
 		preview.Branch = &branch
+	}
+	for _, place := range s.worktrees.Steps(id) {
+		status, err := s.worktrees.Status(ctx, place)
+		preview.Steps = append(preview.Steps, StepWorktreePreview{
+			Step: place.Step, Path: place.Path, Files: len(status.Changes), Err: errText(err),
+		})
 	}
 	if hasRun && run.PR.Number != 0 && run.Status != task.PRClosed {
 		preview.PR = &PRPreview{Number: run.PR.Number, URL: run.PR.URL, State: run.PR.State}

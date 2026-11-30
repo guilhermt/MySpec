@@ -50,23 +50,27 @@ func (s *Service) Close(ctx context.Context, wt Worktree, base string, policy Br
 	return result
 }
 
-// Purge removes the worktree of a task with its branch, whatever state they
-// are in, and forgets them. What git cannot remove is returned, never kept:
-// the task is going away and nothing here is worth stopping it over.
-func (s *Service) Purge(ctx context.Context, taskID string) (Leftover, bool) {
-	wt, ok := s.Get(taskID)
-	if !ok {
-		return Leftover{}, false
+// Purge removes the places of the steps of an item and then its worktree, each
+// with its branch, whatever state they are in, and forgets them. What git
+// cannot remove is returned, never kept: the task is going away and nothing
+// here is worth stopping it over.
+func (s *Service) Purge(ctx context.Context, itemID string) ([]Leftover, bool) {
+	var left []Leftover
+	targets := s.Steps(itemID)
+	if wt, ok := s.Get(itemID); ok {
+		targets = append(targets, wt)
 	}
-
-	left, kept := s.purge(ctx, wt)
-	if !kept {
-		return Leftover{}, false
+	for _, wt := range targets {
+		one, kept := s.purge(ctx, wt)
+		if !kept {
+			continue
+		}
+		s.log.Warn("worktree left behind",
+			"task", itemID, "step", wt.Step, "path", one.Path, "path_kept", one.PathKept, "path_error", one.PathError,
+			"branch", one.Branch, "branch_kept", one.BranchKept, "branch_error", one.BranchError)
+		left = append(left, one)
 	}
-	s.log.Warn("worktree left behind",
-		"task", taskID, "path", left.Path, "path_kept", left.PathKept, "path_error", left.PathError,
-		"branch", left.Branch, "branch_kept", left.BranchKept, "branch_error", left.BranchError)
-	return left, true
+	return left, len(left) > 0
 }
 
 // closeWorktree removes the folder of a worktree and, whatever came of it,

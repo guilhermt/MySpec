@@ -86,11 +86,21 @@ func slotOf(stage string) string {
 	return stage
 }
 
-// currentStep is the step the task is on, the one that runs or runs next; nil
-// when every step is done or there are none.
+// currentStep is the step the task is on: the active step with the lowest
+// number, else the first one not done; nil when every step is done or there are
+// none.
 func currentStep(steps []flow.StepState) *flow.StepState {
-	if i := flow.CurrentIndex(steps); i >= 0 {
-		return &steps[i]
+	if active := flow.ActiveNumbers(steps); len(active) > 0 {
+		for i := range steps {
+			if steps[i].Step.Number == active[0] {
+				return &steps[i]
+			}
+		}
+	}
+	for i := range steps {
+		if steps[i].Status != flow.StepDone {
+			return &steps[i]
+		}
 	}
 	return nil
 }

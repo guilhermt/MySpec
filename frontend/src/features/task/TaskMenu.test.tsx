@@ -46,7 +46,7 @@ describe("TaskMenu", () => {
     expect(item).toHaveTextContent("Ctrl+E");
     await user.click(item);
 
-    expect(api.openInEditor).toHaveBeenCalledWith("task-1");
+    expect(api.openInEditor).toHaveBeenCalledWith("task-1", 1);
   });
 
   it("takes the review back from the agent at once", async () => {
@@ -58,7 +58,7 @@ describe("TaskMenu", () => {
 
     await user.click(screen.getByRole("menuitem", { name: "Review myself" }));
 
-    expect(api.reviewStepMyself).toHaveBeenCalledWith("task-1");
+    expect(api.reviewStepMyself).toHaveBeenCalledWith("task-1", 1);
   });
 
   it("takes the review of the pull request back from the agent at once", async () => {

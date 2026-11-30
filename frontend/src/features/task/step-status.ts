@@ -1,11 +1,35 @@
 import type { SessionState } from "@/features/chat/session";
 import type { StatusTone } from "@/features/task/status";
-import type { Review, Step, TaskSummary } from "@/lib/wails";
+import type { Divergence, Review, Step, TaskSummary } from "@/lib/wails";
 import { asBlockReason, asReviewMode, asSessionStatus, asStepStatus } from "@/lib/wails";
 
 /** currentStepOf is the step that runs or runs next, null when there is none. */
 export function currentStepOf(task: TaskSummary): Step | null {
   return (task.steps ?? []).find((step) => step.number === task.currentStep) ?? null;
+}
+
+/**
+ * divergenceOf is the divergence the bar of a task shows: the one of the PR stage the task carries,
+ * or the one of the step on screen in the implementation.
+ */
+export function divergenceOf(task: TaskSummary): Divergence | null {
+  return task.divergence ?? currentStepOf(task)?.divergence ?? null;
+}
+
+/**
+ * editorStepOf is the step whose worktree the editor opens: the step on screen in the implementation,
+ * and 0, the worktree of the task, in the other stages.
+ */
+export function editorStepOf(task: TaskSummary): number {
+  return task.stage === "implementation" ? (currentStepOf(task)?.number ?? 0) : 0;
+}
+
+/** editorPathOf is the folder the editor opens for a task, "" when it has none yet. */
+export function editorPathOf(task: TaskSummary): string {
+  if (task.stage === "implementation") {
+    return currentStepOf(task)?.worktreePath ?? "";
+  }
+  return task.worktreePath;
 }
 
 /** stepStage is the session key of a step, the way the Go side names it. */

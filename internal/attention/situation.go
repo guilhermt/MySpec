@@ -110,8 +110,8 @@ type PlaceKind string
 // The places a situation can be in.
 const (
 	PlaceStage      PlaceKind = "stage"       // a planning stage
-	PlaceStep       PlaceKind = "step"        // the current step
-	PlaceStepReview PlaceKind = "step_review" // the conversation that reviews the current step
+	PlaceStep       PlaceKind = "step"        // a step
+	PlaceStepReview PlaceKind = "step_review" // the conversation that reviews a step
 	PlacePR         PlaceKind = "pr"          // the pull request of the task
 	PlacePRFix      PlaceKind = "pr_fix"      // the conversation of the implementer of the review of the pull request
 	PlaceReview     PlaceKind = "review"      // the review of a pull request, which is an item of its own

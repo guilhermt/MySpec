@@ -99,7 +99,7 @@ describe("TaskRequest", () => {
 
     await user.click(screen.getByRole("button", { name: "Approve" }));
 
-    expect(api.approveStep).toHaveBeenCalledWith("task-1");
+    expect(api.approveStep).toHaveBeenCalledWith("task-1", 1);
     expect(await screen.findByRole("button", { name: "Approving…" })).toHaveAttribute(
       "aria-busy",
       "true",
@@ -115,7 +115,7 @@ describe("TaskRequest", () => {
 
     await user.click(screen.getByRole("button", { name: "Open in VS Code" }));
 
-    expect(api.openInEditor).toHaveBeenCalledWith("task-1");
+    expect(api.openInEditor).toHaveBeenCalledWith("task-1", 1);
   });
 
   it("asks before discarding a step without changes", async () => {
@@ -319,7 +319,7 @@ describe("TaskRequest", () => {
 
     await user.click(screen.getByRole("button", { name: "Try again" }));
 
-    expect(api.retryStep).toHaveBeenCalledWith("task-1");
+    expect(api.retryStep).toHaveBeenCalledWith("task-1", 1);
   });
 
   it("changes the path of a missing clone", async () => {
@@ -352,7 +352,7 @@ describe("TaskRequest", () => {
     expect(dialog).toHaveTextContent("M src/app.ts");
     await user.click(within(dialog).getByRole("button", { name: "Clean and start" }));
 
-    expect(api.cleanAndStartStep).toHaveBeenCalledWith("task-1");
+    expect(api.cleanAndStartStep).toHaveBeenCalledWith("task-1", 1);
   });
 
   it("tries the blocked pull request again", async () => {
@@ -399,8 +399,8 @@ describe("TaskRequest", () => {
       await user.click(screen.getByRole("button", { name: "Check again" }));
       await user.click(screen.getByRole("button", { name: "Ask the agent again" }));
 
-      expect(api.checkAgainTask).toHaveBeenCalledWith("task-1");
-      expect(api.askAgainTask).toHaveBeenCalledWith("task-1");
+      expect(api.checkAgainTask).toHaveBeenCalledWith("task-1", "pr");
+      expect(api.askAgainTask).toHaveBeenCalledWith("task-1", "pr");
     });
 
     it("adopts the pull request the button names", async () => {
@@ -410,7 +410,7 @@ describe("TaskRequest", () => {
 
       await user.click(screen.getByRole("button", { name: "Adopt #14" }));
 
-      expect(api.adoptTask).toHaveBeenCalledWith("task-1", "14");
+      expect(api.adoptTask).toHaveBeenCalledWith("task-1", "pr", "14");
     });
 
     it("continues without changes with an empty choice", async () => {
@@ -424,7 +424,7 @@ describe("TaskRequest", () => {
 
       await user.click(screen.getByRole("button", { name: "Continue without changes" }));
 
-      expect(api.adoptTask).toHaveBeenCalledWith("task-1", "");
+      expect(api.adoptTask).toHaveBeenCalledWith("task-1", "pr_fix", "");
     });
 
     it("opens the pull request of the draft GitHub doesn't have", async () => {

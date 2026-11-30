@@ -83,16 +83,6 @@ func (s *Service) clearSlot(ctx context.Context, id, slot string, kinds ...diver
 	return nil
 }
 
-// taskDivergence is the divergence the user acts on: the oldest the task has
-// open.
-func (s *Service) taskDivergence(id string) (divergence.Divergence, bool) {
-	list := s.divergences.List(id)
-	if len(list) == 0 {
-		return divergence.Divergence{}, false
-	}
-	return list[0], true
-}
-
 // The ways the flow refuses to act on a divergence.
 var (
 	ErrNoDivergence = errors.New("flow: the item has no divergence")
@@ -148,15 +138,22 @@ func (s *Service) reopen(ctx context.Context, d divergence.Divergence) {
 	}
 }
 
-// CheckAgain reads the real state of a task again and evaluates it, which is
-// what the user asks for after sorting a divergence out by hand. It returns at
-// once.
-func (s *Service) CheckAgain(ctx context.Context, id string) error {
-	d, ok := s.taskDivergence(id)
+// CheckAgain reads the real state of the conversation a divergence belongs to
+// again and evaluates the task, which is what the user asks for after sorting a
+// divergence out by hand. It returns at once.
+func (s *Service) CheckAgain(ctx context.Context, id, stage string) error {
+	d, ok := s.divergences.Get(id, stage)
 	if !ok {
 		return fmt.Errorf("check task %s again: %w", id, ErrNoDivergence)
 	}
-	if _, ok := s.worktrees.Get(id); ok {
+	if number, isStep := stepNumberOf(stage); isStep {
+		s.review.Refresh(review.Key{Item: id, Step: number})
+		if d.Kind == divergence.KindMergeFailed {
+			// The branch of the task may take the commit now: the entry that was
+			// held is tried in the evaluation that follows.
+			s.setRetryMerge(id, number)
+		}
+	} else if _, ok := s.worktrees.Get(id); ok {
 		s.review.Refresh(review.ItemKey(id))
 	}
 	if t, ok := s.tasks.Get(id); ok && t.Stage == task.StagePR {
@@ -175,6 +172,15 @@ func (s *Service) CheckAgain(ctx context.Context, id string) error {
 	}
 	s.Check(id)
 	return nil
+}
+
+// stepNumberOf is the step a conversation of a step belongs to, from its stage:
+// the implementer or its reviewer.
+func stepNumberOf(stage string) (int, bool) {
+	if number, ok := session.ParseStepStage(stage); ok {
+		return number, true
+	}
+	return session.ParseStepReviewStage(stage)
 }
 
 // reopenPR tries the opening of a pull request again, with the draft the user
@@ -201,12 +207,12 @@ func (s *Service) reopenPR(ctx context.Context, id string) error {
 // AskAgain sends the agent the instruction of the divergence once more. The
 // state the instruction expects is recorded and the divergence ends before the
 // send, and a send that fails brings the divergence back.
-func (s *Service) AskAgain(ctx context.Context, id string) error {
+func (s *Service) AskAgain(ctx context.Context, id, stage string) error {
 	l := s.lockOf(id)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	d, ok := s.taskDivergence(id)
+	d, ok := s.divergences.Get(id, stage)
 	if !ok {
 		return fmt.Errorf("ask again in task %s: %w", id, ErrNoDivergence)
 	}
@@ -233,12 +239,12 @@ func (s *Service) AskAgain(ctx context.Context, id string) error {
 // Adopt accepts what the app found in place of what it expected. choice is the
 // path of a candidate, relative to the artifacts folder, or the number of a pull
 // request in text; "" is for the divergences with one way out.
-func (s *Service) Adopt(ctx context.Context, id, choice string) error {
+func (s *Service) Adopt(ctx context.Context, id, stage, choice string) error {
 	l := s.lockOf(id)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	d, ok := s.taskDivergence(id)
+	d, ok := s.divergences.Get(id, stage)
 	if !ok {
 		return fmt.Errorf("adopt in task %s: %w", id, ErrNoDivergence)
 	}

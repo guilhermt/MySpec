@@ -33,7 +33,7 @@ function StepConversation({ task, step, view }: StepConversationProps) {
   // The files are the step's, on both tabs.
   const fixed =
     stepFixedCardOf(step) === "files" ? (
-      <ChangedFilesCard taskId={task.id} review={step.review} />
+      <ChangedFilesCard taskId={task.id} step={step.number} review={step.review} />
     ) : undefined;
   // A tab is a conversation of its own: the scroll of one never carries over
   // to the other.

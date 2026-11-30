@@ -55,7 +55,7 @@ export function DiscardStepDialog({ task, step, open, onOpenChange }: DiscardSte
     setDiscarding(true);
     setRefusal(null);
     await stopTasksOf(task.id, ended);
-    const message = await discardStepInPlace(task.id, clean);
+    const message = await discardStepInPlace(task.id, step.number, clean);
     setDiscarding(false);
     if (message === null) {
       onOpenChange(false);

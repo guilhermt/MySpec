@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { panelTriggerId } from "@/components/system/AuxPanel";
 import { leaveSubagentConversation } from "@/features/chat/subagent-conversation";
 import { leaveEarlierConversation } from "@/features/task/earlier-conversation";
+import { editorPathOf, editorStepOf } from "@/features/task/step-status";
 import { focusRequest } from "@/lib/focus";
 import { layerOpen, modalOpen } from "@/lib/layers";
 import { openItemId } from "@/lib/locations";
@@ -59,8 +60,8 @@ function openItemInEditor(store: AppStore): void {
   const location = store.location;
   if (location.kind === "task") {
     const task = (store.app?.tasks ?? []).find((candidate) => candidate.id === location.id);
-    if (task !== undefined && task.worktreePath !== "") {
-      void openInEditor(task.id);
+    if (task !== undefined && editorPathOf(task) !== "") {
+      void openInEditor(task.id, editorStepOf(task));
     }
   } else if (location.kind === "review") {
     const review = (store.app?.reviews ?? []).find((candidate) => candidate.id === location.id);

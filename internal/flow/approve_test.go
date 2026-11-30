@@ -79,7 +79,7 @@ func TestAStepIsNotApprovedBeforeItIsWholeRead(t *testing.T) {
 			f.waitStepSession(t, "task-1", 1)
 			f.sessions.goIdle("task-1")
 
-			wantErrIs(t, f.service.ApproveStep(t.Context(), "task-1"), flow.ErrStepNotReady)
+			wantErrIs(t, f.service.ApproveStep(t.Context(), "task-1", 1), flow.ErrStepNotReady)
 			if sent := f.sessions.sent(); len(sent) != 0 {
 				t.Errorf("messages = %q, want none: nothing was approved", sent)
 			}
@@ -96,7 +96,7 @@ func TestAStepIsNotApprovedWhileTheAgentWorks(t *testing.T) {
 		Stage: session.StepStage(1), Status: session.StatusWorking, TurnRunning: true,
 	})
 
-	wantErrIs(t, f.service.ApproveStep(t.Context(), "task-1"), flow.ErrStepBusy)
+	wantErrIs(t, f.service.ApproveStep(t.Context(), "task-1", 1), flow.ErrStepBusy)
 
 	run, ok := f.tasks.stepRun("task-1", 1)
 	if !ok || run.Status != task.StepStarted {
@@ -112,7 +112,7 @@ func TestAStepThatHasNotStartedIsNotApproved(t *testing.T) {
 	implementing(f, "task-1", twoStepPlan())
 	f.tasks.setRun("task-1", task.StepRun{Number: 1, Status: task.StepPreparing})
 
-	wantErrIs(t, f.service.ApproveStep(t.Context(), "task-1"), flow.ErrStepNotStarted)
+	wantErrIs(t, f.service.ApproveStep(t.Context(), "task-1", 1), flow.ErrStepNotStarted)
 }
 
 func TestApprovingAStepSendsTheCommitPromptAsAMessageOfTheApp(t *testing.T) {
@@ -121,7 +121,7 @@ func TestApprovingAStepSendsTheCommitPromptAsAMessageOfTheApp(t *testing.T) {
 	f := newFixture(t)
 	readyToApprove(t, f, twoStepPlan(), staged(3, 3))
 
-	if err := f.service.ApproveStep(t.Context(), "task-1"); err != nil {
+	if err := f.service.ApproveStep(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ApproveStep() = %v, want nil", err)
 	}
 
@@ -156,7 +156,7 @@ func TestAnApprovalThatCannotBeSentLeavesTheStepWhereItWas(t *testing.T) {
 	readyToApprove(t, f, twoStepPlan(), staged(3, 3))
 	f.sessions.failWith(errStart)
 
-	wantErrIs(t, f.service.ApproveStep(t.Context(), "task-1"), errStart)
+	wantErrIs(t, f.service.ApproveStep(t.Context(), "task-1", 1), errStart)
 
 	// The button is still there for the user: the step is theirs again.
 	if state := f.stepState(t, "task-1", 1); state.Status != flow.StepReadyToApprove {
@@ -171,7 +171,7 @@ func TestApprovingAPausedTaskResumesItFirst(t *testing.T) {
 	readyToApprove(t, f, twoStepPlan(), staged(3, 3))
 	f.sessions.setSummary("task-1", session.Summary{Stage: session.StepStage(1), Status: session.StatusPaused})
 
-	if err := f.service.ApproveStep(t.Context(), "task-1"); err != nil {
+	if err := f.service.ApproveStep(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ApproveStep() = %v, want nil", err)
 	}
 
@@ -187,7 +187,7 @@ func TestAStepIsConcludedWhenItsBranchMovesAndTheNextOneIsPrepared(t *testing.T)
 
 	f := newFixture(t)
 	readyToApprove(t, f, twoStepPlan(), staged(3, 3))
-	if err := f.service.ApproveStep(t.Context(), "task-1"); err != nil {
+	if err := f.service.ApproveStep(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ApproveStep() = %v, want nil", err)
 	}
 
@@ -225,9 +225,9 @@ func TestAStepIsConcludedWhenItsBranchMovesAndTheNextOneIsPrepared(t *testing.T)
 	f.waitStep(t, "task-1", 2, flow.StepImplementing)
 	f.waitWorktreeCalls(
 		t,
-		"ensure:task-1:dev/web", "status:task-1:task-1",
-		"commit:task-1:"+commitSHA,
-		"ensure:task-1:dev/web", "status:task-1:task-1",
+		"ensure:task-1:dev/web", "ensureStep:task-1:1", "status:task-1:task-1_step-1",
+		"integrate:task-1:1:"+startCommit, "commit:task-1:"+commitSHA, "removeStep:task-1:1",
+		"ensure:task-1:dev/web", "ensureStep:task-1:2", "status:task-1:task-1_step-2",
 	)
 }
 
@@ -237,7 +237,7 @@ func TestAStepWhoseCommitCannotBeReadIsConcludedWithoutItsTime(t *testing.T) {
 	f := newFixture(t)
 	readyToApprove(t, f, twoStepPlan(), staged(3, 3))
 	f.worktrees.failCommits(errors.New("git log failed"))
-	if err := f.service.ApproveStep(t.Context(), "task-1"); err != nil {
+	if err := f.service.ApproveStep(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ApproveStep() = %v, want nil", err)
 	}
 
@@ -257,7 +257,7 @@ func TestTheLastStepOfAPlanIsConcludedWithNothingAfterIt(t *testing.T) {
 
 	f := newFixture(t)
 	readyToApprove(t, f, plan(), staged(3, 3))
-	if err := f.service.ApproveStep(t.Context(), "task-1"); err != nil {
+	if err := f.service.ApproveStep(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ApproveStep() = %v, want nil", err)
 	}
 
@@ -282,7 +282,7 @@ func TestACommitTurnThatEndsWithoutACommitIsADivergenceOfTheStep(t *testing.T) {
 
 	f := newFixture(t)
 	readyToApprove(t, f, twoStepPlan(), staged(3, 3))
-	if err := f.service.ApproveStep(t.Context(), "task-1"); err != nil {
+	if err := f.service.ApproveStep(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ApproveStep() = %v, want nil", err)
 	}
 
@@ -297,7 +297,7 @@ func TestACommitTurnThatEndsWithoutACommitIsADivergenceOfTheStep(t *testing.T) {
 		t.Errorf("review calls = %q, want the worktree read again", f.reviews.reviewCalls())
 	}
 	f.wantDivergence(t, session.StepStage(1), divergence.KindCommitMissing, divergence.Facts{
-		Branch: "task-1", Commit: task.ShortSHA(startCommit), Files: 3,
+		Branch: "task-1_step-1", Commit: task.ShortSHA(startCommit), Files: 3,
 	})
 	state := f.stepState(t, "task-1", 1)
 	if state.Divergence == nil || state.Review == nil {
@@ -310,7 +310,7 @@ func TestACommitTurnThatEndsWithoutACommitIsADivergenceOfTheStep(t *testing.T) {
 	}
 
 	// Approving again ends the divergence.
-	if err := f.service.ApproveStep(t.Context(), "task-1"); err != nil {
+	if err := f.service.ApproveStep(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ApproveStep() = %v, want nil", err)
 	}
 	f.wantNoDivergence(t)
@@ -321,14 +321,14 @@ func TestAskingForTheCommitAgainActsAsTheApprovalDid(t *testing.T) {
 
 	f := newFixture(t)
 	readyToApprove(t, f, twoStepPlan(), staged(3, 3))
-	if err := f.service.ApproveStep(t.Context(), "task-1"); err != nil {
+	if err := f.service.ApproveStep(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ApproveStep() = %v, want nil", err)
 	}
 	f.sessions.goIdle("task-1")
 	f.service.Check("task-1")
 	f.waitStep(t, "task-1", 1, flow.StepDiverged)
 
-	if err := f.service.AskAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.AskAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("AskAgain() = %v, want nil", err)
 	}
 	f.wantNoDivergence(t)
@@ -350,7 +350,7 @@ func TestAskingForTheCommitAgainNeedsTheStepReadyWhenTheUserReviewsIt(t *testing
 
 	f := newFixture(t)
 	readyToApprove(t, f, twoStepPlan(), staged(3, 3))
-	if err := f.service.ApproveStep(t.Context(), "task-1"); err != nil {
+	if err := f.service.ApproveStep(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ApproveStep() = %v, want nil", err)
 	}
 	f.sessions.goIdle("task-1")
@@ -359,7 +359,7 @@ func TestAskingForTheCommitAgainNeedsTheStepReadyWhenTheUserReviewsIt(t *testing
 
 	// The user unstaged a file in the meantime.
 	f.reviews.setSnapshot(staged(2, 3))
-	wantErrIs(t, f.service.AskAgain(t.Context(), "task-1"), flow.ErrStepNotReady)
+	wantErrIs(t, f.service.AskAgain(t.Context(), "task-1", f.dstage()), flow.ErrStepNotReady)
 	if _, ok := f.openDivergence(); !ok {
 		t.Error("the divergence ended, want it kept for a refused request")
 	}
@@ -370,7 +370,7 @@ func TestAFailedAskAgainForTheCommitKeepsTheDivergence(t *testing.T) {
 
 	f := newFixture(t)
 	readyToApprove(t, f, twoStepPlan(), staged(3, 3))
-	if err := f.service.ApproveStep(t.Context(), "task-1"); err != nil {
+	if err := f.service.ApproveStep(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ApproveStep() = %v, want nil", err)
 	}
 	f.sessions.goIdle("task-1")
@@ -378,7 +378,7 @@ func TestAFailedAskAgainForTheCommitKeepsTheDivergence(t *testing.T) {
 	f.waitStep(t, "task-1", 1, flow.StepDiverged)
 
 	f.sessions.failWith(errStart)
-	wantErrIs(t, f.service.AskAgain(t.Context(), "task-1"), errStart)
+	wantErrIs(t, f.service.AskAgain(t.Context(), "task-1", f.dstage()), errStart)
 	if _, ok := f.openDivergence(); !ok {
 		t.Error("the divergence ended, want it back after the failed send")
 	}
@@ -390,7 +390,7 @@ func TestACommitTheUserAllowedCompletesTheStepAndEndsItsDivergence(t *testing.T)
 
 	f := newFixture(t)
 	readyToApprove(t, f, twoStepPlan(), staged(3, 3))
-	if err := f.service.ApproveStep(t.Context(), "task-1"); err != nil {
+	if err := f.service.ApproveStep(t.Context(), "task-1", 1); err != nil {
 		t.Fatalf("ApproveStep() = %v, want nil", err)
 	}
 	f.sessions.goIdle("task-1")
@@ -409,9 +409,9 @@ func TestCheckingAgainNeedsADivergence(t *testing.T) {
 
 	f := newFixture(t)
 	readyToApprove(t, f, plan(), staged(3, 3))
-	wantErrIs(t, f.service.CheckAgain(t.Context(), "task-1"), flow.ErrNoDivergence)
-	wantErrIs(t, f.service.AskAgain(t.Context(), "task-1"), flow.ErrNoDivergence)
-	wantErrIs(t, f.service.Adopt(t.Context(), "task-1", ""), flow.ErrNoDivergence)
+	wantErrIs(t, f.service.CheckAgain(t.Context(), "task-1", f.dstage()), flow.ErrNoDivergence)
+	wantErrIs(t, f.service.AskAgain(t.Context(), "task-1", f.dstage()), flow.ErrNoDivergence)
+	wantErrIs(t, f.service.Adopt(t.Context(), "task-1", f.dstage(), ""), flow.ErrNoDivergence)
 }
 
 func TestCheckingAgainReadsTheWorktreeAndEvaluates(t *testing.T) {
@@ -423,7 +423,7 @@ func TestCheckingAgainReadsTheWorktreeAndEvaluates(t *testing.T) {
 	f.diverge(t, tk, session.StepStage(1), divergence.KindCommitMissing, divergence.Facts{Files: 3})
 
 	before := f.tasks.inspectCount()
-	if err := f.service.CheckAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.CheckAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("CheckAgain() = %v, want nil", err)
 	}
 	f.waitEvaluations(t, before+1)
@@ -433,7 +433,7 @@ func TestCheckingAgainReadsTheWorktreeAndEvaluates(t *testing.T) {
 
 	// The user committed by hand: the evaluation completes the step.
 	f.reviews.setSnapshot(review.Snapshot{Head: commitSHA})
-	if err := f.service.CheckAgain(t.Context(), "task-1"); err != nil {
+	if err := f.service.CheckAgain(t.Context(), "task-1", f.dstage()); err != nil {
 		t.Fatalf("CheckAgain() = %v, want nil", err)
 	}
 	f.waitStep(t, "task-1", 1, flow.StepDone)
@@ -448,8 +448,8 @@ func TestAskingAgainRefusesWhatHasNoRequestToTheAgent(t *testing.T) {
 	tk, _ := f.tasks.Get("task-1")
 	f.diverge(t, tk, "pr", divergence.KindPushRejected, divergence.Facts{Branch: "task-1"})
 
-	wantErrIs(t, f.service.AskAgain(t.Context(), "task-1"), flow.ErrNotAskable)
-	wantErrIs(t, f.service.Adopt(t.Context(), "task-1", ""), flow.ErrNotAdoptable)
+	wantErrIs(t, f.service.AskAgain(t.Context(), "task-1", f.dstage()), flow.ErrNotAskable)
+	wantErrIs(t, f.service.Adopt(t.Context(), "task-1", f.dstage(), ""), flow.ErrNotAdoptable)
 }
 
 // graphPlan is a plan whose first step waits for the second.
@@ -495,36 +495,36 @@ func TestStepsRunInTheOrderOfTheDependencyGraphThroughToThePRStage(t *testing.T)
 	f.waitStage(t, "task-1", task.StagePR)
 }
 
-func TestCurrentIndexIsTheStepThatRunsNext(t *testing.T) {
+func TestActiveNumbersAreTheStepsThatStartedAndAreNotDone(t *testing.T) {
 	t.Parallel()
 
-	step := func(number int, status flow.StepStatus, dependsOn ...int) flow.StepState {
-		return flow.StepState{Step: task.Step{Number: number, DependsOn: dependsOn}, Status: status}
+	step := func(number int, status flow.StepStatus) flow.StepState {
+		return flow.StepState{Step: task.Step{Number: number}, Status: status}
 	}
 	tests := []struct {
 		name   string
 		states []flow.StepState
-		want   int
+		want   []int
 	}{
-		{"no steps", nil, -1},
-		{"states without dependencies give the first one not done", []flow.StepState{
-			step(1, flow.StepDone), step(2, flow.StepImplementing), step(3, flow.StepNotStarted),
-		}, 1},
-		{"a step that waits for a later one gives way to it", []flow.StepState{
-			step(1, flow.StepNotStarted, 2), step(2, flow.StepNotStarted),
-		}, 1},
-		{"a step whose dependencies are done is the one", []flow.StepState{
-			step(1, flow.StepDone), step(2, flow.StepNotStarted, 3), step(3, flow.StepNotStarted, 1),
-		}, 2},
-		{"every step done", []flow.StepState{step(1, flow.StepDone), step(2, flow.StepDone, 1)}, -1},
+		{"no steps", nil, []int{}},
+		{"every step waiting or done", []flow.StepState{
+			step(1, flow.StepDone), step(2, flow.StepNotStarted),
+		}, []int{}},
+		{"every status that is neither", []flow.StepState{
+			step(1, flow.StepPreparing), step(2, flow.StepBlocked), step(3, flow.StepImplementing),
+			step(4, flow.StepCommitting), step(5, flow.StepResolvingConflict), step(6, flow.StepDiverged),
+		}, []int{1, 2, 3, 4, 5, 6}},
+		{"two steps in the middle of a plan", []flow.StepState{
+			step(1, flow.StepDone), step(2, flow.StepAgentReview), step(3, flow.StepInReview), step(4, flow.StepNotStarted),
+		}, []int{2, 3}},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := flow.CurrentIndex(test.states); got != test.want {
-				t.Errorf("CurrentIndex() = %d, want %d", got, test.want)
+			if got := flow.ActiveNumbers(test.states); !slices.Equal(got, test.want) {
+				t.Errorf("ActiveNumbers() = %v, want %v", got, test.want)
 			}
 		})
 	}

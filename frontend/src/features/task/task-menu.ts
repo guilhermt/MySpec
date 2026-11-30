@@ -119,7 +119,7 @@ function stepGroup(task: TaskSummary): TaskMenuGroup | null {
   items.push(
     openInEditor(
       "step.openInEditor",
-      task.worktreePath === "" ? "the worktree doesn't exist yet" : undefined,
+      step.worktreePath === "" ? "the worktree doesn't exist yet" : undefined,
     ),
   );
   if (hasStepSession(step)) {

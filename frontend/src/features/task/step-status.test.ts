@@ -5,6 +5,9 @@ import {
   canReviewMyself,
   currentStepDisplay,
   currentStepOf,
+  divergenceOf,
+  editorPathOf,
+  editorStepOf,
   hasStepSession,
   loopSession,
   reviewCountLabel,
@@ -13,7 +16,13 @@ import {
   stepStatusTone,
 } from "@/features/task/step-status";
 import type { Step, TaskSummary } from "@/lib/wails";
-import { makeReview, makeStep, makeStepReviewer, makeTask } from "@/test/wails-mock";
+import {
+  makeDivergence,
+  makeReview,
+  makeStep,
+  makeStepReviewer,
+  makeTask,
+} from "@/test/wails-mock";
 
 function implementing(step: Partial<Step>, task: Partial<TaskSummary> = {}): TaskSummary {
   return makeTask({
@@ -314,5 +323,40 @@ describe("blockHint", () => {
     expect(blockHint(blockedStep("rebase_in_progress"), makeTask())).toBe(
       "Fix what git reports, then try again.",
     );
+  });
+});
+
+describe("divergenceOf", () => {
+  it("is the divergence of the step on screen in the implementation", () => {
+    const divergence = makeDivergence({ stage: "step:1", kind: "merge_failed" });
+    const task = implementing({ divergence });
+
+    expect(divergenceOf(task)).toEqual(divergence);
+  });
+
+  it("is the one the task carries in the PR stage", () => {
+    const divergence = makeDivergence({ stage: "pr" });
+
+    expect(divergenceOf(makeTask({ stage: "pr", divergence }))).toEqual(divergence);
+    expect(divergenceOf(implementing({}))).toBeNull();
+  });
+});
+
+describe("the worktree the editor opens", () => {
+  it("is the place of the step on screen in the implementation", () => {
+    const task = implementing(
+      { number: 1, worktreePath: "/w/add-login_step-1" },
+      { worktreePath: "/w/add-login" },
+    );
+
+    expect(editorStepOf(task)).toBe(1);
+    expect(editorPathOf(task)).toBe("/w/add-login_step-1");
+  });
+
+  it("is the worktree of the task in the other stages", () => {
+    const task = makeTask({ stage: "pr", worktreePath: "/w/add-login" });
+
+    expect(editorStepOf(task)).toBe(0);
+    expect(editorPathOf(task)).toBe("/w/add-login");
   });
 });

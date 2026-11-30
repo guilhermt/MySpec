@@ -3,11 +3,13 @@ package bindings_test
 import (
 	"crypto/sha256"
 	"fmt"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/guilhermt/myspec/internal/attention"
 	"github.com/guilhermt/myspec/internal/bindings"
@@ -102,7 +104,7 @@ func TestFromTasksCarriesTheStateOfEachStep(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("len(FromTasks()) = %d, want 1", len(got))
 	}
-	if diff := cmp.Diff(want, got[0].Steps); diff != "" {
+	if diff := cmp.Diff(want, got[0].Steps, cmpopts.EquateEmpty()); diff != "" {
 		t.Errorf("steps mismatch (-want +got):\n%s", diff)
 	}
 	if got[0].CurrentStep != 1 {
@@ -172,7 +174,7 @@ func TestFromTasksCarriesTheAgentReviewOfAStep(t *testing.T) {
 	}
 
 	got := stepsOf(t, states)
-	if diff := cmp.Diff(want, got); diff != "" {
+	if diff := cmp.Diff(want, got, cmpopts.EquateEmpty()); diff != "" {
 		t.Errorf("steps mismatch (-want +got):\n%s", diff)
 	}
 	if got[1].Reports == nil {
@@ -477,6 +479,143 @@ func TestTheCurrentStepIsTheFirstOneThatIsNotDone(t *testing.T) {
 				t.Errorf("currentStep = %d, want %d", got[0].CurrentStep, test.want)
 			}
 		})
+	}
+}
+
+func TestTheOpeningStepFollowsTheOldestSituationThenTheLowestActiveStep(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+	situation := func(kind attention.PlaceKind, step int, ago time.Duration) attention.Situation {
+		return attention.Situation{
+			ID: "s", TaskID: "task-1", Place: attention.Place{Kind: kind, Step: step}, StartedAt: now.Add(-ago),
+		}
+	}
+	tests := []struct {
+		name       string
+		statuses   []flow.StepStatus
+		situations []attention.Situation
+		want       int
+		active     []int
+	}{
+		{
+			name:     "no situation gives the lowest active step",
+			statuses: []flow.StepStatus{flow.StepDone, flow.StepImplementing, flow.StepInReview, flow.StepNotStarted},
+			want:     2, active: []int{2, 3},
+		},
+		{
+			name:     "the oldest situation of a step wins",
+			statuses: []flow.StepStatus{flow.StepImplementing, flow.StepInReview, flow.StepImplementing},
+			situations: []attention.Situation{
+				situation(attention.PlaceStep, 3, time.Minute),
+				situation(attention.PlaceStepReview, 2, time.Hour),
+			},
+			want: 2, active: []int{1, 2, 3},
+		},
+		{
+			name:       "a situation outside the steps does not count",
+			statuses:   []flow.StepStatus{flow.StepImplementing, flow.StepImplementing},
+			situations: []attention.Situation{{Place: attention.Place{Kind: attention.PlacePR}, StartedAt: now}},
+			want:       1, active: []int{1, 2},
+		},
+		{
+			name:     "no active step gives the next to start",
+			statuses: []flow.StepStatus{flow.StepDone, flow.StepNotStarted},
+			want:     2, active: []int{},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			states := make([]flow.StepState, len(test.statuses))
+			for i, status := range test.statuses {
+				states[i] = flow.StepState{Step: task.Step{Number: i + 1}, Status: status}
+			}
+			got := bindings.FromTasks(
+				[]task.Task{{ID: "task-1", Stage: task.StageImplementation}},
+				func(string) task.Artifacts { return task.Artifacts{} },
+				func(string) []flow.StepState { return states },
+				noPR, noWorktree, noConversations, repoOf, nil,
+				map[string][]attention.Situation{"task-1": test.situations},
+			)
+			if got[0].CurrentStep != test.want {
+				t.Errorf("currentStep = %d, want %d", got[0].CurrentStep, test.want)
+			}
+			if diff := cmp.Diff(test.active, got[0].ActiveSteps); diff != "" {
+				t.Errorf("activeSteps mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestAPausedTaskInImplementationCarriesItsOwnPause(t *testing.T) {
+	t.Parallel()
+
+	pausedAt := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	got := bindings.FromTasks(
+		[]task.Task{{ID: "task-1", Stage: task.StageImplementation, PausedAt: pausedAt}},
+		func(string) task.Artifacts { return task.Artifacts{} },
+		func(string) []flow.StepState { return nil },
+		noPR, noWorktree, noConversations, repoOf, nil, nil,
+	)
+	if got[0].PausedAt != pausedAt.Format(time.RFC3339) {
+		t.Errorf("pausedAt = %q, want the pause of the task", got[0].PausedAt)
+	}
+}
+
+func TestAStepCarriesItsImplementerItsDivergenceAndItsConflicts(t *testing.T) {
+	t.Parallel()
+
+	d := divergence.Divergence{
+		ItemID: "task-1", Stage: session.StepStage(2), Kind: divergence.KindConflictUnresolved,
+		Facts: divergence.Facts{Conflicts: []string{"a.go", "b.go"}},
+	}
+	states := []flow.StepState{{
+		Step: task.Step{Number: 2}, Status: flow.StepResolvingConflict,
+		WorktreePath: "/w/task-1_step-2", Branch: "task-1_step-2",
+		ImplementerStage: session.StepStage(2),
+		Implementer:      session.Summary{Status: session.StatusWorking, TurnRunning: true},
+		Divergence:       &d,
+		Conflicts:        []string{"a.go", "b.go"},
+	}}
+	got := bindings.FromTasks(
+		[]task.Task{{ID: "task-1", Stage: task.StageImplementation}},
+		func(string) task.Artifacts { return task.Artifacts{} },
+		func(string) []flow.StepState { return states },
+		noPR, noWorktree, noConversations, repoOf, nil, nil,
+	)
+
+	step := got[0].Steps[0]
+	if step.Branch != "task-1_step-2" || step.WorktreePath != "/w/task-1_step-2" || step.Status != "resolving_conflict" {
+		t.Errorf("step = %+v, want its place, its branch and its status", step)
+	}
+	if step.Implementer == nil || step.Implementer.SessionStage != "step:2" || !step.Implementer.TurnRunning {
+		t.Errorf("implementer = %+v, want the conversation of step 2 working", step.Implementer)
+	}
+	if step.Divergence == nil || step.Divergence.Kind != "conflict_unresolved" ||
+		!slices.Equal(step.Divergence.Conflicts, []string{"a.go", "b.go"}) {
+		t.Errorf("divergence = %+v, want conflict_unresolved with its paths", step.Divergence)
+	}
+	if !slices.Equal(step.Conflicts, []string{"a.go", "b.go"}) {
+		t.Errorf("conflicts = %v, want the paths", step.Conflicts)
+	}
+}
+
+func TestFromDeletePreviewListsThePlacesOfTheSteps(t *testing.T) {
+	t.Parallel()
+
+	preview := flow.DeletePreview{Steps: []flow.StepWorktreePreview{
+		{Step: 4, Path: "/w/task-1_step-4", Files: 2},
+		{Step: 5, Path: "/w/task-1_step-5", Err: "locked"},
+	}}
+	want := []bindings.StepWorktreePreview{
+		{Step: 4, Path: "/w/task-1_step-4", Files: 2},
+		{Step: 5, Path: "/w/task-1_step-5", Error: "locked"},
+	}
+	if diff := cmp.Diff(want, bindings.FromDeletePreview(preview).Steps); diff != "" {
+		t.Errorf("steps mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -905,7 +1044,7 @@ func TestFromArchivedCarriesTheModeAndTheOneShotDocument(t *testing.T) {
 		Number: 1, File: "one-shot.md", Title: "Login screen",
 		Reports: []bindings.StepReport{{Pass: 1, File: "1-review-1.md", Clean: true}},
 	}}
-	if diff := cmp.Diff(want, got[0].Steps); diff != "" {
+	if diff := cmp.Diff(want, got[0].Steps, cmpopts.EquateEmpty()); diff != "" {
 		t.Errorf("steps mismatch (-want +got):\n%s", diff)
 	}
 }
@@ -943,7 +1082,7 @@ func TestFromArchivedCarriesTheReportsOfTheSteps(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("len(FromArchived()) = %d, want 1", len(got))
 	}
-	if diff := cmp.Diff(want, got[0].Steps); diff != "" {
+	if diff := cmp.Diff(want, got[0].Steps, cmpopts.EquateEmpty()); diff != "" {
 		t.Errorf("steps mismatch (-want +got):\n%s", diff)
 	}
 	// The history maps over the reports of every step without checking for null.
@@ -1005,7 +1144,7 @@ func TestFromDeletePreviewCarriesWhatWouldBeDestroyed(t *testing.T) {
 		},
 	}
 
-	if diff := cmp.Diff(want, bindings.FromDeletePreview(preview)); diff != "" {
+	if diff := cmp.Diff(want, bindings.FromDeletePreview(preview), cmpopts.EquateEmpty()); diff != "" {
 		t.Errorf("preview mismatch (-want +got):\n%s", diff)
 	}
 }
@@ -1028,8 +1167,12 @@ func TestFromDeletePreviewAndResultKeepNilForWhatIsNotThere(t *testing.T) {
 	if preview.Worktree != nil || preview.Branch != nil || preview.PR != nil {
 		t.Errorf("preview = %+v, want nothing to destroy", preview)
 	}
-	if leftover := bindings.FromDeleteResult(flow.DeleteResult{}).Leftover; leftover != nil {
-		t.Errorf("leftover = %+v, want nil when git removed everything", leftover)
+	result := bindings.FromDeleteResult(flow.DeleteResult{})
+	if result.Leftovers == nil || len(result.Leftovers) != 0 {
+		t.Errorf("leftovers = %#v, want an empty list when git removed everything", result.Leftovers)
+	}
+	if preview.Steps == nil || len(preview.Steps) != 0 {
+		t.Errorf("preview steps = %#v, want an empty list", preview.Steps)
 	}
 }
 
@@ -1094,8 +1237,8 @@ func TestFromDeleteResultCarriesWhatStayedOfEachPart(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := bindings.FromDeleteResult(flow.DeleteResult{Leftover: &tt.left})
-			if diff := cmp.Diff(bindings.DeleteResult{Leftover: &tt.want}, got); diff != "" {
+			got := bindings.FromDeleteResult(flow.DeleteResult{Leftovers: []worktree.Leftover{tt.left}})
+			if diff := cmp.Diff(bindings.DeleteResult{Leftovers: []bindings.Leftover{tt.want}}, got); diff != "" {
 				t.Errorf("result mismatch (-want +got):\n%s", diff)
 			}
 		})
@@ -3047,17 +3190,17 @@ func TestFromReviewLeftoverKeepsTheWorktreeGitCouldNotRemove(t *testing.T) {
 	got := bindings.FromReviewLeftover(reviewflow.Leftover{
 		RepoPath: "/code/web", WorktreePath: "/data/worktrees/acme/web/pr_7", Error: "locked", Registered: true, Locked: true,
 	})
-	want := bindings.DeleteResult{Leftover: &bindings.Leftover{
+	want := bindings.DeleteResult{Leftovers: []bindings.Leftover{{
 		RepoPath: "/code/web",
 		Worktree: &bindings.LeftoverWorktree{
 			Path: "/data/worktrees/acme/web/pr_7", Kept: true, Error: "locked", Registered: true, Locked: true,
 		},
-	}}
+	}}}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("FromReviewLeftover() mismatch (-want +got):\n%s", diff)
 	}
-	if clean := bindings.FromReviewLeftover(reviewflow.Leftover{}); clean.Leftover != nil {
-		t.Errorf("FromReviewLeftover() = %+v, want nil when git removed everything", clean.Leftover)
+	if clean := bindings.FromReviewLeftover(reviewflow.Leftover{}); len(clean.Leftovers) != 0 {
+		t.Errorf("FromReviewLeftover() = %+v, want no entry when git removed everything", clean.Leftovers)
 	}
 }
 
@@ -4397,7 +4540,7 @@ func TestFromDivergenceKeepsTheFactsAndNeverLeavesASliceNil(t *testing.T) {
 		PRs:        []bindings.DivergentPR{{Number: 7, URL: "https://github.com/acme/web/pull/7", Base: "dev", Head: "fix"}},
 		StartedAt:  started.Format(time.RFC3339),
 	}
-	if diff := cmp.Diff(want, bindings.FromDivergence(d, true)); diff != "" {
+	if diff := cmp.Diff(want, bindings.FromDivergence(d, true), cmpopts.EquateEmpty()); diff != "" {
 		t.Errorf("FromDivergence() mismatch (-want +got):\n%s", diff)
 	}
 	if got := bindings.FromDivergence(d, false); got != nil {
@@ -4418,7 +4561,7 @@ func TestFromEntryCarriesTheDivergenceOfAMarker(t *testing.T) {
 	want := &bindings.Divergence{
 		Kind: "reports_ambiguous", Pass: 2, Candidates: []string{"a.md", "b.md"}, PRs: []bindings.DivergentPR{},
 	}
-	if diff := cmp.Diff(want, marker.Marker.Divergence); diff != "" {
+	if diff := cmp.Diff(want, marker.Marker.Divergence, cmpopts.EquateEmpty()); diff != "" {
 		t.Errorf("marker divergence mismatch (-want +got):\n%s", diff)
 	}
 	if marker.Marker.Type != "divergence" {

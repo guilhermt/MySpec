@@ -26,7 +26,15 @@ function inStep(step: Partial<Step>, task: Partial<TaskSummary> = {}): TaskSumma
     stage: "implementation",
     currentStep: 3,
     worktreePath: WORKTREE,
-    steps: [makeStep({ number: 3, title: "Wire the API", reviewMode: "agent", ...step })],
+    steps: [
+      makeStep({
+        number: 3,
+        title: "Wire the API",
+        reviewMode: "agent",
+        worktreePath: WORKTREE,
+        ...step,
+      }),
+    ],
     ...task,
   });
 }
@@ -121,7 +129,7 @@ describe("taskMenuOf, the step group", () => {
     ["not started", inStep({ status: "not_started" }), "Step 3 · Wire the API: Open in VS Code"],
     [
       "preparing, before the worktree",
-      inStep({ status: "preparing" }, { worktreePath: "" }),
+      inStep({ status: "preparing", worktreePath: "" }),
       "Step 3 · Wire the API: Open in VS Code [the worktree doesn't exist yet]",
     ],
     ["blocked", inStep({ status: "blocked" }), "Step 3 · Wire the API: Open in VS Code"],

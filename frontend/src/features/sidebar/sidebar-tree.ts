@@ -10,6 +10,7 @@ import {
   workingSession,
 } from "@/features/sidebar/sessions";
 import { currentReport } from "@/features/task/pr-findings";
+import { divergenceOf } from "@/features/task/step-status";
 import { boardOfRepository } from "@/lib/boards";
 import { divergenceText } from "@/lib/divergences";
 import { checkCounts, prChecks } from "@/lib/pull-requests";
@@ -503,7 +504,7 @@ function situationText(owner: Owner, situation: Situation): RowText {
     case "divergence": {
       const divergence =
         owner.kind === "task"
-          ? owner.task.divergence
+          ? divergenceOf(owner.task)
           : owner.kind === "review"
             ? owner.review.divergence
             : owner.discussion.divergence;
