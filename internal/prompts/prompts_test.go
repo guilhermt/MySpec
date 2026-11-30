@@ -594,6 +594,26 @@ func TestThePlanPromptTeachesTheDependsOnLine(t *testing.T) {
 	}
 }
 
+func TestThePlanPromptPlansForTheLongestChain(t *testing.T) {
+	t.Parallel()
+
+	text := readPrompt(t, t.TempDir(), prompts.StagePlan).Text
+	for _, want := range []string{"longest chain", "```mermaid", "flowchart LR", "classDef", "linkStyle"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the plan prompt does not teach %q", want)
+		}
+	}
+	if strings.Contains(text, "Parallel steps never touch the same code") {
+		t.Error("the plan prompt still forbids parallel steps from touching the same code")
+	}
+	if strings.Contains(text, "Maximize parallelism") {
+		t.Error("the plan prompt still asks to maximize parallelism")
+	}
+	if strings.Contains(text, "database/schema first") {
+		t.Error("the plan prompt still proposes the layer order as the default")
+	}
+}
+
 func TestRenderAppendsNoContextSectionWhenThereIsNoContext(t *testing.T) {
 	t.Parallel()
 

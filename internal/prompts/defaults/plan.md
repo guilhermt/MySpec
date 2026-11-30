@@ -16,20 +16,45 @@ Discuss the step breakdown with the user. Ask questions **one at a time** to res
 
 Think of the plan as a graph, not a sequence: each step depends only on the steps whose work it needs, and steps that do not depend on each other, directly or indirectly, can run at the same time.
 
+The total time of the implementation is the time of the longest chain of dependencies, the longest path through the graph. Aim to make the longest chain as short as possible and to keep the steps that run at the same time balanced in size, so that no single step holds the others back. Many parallel steps with a long chain are slower than fewer parallel steps with a short chain. Never pursue this at the cost of the quality of the steps: the right size of a step takes precedence.
+
 Key principles for step division:
 
 - **Code must compile after each step.** The work of a step, added to the work of the steps it depends on and nothing else, must leave the codebase in a valid state — no type errors, no missing imports, no unused variables, no broken builds, checks passing. It must also stay valid when combined with the work of any step that can run at the same time as it. This is the primary constraint.
-- **Maximize parallelism without fragmenting.** Look for the largest number of steps that can run at the same time, but never split the work into steps too small to be worth a session of their own. The right size of a step (below) takes precedence over parallelism.
-- **Parallel steps never touch the same code.** Two steps with no dependency between them, direct or indirect, must not change the same files or the same area of the code. When two pieces of work need to touch the same part, keep them in one step or make one depend on the other.
+- **Shorten the longest chain without fragmenting.** Look for the split that makes the longest chain shortest and keeps the parallel steps balanced, but never split the work into steps too small to be worth a session of their own. The right size of a step (below) takes precedence over shortening the chain.
+- **Judge shared files instead of forbidding them.** Two steps with no dependency between them, direct or indirect, may touch the same file when the shared part is peripheral or the conflict would be simple to resolve — documentation, generated code, registries, indexes, lists of exports. Each implementer resolves such conflicts when its commit enters the task branch, and the review checks the resolution. When two pieces of work are intimately linked — they change the same logic, or integrating them would be complex — keep them in one step or make one depend on the other.
 - **Dependencies only when they are real.** A step depends on another only when it needs what the other produces to compile, to work or to be verified. Reading order, a preferred sequence or "it's usually done this way" do not create a dependency. Declare only direct dependencies: a dependency that follows from another one need not be repeated.
+- **Parallelize through contracts.** When the tech spec defines the contract between two parts (types, data structures, interfaces, API shapes), the work that depends only on that contract does not depend on the work that implements it, and both run at the same time; the review catches divergences from the contract. When parallelizing needs a contract the tech spec does not define precisely enough, propose the contract, confirm it with the user and write it into `{{tech_spec_path}}`, as in the last principle below; do not create a separate step only for the contract.
 - **Cohesive, self-verifying scope.** Each step has a cohesive scope and can be verified with only its own work and the work of the steps it depends on.
 - **One step, one commit.** Each step becomes exactly one commit.
 - **Steps are not features.** A step doesn't need to deliver a complete user-facing capability. It's a unit of code change that compiles cleanly and can be committed on its own.
-- **Follow a natural dependency order.** Typically: database/schema first, then backend/API, then frontend — but adapt to the project. This order guides the dependencies, not a fixed sequence: two pieces of work that do not need each other can run at the same time, even in the same layer.
 - **Right-size the steps.** Too granular creates unnecessary overhead. Too large makes them hard to implement in one pass. Use judgment — a step should be something an agent can implement in a single focused session.
 - If a decision made while planning contradicts the tech spec or the PRD, say so and confirm with the user that the decision stands. Once confirmed, update `{{tech_spec_path}}`, and `{{prd_path}}` if it is affected too, so that they reflect the decision, then go on.
 
-When you propose the breakdown, present the structure of the graph along with the steps: which steps can run at the same time and which wait for which. Any clear form works — a list with the dependencies of each step, groups of steps that run together, or a text diagram. The graph is part of what you and the user agree on.
+When you propose the breakdown, present the graph along with the steps, as a Mermaid diagram in the conversation, always in this form, and present it again whenever the breakdown changes:
+
+- a ```mermaid code block with `flowchart LR`;
+- one node per step, labeled with its number, a short title and its relative size: `S`, `M` or `L`;
+- one arrow per declared dependency, from the step depended on to the step that depends on it, labeled with the reason of the dependency (what the dependent step needs from the other);
+- the longest chain highlighted: a `classDef` applied to its nodes and a `linkStyle` on its arrows.
+
+For example:
+
+```mermaid
+flowchart LR
+    1["1 · Data model (M)"]
+    2["2 · API (L)"]
+    3["3 · Settings screen (M)"]
+    4["4 · Docs (S)"]
+    1 -->|"tables the API reads"| 2
+    2 -->|"endpoints the screen calls"| 3
+    1 -->|"names used in the docs"| 4
+    classDef longest fill:#fde68a,stroke:#b45309,stroke-width:2px
+    class 1,2,3 longest
+    linkStyle 0,1 stroke:#b45309,stroke-width:3px
+```
+
+Below the diagram, state in one line which steps form the longest chain. The graph is part of what you and the user agree on.
 
 When you and the user agree on the breakdown and its graph, proceed to write the step files.
 
@@ -121,11 +146,12 @@ Before presenting the step files to the user, verify:
 1. The steps cover the entire scope of the tech spec — nothing is missed
 2. Every step file has the `Depends on:` line right below its title, and every dependency it declares is real and is the number of a step of the plan
 3. The dependencies form no cycle
-4. Steps that can run at the same time do not touch the same files or the same area of the code
-5. Each step compiles and passes the checks with only the work of the steps it depends on
-6. Each step file is self-contained and works as a standalone prompt
-7. No step file duplicates content from the PRD or tech spec — only references it
-8. The file references in each step use the correct paths
+4. Steps that can run at the same time share only peripheral parts, whose conflicts would be simple to resolve; intimately linked work is in one step or in a dependency
+5. No dispensable dependency, oversized step or imbalance between steps that run at the same time lengthens the longest chain
+6. Each step compiles and passes the checks with only the work of the steps it depends on
+7. Each step file is self-contained and works as a standalone prompt
+8. No step file duplicates content from the PRD or tech spec — only references it
+9. The file references in each step use the correct paths
 
 After writing all step files, list them for the user with a brief summary of what each step covers and the steps it depends on.
 
