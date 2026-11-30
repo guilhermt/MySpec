@@ -53,7 +53,7 @@ export function StepGraphView({ task }: StepGraphViewProps) {
       className="flex min-h-0 flex-1 flex-col"
     >
       <StepGraphSummary summary={graphSummaryOf(task)} />
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea label="Steps and their dependencies" className="min-h-0 flex-1">
         <StepGraph task={task} now={now} />
       </ScrollArea>
       <StepGraphRequest task={task} now={now} />

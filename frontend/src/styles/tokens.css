@@ -100,7 +100,7 @@
      highlight leaves out. */
   --graph-node-min: 15rem; --graph-node-max: 20rem; --graph-node-h: 8.5rem;
   --graph-col-gap: 2.5rem; --graph-row-gap: 3rem; --graph-track: 0.25rem;
-  --graph-corner: var(--radius-sm); --graph-pad: var(--space-6); --graph-dim: 45%;
+  --graph-corner: var(--radius-sm); --graph-pad: var(--space-6); --graph-dim: 70%;
 
   /* Layout of lists, wide dialogs and Settings (components.md, Tamanhos de layout). The list column is
      the scan width of a row; the columns of a row are fixed so they line up from row to row. */

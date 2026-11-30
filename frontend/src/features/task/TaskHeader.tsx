@@ -1,16 +1,20 @@
 import { ItemPause } from "@/components/ItemPause";
 import { PanelGroup } from "@/components/system/AuxPanel";
+import { Button } from "@/components/system/Button";
+import { Icon } from "@/components/system/Icon";
 import { ICONS } from "@/components/system/icons";
 import type { PillView } from "@/components/system/Pill";
 import { Stepper } from "@/components/system/Stepper";
+import { Tooltip } from "@/components/system/Tooltip";
 import { useNow } from "@/features/attention/useNow";
 import { LocationHeader } from "@/features/navigation/LocationHeader";
 import { loadingSteps, stepperOf } from "@/features/task/stepper";
 import { TaskMenu } from "@/features/task/TaskMenu";
 import { pauseRefusal, pauseSessionOf } from "@/features/task/task-session";
+import { hasStepGraph } from "@/lib/step-graph";
 import { asTaskMode, asTaskStage, type TaskCard, type TaskSummary } from "@/lib/wails";
 import { pauseTaskInPlace, resumeTaskInPlace } from "@/store/actions";
-import { useAppStore, usePanel } from "@/store/app-store";
+import { useAppStore, usePanel, useStepGraphOnScreen } from "@/store/app-store";
 
 export interface TaskHeaderProps {
   /** task is null in the instant before the first snapshot that brings a new task. */
@@ -82,7 +86,11 @@ function cardPanel(card: TaskCard) {
  */
 export function TaskHeader({ task }: TaskHeaderProps) {
   const now = useNow(60_000, task !== null);
-  const chosen = useAppStore((state) => (task === null ? undefined : state.openStep[task.id]));
+  const onGraph = useStepGraphOnScreen(task?.id ?? "");
+  // With the step graph on screen no step is chosen, so the pill speaks of the whole stage.
+  const chosen = useAppStore((state) =>
+    task === null || onGraph ? undefined : state.openStep[task.id],
+  );
   if (task === null) {
     return (
       <LocationHeader
@@ -126,6 +134,7 @@ function TaskTools({ task, now }: { task: TaskSummary; now: number }) {
 
   return (
     <>
+      {hasStepGraph(task) && <StepGraphButton task={task} />}
       <ItemPause
         id={task.id}
         item="the task"
@@ -147,5 +156,37 @@ function TaskTools({ task, now }: { task: TaskSummary; now: number }) {
       />
       <TaskMenu task={task} />
     </>
+  );
+}
+
+/**
+ * StepGraphButton goes between the step graph of the task and the conversation of its place: pressed
+ * on the graph, where a click leads back. Narrow, it keeps only the icon, as the panels do.
+ */
+function StepGraphButton({ task }: { task: TaskSummary }) {
+  const onGraph = useStepGraphOnScreen(task.id);
+  const openStepGraph = useAppStore((state) => state.openStepGraph);
+  const leaveStepGraph = useAppStore((state) => state.leaveStepGraph);
+  return (
+    <Tooltip
+      content="Step graph"
+      shortcut="Ctrl+G"
+      sub={
+        onGraph
+          ? "Back to the conversation"
+          : "The steps, their dependencies and what each one does"
+      }
+    >
+      <Button
+        variant="ghost"
+        size="sm"
+        pressed={onGraph}
+        className="@max-[1440px]/main:w-(--size-control-sm) @max-[1440px]/main:px-0"
+        onClick={() => (onGraph ? leaveStepGraph(task.id, null) : openStepGraph(task.id))}
+      >
+        <Icon icon={ICONS.stepGraph} />
+        <span className="@max-[1440px]/main:sr-only">Steps</span>
+      </Button>
+    </Tooltip>
   );
 }

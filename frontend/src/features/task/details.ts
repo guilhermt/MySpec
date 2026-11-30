@@ -290,16 +290,20 @@ function pullRequestGroup(
   };
 }
 
-/** detailsOf is the Details panel of a task: Steps or Implementation, Planning, Pull request and Task. */
+/**
+ * detailsOf is the Details panel of a task: Steps or Implementation, Planning, Pull request and Task.
+ * With the step graph on screen no step and no conversation is the one on screen: nothing says now.
+ */
 export function detailsOf(
   task: TaskSummary,
   repository: Repository | null,
   onScreenStage: string | null,
   tab: StepTab = "reviewer",
   screenStep: Step | null = null,
+  graph = false,
 ): DetailsModel {
   const oneShot = asTaskMode(task.mode) === "one_shot";
-  const screen = screenStep?.number ?? task.currentStep;
+  const screen = graph ? 0 : (screenStep?.number ?? task.currentStep);
   const stepPlace =
     asTaskStage(task.stage) === "implementation" &&
     screenStep !== null &&

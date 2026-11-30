@@ -91,12 +91,12 @@ function useGraphMetrics() {
   return { container, probe, measured };
 }
 
-// edgeClass is the stroke of an edge: solid and faint once the step it comes from is committed,
-// dashed and firmer while it is not, darker when the highlight holds it, and dimmed when it leaves it.
+// edgeClass is the stroke of an edge: solid once the step it comes from is committed, dashed while
+// it is not, darker when the highlight holds it, and dimmed when it leaves it.
 function edgeClass(satisfied: boolean, highlighted: boolean, dimmed: boolean): string {
   return cn(
     "transition-[opacity,stroke] duration-(--duration-fast) ease-(--ease-standard)",
-    highlighted ? "stroke-ink-3" : satisfied ? "stroke-line-2" : "stroke-line-3",
+    highlighted ? "stroke-ink-3" : "stroke-line-3",
     !satisfied && "[stroke-dasharray:var(--graph-track)_var(--graph-track)]",
     dimmed && "opacity-(--graph-dim)",
   );
@@ -240,7 +240,7 @@ export function StepGraph({ task, now }: StepGraphProps) {
               view={view}
               placed={placed}
               current={placed.number === current}
-              dimmed={kept !== null && !kept.has(placed.number)}
+              dimmed={kept !== null && !kept.has(placed.number) && placed.number !== focused}
               {...(flash
                 ? { flash: view.tone === "error" ? ("error" as const) : ("wait" as const) }
                 : {})}

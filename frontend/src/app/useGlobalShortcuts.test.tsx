@@ -203,7 +203,8 @@ describe("useGlobalShortcuts", () => {
       press({ key: "g", ctrlKey: true });
     });
     expect(useAppStore.getState().location).toEqual({ ...TASK, graph: true });
-    expect(useAppStore.getState().pendingFocus).toBe("graph");
+    // The graph takes the focus on its current node as it arrives.
+    await vi.waitFor(() => expect(document.activeElement).toHaveAttribute("data-node"));
 
     act(() => {
       press({ key: "g", ctrlKey: true });

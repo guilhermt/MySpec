@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AGENT_CONVERSATION } from "@/features/task/AgentTabs";
 import { TaskView } from "@/features/task/TaskView";
 import { announcement } from "@/lib/situations";
@@ -1179,5 +1179,59 @@ describe("TaskView with two active steps", () => {
     view({ stage: "prd" });
 
     expect(useAppStore.getState().openStep).toEqual({});
+  });
+});
+
+describe("TaskView on the step graph", () => {
+  const steps = [
+    makeStep({ number: 1, title: "Add the form", status: "implementing" }),
+    makeStep({ number: 2, title: "Send the form", dependsOn: [1] }),
+  ];
+  const implementing = () =>
+    makeState({
+      tasks: [makeTask({ stage: "implementation", steps, currentStep: 1, activeSteps: [1] })],
+    });
+  const graphView = () =>
+    renderWithStore(<TaskView taskId="task-1" />, {
+      state: implementing(),
+      ui: { location: { kind: "task", id: "task-1", graph: true } },
+    });
+
+  it("draws the graph in place of the conversation", () => {
+    graphView();
+
+    expect(screen.getByRole("region", { name: "Step graph" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("brings the conversation back at the place without the mark", () => {
+    graphView();
+
+    act(() => {
+      useAppStore.getState().leaveStepGraph("task-1", null);
+    });
+
+    expect(screen.queryByRole("region", { name: "Step graph" })).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
+  });
+
+  it("reads no conversation while the graph is on screen", () => {
+    const spy = vi.spyOn(api, "getTranscript");
+    graphView();
+
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("says nothing of the place when it changes to the graph", () => {
+    renderWithStore(<TaskView taskId="task-1" />, {
+      state: implementing(),
+      ui: { location: { kind: "task", id: "task-1" } },
+    });
+
+    act(() => {
+      useAppStore.getState().openStepGraph("task-1");
+    });
+
+    expect(useAppStore.getState().announcement).toBeNull();
   });
 });

@@ -205,7 +205,7 @@ export const StepNode = memo(function StepNode({
       <div
         data-node-link=""
         className={cn(
-          "relative flex gap-(--space-3) transition-[opacity,visibility] duration-(--duration-fast)",
+          "relative flex gap-(--space-3) transition-[opacity,visibility] duration-(--duration-fast) ease-(--ease-standard)",
           MICRO,
           "invisible opacity-0 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100",
         )}
@@ -228,7 +228,7 @@ export const StepNode = memo(function StepNode({
         <button
           type="button"
           tabIndex={tab}
-          aria-label={`File of step ${view.number}`}
+          aria-label={`Step file of step ${view.number}`}
           className={LINK}
           onClick={onOpenFile}
         >

@@ -116,7 +116,7 @@ describe("StepGraphView", () => {
     expect(useAppStore.getState().openStepTab[stepTabKey("task-1", 2)]).toBe("implementer");
 
     act(() => useAppStore.getState().openStepGraph("task-1"));
-    await user.click(screen.getByRole("button", { name: "File of step 2" }));
+    await user.click(screen.getByRole("button", { name: "Step file of step 2" }));
     expect(useAppStore.getState().panel).toBe("artifacts");
     expect(useAppStore.getState().panelDocument).toBe("steps/1-add-the-login-form.md");
     expect(useAppStore.getState().location).toEqual(GRAPH);
@@ -127,7 +127,7 @@ describe("StepGraphView", () => {
 
     expect(screen.queryByRole("button", { name: "Reviewer of step 3" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Implementer of step 3" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "File of step 3" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Step file of step 3" })).toBeInTheDocument();
   });
 
   it("opens the earlier conversation of a committed step, in place of the graph", async () => {
@@ -189,7 +189,7 @@ describe("StepGraphView", () => {
     await user.tab();
     expect(screen.getByRole("button", { name: "Implementer of step 1" })).toHaveFocus();
     await user.tab();
-    expect(screen.getByRole("button", { name: "File of step 1" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Step file of step 1" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("group").contains(document.activeElement)).toBe(false);
   });
@@ -278,5 +278,25 @@ describe("StepGraphView", () => {
     rerender(<StepGraphView task={next} />);
 
     expect(useAppStore.getState().announcement?.text).toBe("Step 2 is committed");
+  });
+
+  it("dims the steps outside the relations of the one the pointer is on, never the one in focus", async () => {
+    const { user } = view();
+    act(() => node(5).focus());
+    const slot = (n: number) => node(n).closest<HTMLElement>('[data-slot="step-node"]');
+
+    await user.hover(slot(1) as HTMLElement);
+
+    // Step 1 reaches 2 and, through it, 3, 4 and 5; nothing is outside its relations.
+    expect(
+      [1, 2, 3, 4, 5].filter((n) => slot(n)?.className.includes("opacity-(--graph-dim)")),
+    ).toEqual([]);
+
+    await user.hover(slot(3) as HTMLElement);
+
+    // Step 3 relates to 1, 2 and 5. Step 4 is outside; step 5 keeps its focus undimmed anyway.
+    expect(slot(4)?.className).toContain("opacity-(--graph-dim)");
+    expect(slot(5)?.className).not.toContain("opacity-(--graph-dim)");
+    expect(slot(2)?.className).not.toContain("opacity-(--graph-dim)");
   });
 });

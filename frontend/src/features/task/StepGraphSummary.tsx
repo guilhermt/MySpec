@@ -19,13 +19,17 @@ const PARTS = [
   { key: "waiting", color: "bg-line-2" },
 ] as const;
 
-// SegmentBar draws the plan as three neutral parts. Each part but the last is a whole number of
-// pixels of the width left after the gaps, and the last takes the rest, so no edge falls on a half.
+// SegmentBar draws the plan as three neutral parts. The bar is as wide as a whole number of
+// pixels, at the right of the column, so its left edge is whole; each part but the last is a whole
+// number of pixels of the width left after the gaps, and the last takes the rest.
 function SegmentBar({ segments }: { segments: NonNullable<GraphSummary["segments"]> }) {
   const total = segments.committed + segments.running + segments.waiting;
   const parts = PARTS.filter((part) => segments[part.key] > 0);
   return (
-    <div aria-hidden="true" className="flex h-(--meter-h) flex-1 gap-(--seg-gap)">
+    <div
+      aria-hidden="true"
+      className="ml-auto flex h-(--meter-h) w-[round(down,50%,1px)] shrink-0 gap-(--seg-gap)"
+    >
       {parts.map((part, index) => {
         const last = index === parts.length - 1;
         return (
@@ -72,7 +76,7 @@ export function StepGraphSummary({ summary }: StepGraphSummaryProps) {
           </>
         ) : (
           <div className="flex items-center gap-(--space-3)">
-            <p className="text-(length:--text-meta) leading-(--leading-meta) text-ink-2 tabular-nums">
+            <p className="min-w-0 text-(length:--text-meta) leading-(--leading-meta) text-ink-2 tabular-nums">
               {summary.text}
             </p>
             <SegmentBar segments={summary.segments} />

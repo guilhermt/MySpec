@@ -433,8 +433,22 @@ describe("TreeRow", () => {
     ).toBeInTheDocument();
   });
 
-  it("opens its item on click", async () => {
-    const { user } = renderRow(rowOf(task()));
+  it("opens the step graph of a task in implementation on click", async () => {
+    const summary = task();
+    const { user } = renderWithStore(rowElement(rowOf(summary)), {
+      state: makeState({ tasks: [summary] }),
+    });
+
+    await user.click(screen.getByRole("treeitem"));
+
+    expect(useAppStore.getState().location).toEqual({ kind: "task", id: "task-1", graph: true });
+  });
+
+  it("opens the conversation of a task that is not in implementation on click", async () => {
+    const summary = task({ stage: "plan" });
+    const { user } = renderWithStore(rowElement(rowOf(summary)), {
+      state: makeState({ tasks: [summary] }),
+    });
 
     await user.click(screen.getByRole("treeitem"));
 
