@@ -66,6 +66,8 @@ func TestTurnOf(t *testing.T) {
 		"apply":                   {app(session.AppApply), session.TaskInfo{}, contract.TurnApply},
 		"report":                  {app(session.AppReport), session.TaskInfo{}, contract.TurnApply},
 		"pass":                    {app(session.AppPass), session.TaskInfo{}, contract.TurnNone},
+		"conflict":                {app(session.AppConflict), session.TaskInfo{}, contract.TurnNone},
+		"resolution pass":         {app(session.AppResolutionPass), session.TaskInfo{}, contract.TurnNone},
 		"a message of the user":   {&session.Entry{User: &session.UserEntry{Text: "hi"}}, session.TaskInfo{}, contract.TurnNone},
 		"fix prompt, apply":       {prompt, fix(session.AppApply), contract.TurnApply},
 		"fix prompt, report":      {prompt, fix(session.AppReport), contract.TurnApply},

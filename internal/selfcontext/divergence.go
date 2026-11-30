@@ -94,11 +94,11 @@ func divergenceText(d divergence.Divergence) (expected, found string) {
 	case divergence.KindDraftsUnreadable:
 		return "drafts.md in the format of the discussion", plain(f.Reason)
 	case divergence.KindConflictUnresolved:
-		return fmt.Sprintf("the conflict of step %d resolved", stepOf(d.Stage)),
+		return "the conflict resolved",
 			fmt.Sprintf("%d %s still in conflict: %s", len(f.Conflicts), plural(len(f.Conflicts), "file", "files"),
 				strings.Join(f.Conflicts, ", "))
 	case divergence.KindMergeFailed:
-		return fmt.Sprintf("the commit of step %d on the branch %s", stepOf(d.Stage), f.Branch), "git refused: " + plain(f.Reason)
+		return fmt.Sprintf("the commit of step %d on the branch %s", stepOf(d.Stage), f.Branch), "git refused it: " + plain(f.Reason)
 	}
 	return "", ""
 }
@@ -183,7 +183,8 @@ func askAgain(d divergence.Divergence) action {
 	switch {
 	case strings.HasPrefix(string(d.Kind), "report"):
 		a.label = "Ask the reviewer again"
-	case ofPullRequest(d.Stage) && (d.Kind == divergence.KindCommitMissing || d.Kind == divergence.KindNoChanges):
+	case ofPullRequest(d.Stage) && (d.Kind == divergence.KindCommitMissing || d.Kind == divergence.KindNoChanges),
+		d.Kind == divergence.KindConflictUnresolved:
 		a.label = "Ask the implementer again"
 	}
 	return a

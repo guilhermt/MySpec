@@ -44,20 +44,21 @@ var reviewModeLabels = map[reviewmode.Mode]string{
 // stepStatusLabels are where a step stands; stepStatusLabel in
 // features/task/step-status.ts.
 var stepStatusLabels = map[flow.StepStatus]string{
-	flow.StepNotStarted:       "Not started",
-	flow.StepPreparing:        "Preparing",
-	flow.StepBlocked:          "Blocked",
-	flow.StepImplementing:     "Implementing",
-	flow.StepAgentReview:      "Agent review",
-	flow.StepAddressingReview: "Addressing review",
-	flow.StepAwaitingReview:   "Awaiting review",
-	flow.StepInReview:         "In review",
-	flow.StepReadyToApprove:   "Ready to approve",
-	flow.StepNothingToCommit:  "Nothing to approve",
-	flow.StepReviewFailed:     "Can't read the worktree",
-	flow.StepCommitting:       "Committing",
-	flow.StepDiverged:         "Not as expected",
-	flow.StepDone:             "Done",
+	flow.StepNotStarted:        "Not started",
+	flow.StepPreparing:         "Preparing",
+	flow.StepBlocked:           "Blocked",
+	flow.StepImplementing:      "Implementing",
+	flow.StepAgentReview:       "Agent review",
+	flow.StepAddressingReview:  "Addressing review",
+	flow.StepAwaitingReview:    "Awaiting review",
+	flow.StepInReview:          "In review",
+	flow.StepReadyToApprove:    "Ready to approve",
+	flow.StepNothingToCommit:   "Nothing to approve",
+	flow.StepReviewFailed:      "Can't read the worktree",
+	flow.StepCommitting:        "Committing",
+	flow.StepResolvingConflict: "Resolving conflict",
+	flow.StepDiverged:          "Not as expected",
+	flow.StepDone:              "Done",
 }
 
 // prStatusLabels are where a pull request stands, but for the trouble, which

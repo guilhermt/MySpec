@@ -81,7 +81,15 @@ const START_MARKERS: readonly MarkerType[] = [
 ];
 
 // The messages of the product that open a round, and so a stretch.
-const STRETCH_KINDS: readonly AppKind[] = ["report", "pass", "pr_pass", "apply", "correction"];
+const STRETCH_KINDS: readonly AppKind[] = [
+  "report",
+  "pass",
+  "pr_pass",
+  "apply",
+  "correction",
+  "conflict",
+  "resolution_pass",
+];
 
 /** FOLD_MIN_ROWS is the fewest rows of a stretch that folds, a group counting as one. */
 const FOLD_MIN_ROWS = 12;

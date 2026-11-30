@@ -1063,6 +1063,7 @@ func FromEntry(itemID string, e session.Entry) Entry {
 			Conflict:      e.Marker.Conflict,
 			Title:         e.Marker.Title,
 			Files:         e.Marker.Files,
+			Paths:         names(e.Marker.Paths),
 			Problems:      fromMarkerProblems(e.Marker.Problems),
 			Model:         e.Marker.Model,
 			Effort:        e.Marker.Effort,

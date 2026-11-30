@@ -669,8 +669,15 @@ func (s *Service) evaluateActiveStep(
 	sum, open := s.sessions.Summary(stepKey(t.ID, step.Number))
 	idle := open && sum.Idle
 	committing := run.Status == task.StepCommitting
+	if run.Status == task.StepConflicted {
+		s.review.Track(key, place, idle)
+		if idle && !sum.TurnFailed {
+			s.evaluateConflict(ctx, t, step, place, run)
+		}
+		return
+	}
 	s.review.Track(key, place, idle || committing)
-	if run.Status == task.StepConflicted || (!idle && !committing) {
+	if !idle && !committing {
 		return
 	}
 

@@ -1914,6 +1914,7 @@ function payloadOf(kind: EntryKind): Omit<Entry, "id" | "seq" | "turnId" | "kind
           conflict: false,
           title: "",
           files: 0,
+          paths: [],
           problems: [],
           model: "",
           effort: "",

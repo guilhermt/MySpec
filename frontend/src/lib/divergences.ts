@@ -5,6 +5,8 @@ import { asDivergenceKind } from "@/lib/wails";
 export interface DivergenceText {
   expected: string;
   found: string;
+  /** paths are the files a divergence names, which the tooltip lists; absent when it names none. */
+  paths?: string[];
 }
 
 /** DivergenceAction is one way out of a divergence, in the order the buttons show. */
@@ -23,6 +25,12 @@ function plain(reason: string): string {
 
 function plural(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
+}
+
+/** stepNumberOf is the number of the step a conversation of a step belongs to, "step:3" or "step_review:3"; 0 elsewhere. */
+function stepNumberOf(stage: string): number {
+  const number = Number(stage.slice(stage.indexOf(":") + 1));
+  return stage.startsWith("step") && Number.isInteger(number) ? number : 0;
 }
 
 function baseName(path: string): string {
@@ -98,6 +106,19 @@ export function divergenceText(d: Divergence): DivergenceText {
       };
     case "drafts_unreadable":
       return { expected: "drafts.md in the format of the discussion", found: plain(d.reason) };
+    case "conflict_unresolved": {
+      const conflicts = d.conflicts ?? [];
+      return {
+        expected: "the conflict resolved",
+        found: `${conflicts.length} ${plural(conflicts.length, "file", "files")} still in conflict`,
+        paths: conflicts,
+      };
+    }
+    case "merge_failed":
+      return {
+        expected: `the commit of step ${stepNumberOf(d.stage)} on ${d.branch}`,
+        found: `git refused it: ${plain(d.reason)}`,
+      };
   }
 }
 
@@ -106,6 +127,9 @@ function askLabel(d: Divergence): string {
   const kind = asDivergenceKind(d.kind);
   if (kind.startsWith("report")) {
     return "Ask the reviewer again";
+  }
+  if (kind === "conflict_unresolved") {
+    return "Ask the implementer again";
   }
   const ofPullRequest = d.stage === "pr_fix" || d.stage === "pr_review" || d.stage === "review";
   if ((kind === "commit_missing" || kind === "no_changes") && ofPullRequest) {
@@ -156,6 +180,7 @@ export function divergenceActions(d: Divergence): DivergenceAction[] {
         checkAgain,
       ];
     case "push_rejected":
+    case "merge_failed":
       return [checkAgain];
     default:
       return [askAgain, checkAgain];

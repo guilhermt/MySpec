@@ -72,6 +72,12 @@ type Tasks interface {
 	SetStepPass(ctx context.Context, id string, number, pass int) (task.StepRun, error)
 	SetStepReported(ctx context.Context, id string, number, pass int) (task.StepRun, error)
 	SetStepFallback(ctx context.Context, id string, number int, fallback task.ReviewFallback) (task.StepRun, error)
+	SetStepConflict(ctx context.Context, id string, number int, c task.StepConflict) (task.StepRun, error)
+	SetStepConflictFiles(ctx context.Context, id string, number int, files []string) (task.StepRun, error)
+	SetStepConflictAsked(ctx context.Context, id string, number int, asked bool) (task.StepRun, error)
+	SetStepResolved(ctx context.Context, id string, number int, agent bool) (task.StepRun, error)
+	SetStepResolutionAsked(ctx context.Context, id string, number int) (task.StepRun, error)
+	SetStepResolutionUnasked(ctx context.Context, id string, number int) (task.StepRun, error)
 	ClearStepReview(ctx context.Context, id string, number int) error
 	ClearStepRuns(ctx context.Context, id string) error
 	Delete(ctx context.Context, id string) error
@@ -106,6 +112,8 @@ type Sessions interface {
 	MarkChecksRead(ctx context.Context, k session.Key, pass, passed, total int, failed []string, conflict bool)
 	MarkDraftApproved(ctx context.Context, k session.Key, title string)
 	MarkChangesApproved(ctx context.Context, k session.Key, files int)
+	MarkConflict(ctx context.Context, k session.Key, files []string)
+	MarkConflictResolved(ctx context.Context, k session.Key, count int)
 	MarkPlanInvalid(ctx context.Context, k session.Key, problems []session.PlanProblem)
 	MarkDivergence(ctx context.Context, k session.Key, d divergence.Divergence)
 }
@@ -151,6 +159,9 @@ type Worktrees interface {
 	) (worktree.Worktree, error)
 	RemoveStep(ctx context.Context, taskID string, number int) error
 	Integrate(ctx context.Context, taskWT, place worktree.Worktree, startCommit string) (string, error)
+	ApplyConflict(ctx context.Context, place worktree.Worktree, tip, base, commit string) ([]string, error)
+	ConflictsLeft(ctx context.Context, place worktree.Worktree, files []string) ([]string, error)
+	Unstage(ctx context.Context, place worktree.Worktree) error
 	Status(ctx context.Context, wt worktree.Worktree) (git.Status, error)
 	Commit(ctx context.Context, wt worktree.Worktree, rev string) (git.Commit, error)
 	Clean(ctx context.Context, wt worktree.Worktree) error

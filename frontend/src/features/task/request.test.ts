@@ -1921,6 +1921,39 @@ describe("the bar of a divergence", () => {
     });
   });
 
+  it("lists the files of a conflict left unresolved in the tooltip, with the implementer to ask again", () => {
+    const divergence = makeDivergence({
+      stage: "step:4",
+      kind: "conflict_unresolved",
+      conflicts: ["a.go", "b/c.go"],
+    });
+
+    expect(taskRequestOf(inStepDiverged(divergence), "implementer", NOW)).toMatchObject({
+      progress: "Expected the conflict resolved · found 2 files still in conflict",
+      progressTooltip:
+        "MySpec expected the conflict resolved. It found 2 files still in conflict: a.go, b/c.go.",
+      actions: [
+        { action: "askAgain", label: "Ask the implementer again", variant: "primary" },
+        { action: "checkAgain", label: "Check again", variant: "secondary" },
+      ],
+    });
+  });
+
+  it("offers only to check again a commit git refused to bring onto the branch of the task", () => {
+    const divergence = makeDivergence({
+      stage: "step:4",
+      kind: "merge_failed",
+      branch: "feature/login",
+      reason: "not possible to fast-forward",
+    });
+
+    expect(taskRequestOf(inStepDiverged(divergence), "implementer", NOW)).toMatchObject({
+      progress:
+        "Expected the commit of step 4 on feature/login · found git refused it: not possible to fast-forward",
+      actions: [{ action: "checkAgain", label: "Check again", variant: "primary" }],
+    });
+  });
+
   it("is quiet, without a chip, while the task is paused", () => {
     const divergence = makeDivergence({ stage: "step:4", kind: "commit_missing", files: 0 });
     const paused = inStepDiverged(divergence, "paused");

@@ -58,6 +58,7 @@ describe("hasStepSession", () => {
     ["nothing_to_commit", true],
     ["review_failed", true],
     ["committing", true],
+    ["resolving_conflict", true],
     ["diverged", true],
     ["done", false],
   ])("knows whether %s has a conversation", (status, expected) => {
@@ -83,6 +84,7 @@ describe("step status", () => {
     ["nothing_to_commit", "Nothing to approve", "idle"],
     ["review_failed", "Can't read the worktree", "idle"],
     ["committing", "Committing", "working"],
+    ["resolving_conflict", "Resolving conflict", "working"],
     ["diverged", "Not as expected", "idle"],
     ["done", "Done", "done"],
   ])("reads %s", (status, label, tone) => {
@@ -154,6 +156,7 @@ describe("canReviewMyself", () => {
     ["agent_review", true],
     ["addressing_review", true],
     ["committing", false],
+    ["resolving_conflict", false],
     ["done", false],
   ])("knows whether a step under the agent review in %s can be taken back", (status, expected) => {
     expect(canReviewMyself(makeStep({ status, reviewMode: "agent" }))).toBe(expected);

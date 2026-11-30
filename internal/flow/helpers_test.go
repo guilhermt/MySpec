@@ -793,6 +793,47 @@ func (m *memTasks) SetStepFallback(
 	})
 }
 
+func (m *memTasks) SetStepConflict(
+	_ context.Context, id string, number int, c task.StepConflict,
+) (task.StepRun, error) {
+	return m.updateRun(id, number, task.StepConflicted, func(run *task.StepRun) {
+		run.ConflictCommit, run.ConflictBase, run.StartCommit = c.Commit, c.Base, c.Start
+		run.ConflictFiles, run.ConflictAsked, run.ResolutionReview = nil, false, false
+	})
+}
+
+func (m *memTasks) SetStepConflictFiles(_ context.Context, id string, number int, files []string) (task.StepRun, error) {
+	label := "stepConflictFiles:" + id + ":" + strconv.Itoa(number) + ":" + strings.Join(files, ",")
+	return m.updateReview(id, number, label, func(run *task.StepRun) { run.ConflictFiles = slices.Clone(files) })
+}
+
+func (m *memTasks) SetStepConflictAsked(_ context.Context, id string, number int, asked bool) (task.StepRun, error) {
+	label := "stepConflictAsked:" + id + ":" + strconv.Itoa(number) + ":" + strconv.FormatBool(asked)
+	return m.updateReview(id, number, label, func(run *task.StepRun) { run.ConflictAsked = asked })
+}
+
+func (m *memTasks) SetStepResolved(_ context.Context, id string, number int, agent bool) (task.StepRun, error) {
+	return m.updateRun(id, number, task.StepStarted, func(run *task.StepRun) {
+		run.ConflictCommit, run.ConflictBase, run.ConflictAsked, run.ResolutionReview = "", "", false, agent
+	})
+}
+
+func (m *memTasks) SetStepResolutionAsked(_ context.Context, id string, number int) (task.StepRun, error) {
+	label := "stepResolutionAsked:" + id + ":" + strconv.Itoa(number)
+	return m.updateReview(id, number, label, func(run *task.StepRun) {
+		run.ResolutionReview = false
+		run.ConflictPasses++
+	})
+}
+
+func (m *memTasks) SetStepResolutionUnasked(_ context.Context, id string, number int) (task.StepRun, error) {
+	label := "stepResolutionUnasked:" + id + ":" + strconv.Itoa(number)
+	return m.updateReview(id, number, label, func(run *task.StepRun) {
+		run.ResolutionReview = true
+		run.ConflictPasses = max(run.ConflictPasses-1, 0)
+	})
+}
+
 func (m *memTasks) ClearStepReview(_ context.Context, id string, number int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -804,6 +845,8 @@ func (m *memTasks) ClearStepReview(_ context.Context, id string, number int) err
 	if index := slices.IndexFunc(m.runs[id], func(r task.StepRun) bool { return r.Number == number }); index >= 0 {
 		run := &m.runs[id][index]
 		run.ReviewPass, run.ReportedPass, run.Fallback = 0, 0, ""
+		run.ConflictCommit, run.ConflictBase, run.ConflictFiles = "", "", nil
+		run.ConflictAsked, run.ResolutionReview, run.ConflictPasses = false, false, 0
 	}
 	// The map goes out with every copy of the artifacts, so it is replaced
 	// rather than changed.
@@ -1396,6 +1439,14 @@ func (m *memSessions) MarkChangesApproved(_ context.Context, k session.Key, file
 	m.mark(k, session.MarkerEntry{Type: session.MarkerChangesApproved, Files: files})
 }
 
+func (m *memSessions) MarkConflict(_ context.Context, k session.Key, files []string) {
+	m.mark(k, session.MarkerEntry{Type: session.MarkerConflict, Paths: files})
+}
+
+func (m *memSessions) MarkConflictResolved(_ context.Context, k session.Key, count int) {
+	m.mark(k, session.MarkerEntry{Type: session.MarkerConflictResolved, Count: count})
+}
+
 func (m *memSessions) MarkDivergence(_ context.Context, k session.Key, d divergence.Divergence) {
 	m.mark(k, session.MarkerEntry{
 		Type: session.MarkerDivergence, Divergence: &divergence.Mark{Kind: d.Kind, Facts: d.Facts},
@@ -1617,6 +1668,12 @@ type memWorktrees struct {
 	integrateErr  error  // returned by every Integrate
 	integrateSHA  string // the commit Integrate says it brought onto the branch of the task
 	integrated    []string
+
+	conflictFiles []string // the paths ApplyConflict answers with, the conflict it set up
+	applyErr      error    // returned by every ApplyConflict
+	left          []string // the paths ConflictsLeft answers with
+	leftErr       error    // returned by every ConflictsLeft
+	unstageErr    error    // returned by every Unstage
 }
 
 // placeKey names the place of a step of a task.
@@ -1765,6 +1822,54 @@ func (m *memWorktrees) Integrate(_ context.Context, _, place worktree.Worktree, 
 	}
 	m.integrated = append(m.integrated, place.Branch)
 	return m.integrateSHA, nil
+}
+
+func (m *memWorktrees) ApplyConflict(
+	_ context.Context, place worktree.Worktree, tip, base, commit string,
+) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.calls = append(m.calls, "applyConflict:"+place.TaskID+":"+strconv.Itoa(place.Step)+":"+tip+":"+base+":"+commit)
+	if m.applyErr != nil {
+		return nil, m.applyErr
+	}
+	return slices.Clone(m.conflictFiles), nil
+}
+
+func (m *memWorktrees) ConflictsLeft(_ context.Context, place worktree.Worktree, _ []string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.calls = append(m.calls, "conflictsLeft:"+place.TaskID+":"+strconv.Itoa(place.Step))
+	if m.leftErr != nil {
+		return nil, m.leftErr
+	}
+	return slices.Clone(m.left), nil
+}
+
+func (m *memWorktrees) Unstage(_ context.Context, place worktree.Worktree) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.calls = append(m.calls, "unstage:"+place.TaskID+":"+strconv.Itoa(place.Step))
+	return m.unstageErr
+}
+
+// setConflict is what the next conflict sets up: the paths in conflict.
+func (m *memWorktrees) setConflict(files ...string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.conflictFiles = files
+}
+
+// setLeft is the paths still in conflict when the place is read.
+func (m *memWorktrees) setLeft(files ...string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.left = files
 }
 
 // seedStep registers the place of a step the way a previous run of the app left

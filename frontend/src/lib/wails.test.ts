@@ -220,6 +220,10 @@ describe("narrowing", () => {
     expect(asDiscussionStatus("diverged")).toBe("diverged");
     expect(asAppKind("again")).toBe("again");
     expect(asAppKind("drafts_correction")).toBe("drafts_correction");
+    expect(asAppKind("conflict")).toBe("conflict");
+    expect(asAppKind("resolution_pass")).toBe("resolution_pass");
+    expect(asMarkerType("conflict")).toBe("conflict");
+    expect(asMarkerType("conflict_resolved")).toBe("conflict_resolved");
     for (const kind of [
       "commit_missing",
       "report_missing",
@@ -234,6 +238,8 @@ describe("narrowing", () => {
       "pr_not_opened",
       "push_rejected",
       "drafts_unreadable",
+      "conflict_unresolved",
+      "merge_failed",
     ]) {
       expect(asDivergenceKind(kind)).toBe(kind);
     }
@@ -288,6 +294,7 @@ describe("narrowing", () => {
     expect(asStepStatus("nothing_to_commit")).toBe("nothing_to_commit");
     expect(asStepStatus("review_failed")).toBe("review_failed");
     expect(asStepStatus("committing")).toBe("committing");
+    expect(asStepStatus("resolving_conflict")).toBe("resolving_conflict");
     expect(asStepStatus("done")).toBe("done");
     expect(asPRStatus("preparing")).toBe("preparing");
     expect(asPRStatus("blocked")).toBe("blocked");

@@ -1169,3 +1169,142 @@ func TestDiscardStepThrowsTheReviewAway(t *testing.T) {
 		t.Errorf("review mode = %q, want agent", got)
 	}
 }
+
+// resolvedUnderAgentReview brings task-1, in the agent mode, to a first step
+// whose conflict with the branch of the task was just resolved: the reviewer
+// had a pass, and the next one is over the resolution. Nothing has run yet.
+func resolvedUnderAgentReview(t *testing.T, f *fixture) {
+	t.Helper()
+
+	f.tasks.setReviewModes("task-1", task.ReviewModes{Task: reviewmode.Agent})
+	f.reviews.setSnapshot(staged(0, 2))
+	created := implementing(f, "task-1", twoStepPlan())
+	f.worktrees.seed(created)
+	f.worktrees.seedStep(created, 1)
+	f.tasks.setStepRun("task-1", task.StepRun{
+		Number: 1, Status: task.StepStarted, StartCommit: startCommit, ReviewPass: 1, ReportedPass: 1,
+		ResolutionReview: true, ConflictFiles: []string{"a.go", "b.go"},
+	})
+	f.tasks.useDir("task-1", t.TempDir())
+	f.sessions.setReply(implementerKey("task-1", 1), "I kept both sides in a.go.")
+}
+
+func TestAResolvedConflictGetsAPassOverTheResolution(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	resolvedUnderAgentReview(t, f)
+
+	f.service.Sync(t.Context())
+	f.waitSessionCall(t, "send:task-1:step_review:1")
+
+	tk, _ := f.tasks.Get("task-1")
+	sent := f.sessions.sent()
+	for _, part := range []string{
+		"`a.go`, `b.go`", "I kept both sides in a.go.", tk.StepReportPath(1, 2), "nothing the branch brought may be lost",
+	} {
+		if !strings.Contains(sent[0], part) {
+			t.Errorf("message = %q, want it to carry %q", sent[0], part)
+		}
+	}
+	want := []session.AppMessage{{Kind: session.AppResolutionPass, Pass: 2, Count: 2}}
+	if diff := cmp.Diff(want, f.sessions.sentApps()); diff != "" {
+		t.Errorf("app messages mismatch (-want +got):\n%s", diff)
+	}
+	calls := f.tasks.recorded()
+	pass, asked := slices.Index(calls, "stepPass:task-1:1:2"), slices.Index(calls, "stepResolutionAsked:task-1:1")
+	if pass < 0 || asked < pass {
+		t.Errorf("task calls = %v, want the pass recorded and then the resolution asked", calls)
+	}
+	run, _ := f.tasks.stepRun("task-1", 1)
+	if run.ResolutionReview || run.ConflictPasses != 1 || run.ReviewPass != 2 {
+		t.Errorf("run = %+v, want pass 2 asked, over the resolution, counted apart", run)
+	}
+	if state := f.stepState(t, "task-1", 1); state.Status != flow.StepAgentReview || state.ReviewPass != 2 {
+		t.Errorf("step 1 = %+v, want the pass under way", state)
+	}
+}
+
+func TestAPassOverAResolutionThatDoesNotGoIsAskedAgain(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	resolvedUnderAgentReview(t, f)
+	f.sessions.setSummary("task-1", idle(task.Stage(session.StepStage(1))))
+	f.sessions.setSummary("task-1", idle(task.Stage(session.StepReviewStage(1))))
+	f.sessions.failWith(errStart)
+
+	f.service.Sync(t.Context())
+	waitFor(t, "the pass to be undone", func() bool {
+		return slices.Contains(f.tasks.recorded(), "stepResolutionUnasked:task-1:1")
+	})
+
+	run, _ := f.tasks.stepRun("task-1", 1)
+	if !run.ResolutionReview || run.ConflictPasses != 0 || run.ReviewPass != 1 {
+		t.Errorf("run = %+v, want the pass taken back to be asked again", run)
+	}
+
+	f.sessions.failWith(nil)
+	f.service.Check("task-1")
+	waitFor(t, "the pass to be asked", func() bool {
+		run, _ := f.tasks.stepRun("task-1", 1)
+		return run.ConflictPasses == 1 && run.ReviewPass == 2
+	})
+}
+
+func TestAPassOverAResolutionIsNoRoundOfTheReview(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.tasks.setReviewModes("task-1", task.ReviewModes{Task: reviewmode.Agent})
+	f.reviews.setSnapshot(staged(0, 2))
+	created := implementing(f, "task-1", twoStepPlan())
+	f.worktrees.seed(created)
+	f.worktrees.seedStep(created, 1)
+	// Pass 4 is the fourth pass, and the third round: pass 3 reviewed a resolution.
+	f.tasks.setStepRun("task-1", task.StepRun{
+		Number: 1, Status: task.StepStarted, StartCommit: startCommit, ReviewPass: 4, ReportedPass: 3, ConflictPasses: 1,
+	})
+	f.tasks.useDir("task-1", t.TempDir())
+	f.writeStepReport(t, 1, stepReport(1, 4, false))
+
+	f.service.Sync(t.Context())
+	f.waitSessionCall(t, "markStep:task-1:step_review:1:pass=4:clean=false:findings=2")
+
+	want := []session.AppMessage{{Kind: session.AppReport, Pass: 4, Round: 3, Rounds: flow.MaxReviewRounds, Count: 2}}
+	if diff := cmp.Diff(want, f.sessions.sentApps()); diff != "" {
+		t.Errorf("app messages mismatch (-want +got):\n%s", diff)
+	}
+	if slices.Contains(f.tasks.recorded(), "stepFallback:task-1:1:rounds_exhausted") {
+		t.Error("the step fell back, want the report handed to the implementer: it is the third round")
+	}
+	if state := f.stepState(t, "task-1", 1); state.Status != flow.StepAddressingReview || state.ReviewRound != 3 {
+		t.Errorf("step 1 = %+v, want the implementer addressing the third round", state)
+	}
+}
+
+func TestTheRoundsAfterAResolutionStillHaveALimit(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.tasks.setReviewModes("task-1", task.ReviewModes{Task: reviewmode.Agent})
+	f.reviews.setSnapshot(staged(0, 2))
+	created := implementing(f, "task-1", twoStepPlan())
+	f.worktrees.seed(created)
+	f.worktrees.seedStep(created, 1)
+	f.tasks.setStepRun("task-1", task.StepRun{
+		Number: 1, Status: task.StepStarted, StartCommit: startCommit, ReviewPass: 5, ReportedPass: 4, ConflictPasses: 1,
+	})
+	f.tasks.useDir("task-1", t.TempDir())
+	f.writeStepReport(t, 1, stepReport(1, 5, false))
+
+	f.service.Sync(t.Context())
+	f.waitSessionCall(t, "markStep:task-1:step_review:1:pass=5:clean=false:findings=2")
+
+	if !slices.Contains(f.tasks.recorded(), "stepFallback:task-1:1:rounds_exhausted") {
+		t.Errorf("task calls = %v, want the fallback of the fourth round", f.tasks.recorded())
+	}
+	if sent := f.sessions.sent(); len(sent) != 0 {
+		t.Errorf("messages = %q, want the report kept from the implementer", sent)
+	}
+}

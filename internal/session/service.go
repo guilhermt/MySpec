@@ -1260,6 +1260,18 @@ func (s *Service) MarkChangesApproved(ctx context.Context, k Key, files int) {
 	s.mark(ctx, k, &MarkerEntry{Type: MarkerChangesApproved, Files: files})
 }
 
+// MarkConflict records that the commit of a step conflicted with the branch of
+// the task, and the paths in conflict.
+func (s *Service) MarkConflict(ctx context.Context, k Key, files []string) {
+	s.mark(ctx, k, &MarkerEntry{Type: MarkerConflict, Paths: slices.Clone(files)})
+}
+
+// MarkConflictResolved records that the conflict of a step was resolved, in
+// count files.
+func (s *Service) MarkConflictResolved(ctx context.Context, k Key, count int) {
+	s.mark(ctx, k, &MarkerEntry{Type: MarkerConflictResolved, Count: count})
+}
+
 // MarkDivergence records that the app found an item otherwise than it expected
 // after its one instruction. The caller only asks for it when the divergence is
 // new.

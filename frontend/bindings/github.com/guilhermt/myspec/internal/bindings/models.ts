@@ -2345,7 +2345,9 @@ export interface MarkerEntry {
      * SHA (short), Subject and Pushed belong to committed; Number to committed
      * with a push and to pr_opened, Base to pr_opened; Pass, Passed, Total,
      * Failed (never nil) and Conflict to checks_read; Title to draft_approved;
-     * Files to changes_approved; Problems (never nil) to plan_invalid.
+     * Files to changes_approved; Paths (never nil) to conflict, which names
+     * the files in conflict, and Count to conflict_resolved; Problems (never
+     * nil) to plan_invalid.
      */
     "sha": string;
     "subject": string;
@@ -2358,6 +2360,7 @@ export interface MarkerEntry {
     "conflict": boolean;
     "title": string;
     "files": number;
+    "paths": string[] | null;
     "problems": PlanProblem[] | null;
 
     /**
@@ -4913,12 +4916,13 @@ export interface UserEntry {
     /**
      * AppKind is which message of the workflow the app sent: report, pass,
      * commit, commit_all, commit_all_push, commit_push, correction,
-     * drafts_correction, again, open, pr_pass or apply; ""
-     * for every other entry. AppPass belongs to report, pass and pr_pass;
+     * drafts_correction, again, open, pr_pass, apply, conflict or
+     * resolution_pass; "" for every other entry. AppPass belongs to report,
+     * pass, pr_pass and resolution_pass;
      * AppRound and AppRounds to report (the round of MaxReviewRounds) and
      * correction (the attempt of MaxCorrections); AppCount to report (the
-     * findings, -1 when unknown), correction (the problems) and apply (the
-     * approved findings).
+     * findings, -1 when unknown), correction (the problems), apply (the
+     * approved findings), conflict and resolution_pass (the files in conflict).
      */
     "appKind": string;
     "appPass": number;

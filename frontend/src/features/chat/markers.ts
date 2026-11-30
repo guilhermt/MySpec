@@ -365,6 +365,10 @@ function appComplement(user: UserEntry): string {
       return `pass ${user.appPass} · review the pull request again`;
     case "apply":
       return `apply ${counted(user.appCount, "approved finding")}`;
+    case "conflict":
+      return `Resolve the conflict · ${counted(user.appCount, "file")}`;
+    case "resolution_pass":
+      return `pass ${user.appPass} · review the conflict resolution`;
     case "": {
       const length = user.text.length;
       return `a message · ${length.toLocaleString("en-US")} character${length === 1 ? "" : "s"}`;
@@ -803,6 +807,17 @@ export function markerOf(
     }
     case "changes_approved":
       return line("check", "You approved the changes", `${counted(marker.files, "file")} staged`);
+    case "conflict": {
+      const paths = marker.paths ?? [];
+      return line(
+        "merge",
+        "Conflict with the branch of the task",
+        counted(paths.length, "file"),
+        paths.length === 0 ? NONE : { kind: "list", items: paths },
+      );
+    }
+    case "conflict_resolved":
+      return line("check", "Conflict resolved", counted(marker.count, "file"));
     case "plan_invalid":
       return planInvalidLine(marker);
     case "divergence":

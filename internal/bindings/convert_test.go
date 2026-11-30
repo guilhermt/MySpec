@@ -1322,6 +1322,9 @@ func markerDTO(m bindings.MarkerEntry) *bindings.MarkerEntry {
 	if m.Failed == nil {
 		m.Failed = []string{}
 	}
+	if m.Paths == nil {
+		m.Paths = []string{}
+	}
 	if m.Problems == nil {
 		m.Problems = []bindings.PlanProblem{}
 	}

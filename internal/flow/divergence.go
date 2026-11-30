@@ -229,6 +229,12 @@ func (s *Service) AskAgain(ctx context.Context, id, stage string) error {
 		return s.askStepReportAgain(ctx, d)
 	case divergence.KindNoChanges:
 		return s.askPassWorkAgain(ctx, d)
+	case divergence.KindConflictUnresolved:
+		return s.askConflictAgain(ctx, d)
+	case divergence.KindMergeFailed:
+		// Nothing was asked of the agent: the user fixes what git refused and
+		// checks again.
+		return fmt.Errorf("ask again in task %s about %s: %w", id, d.Kind, ErrNotAskable)
 	case divergence.KindDraftMissing, divergence.KindDraftUnreadable:
 		return s.askDraftAgain(ctx, d)
 	default:

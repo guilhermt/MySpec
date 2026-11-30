@@ -82,6 +82,7 @@ const MARKER: MarkerEntry = {
   conflict: false,
   title: "",
   files: 0,
+  paths: [],
   problems: [],
   model: "",
   effort: "",
@@ -455,6 +456,16 @@ describe("productMessageOf", () => {
       "the next pass",
       app({ appKind: "pass", appPass: 2 }),
       product("pass 2 · the implementer is done with your last report"),
+    ],
+    [
+      "a conflict to resolve",
+      app({ appKind: "conflict", appCount: 2 }),
+      product("Resolve the conflict · 2 files"),
+    ],
+    [
+      "a pass over the resolution of a conflict",
+      app({ appKind: "resolution_pass", appPass: 2, appCount: 2 }),
+      product("pass 2 · review the conflict resolution"),
     ],
     ["a commit", app({ appKind: "commit" }), product("Commit · the staged files")],
     [
@@ -854,6 +865,21 @@ describe("markerOf", () => {
       { type: "changes_approved", files: 3 },
       ctx("step:3"),
       view("check", "You approved the changes", { complement: "3 files staged" }),
+    ],
+    [
+      "a conflict with the branch of the task",
+      { type: "conflict", paths: ["a/b.go", "c.go"] },
+      ctx("step:3"),
+      view("merge", "Conflict with the branch of the task", {
+        complement: "2 files",
+        body: { kind: "list", items: ["a/b.go", "c.go"] },
+      }),
+    ],
+    [
+      "a conflict resolved",
+      { type: "conflict_resolved", count: 2 },
+      ctx("step:3"),
+      view("check", "Conflict resolved", { complement: "2 files" }),
     ],
     [
       "the plan still invalid",

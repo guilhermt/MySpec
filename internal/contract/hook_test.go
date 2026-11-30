@@ -82,7 +82,7 @@ func TestTheHookAsksForACallOutsideTheContract(t *testing.T) {
 		t.Errorf("exit = %d, want 0", code)
 	}
 	got := decodeAsk(t, out)
-	want := "This is outside what this stage does: MySpec pushes task/x itself when it opens the pull request."
+	want := "This is outside what this stage does: MySpec pushes the branch of the task itself when it opens the pull request."
 	if got.HookSpecificOutput.PermissionDecisionReason != want {
 		t.Errorf("reason = %q, want %q", got.HookSpecificOutput.PermissionDecisionReason, want)
 	}

@@ -176,7 +176,7 @@ export function divergenceBar<A extends string>(
   place: string,
   openPR?: RequestButton<A>,
 ): Bar<A> {
-  const { expected, found } = divergenceText(d);
+  const { expected, found, paths } = divergenceText(d);
   const label = "Not as expected";
   const actions = divergenceActions(d).flatMap((action, index): RequestButton<A>[] => {
     const variant = index === 0 ? "primary" : "secondary";
@@ -200,7 +200,7 @@ export function divergenceBar<A extends string>(
     label,
     place,
     progress: `Expected ${expected} · found ${found}`,
-    progressTooltip: `MySpec expected ${expected}. It found ${found}.`,
+    progressTooltip: `MySpec expected ${expected}. It found ${found}${paths === undefined ? "" : `: ${paths.join(", ")}`}.`,
     status: statusOf(label, place),
     actions,
     focus: "primary",

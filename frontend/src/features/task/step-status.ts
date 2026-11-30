@@ -52,6 +52,7 @@ export function hasStepSession(step: Step | null): boolean {
     case "nothing_to_commit":
     case "review_failed":
     case "committing":
+    case "resolving_conflict":
     case "diverged":
       return true;
     case "not_started":
@@ -89,6 +90,8 @@ export function stepStatusLabel(step: Step): string {
       return "Can't read the worktree";
     case "committing":
       return "Committing";
+    case "resolving_conflict":
+      return "Resolving conflict";
     case "diverged":
       return "Not as expected";
     case "done":
@@ -107,6 +110,7 @@ export function stepStatusTone(step: Step): StatusTone {
     case "implementing":
     case "agent_review":
     case "addressing_review":
+    case "resolving_conflict":
     case "committing":
       return "working";
     case "done":
@@ -133,12 +137,14 @@ export function canApprove(step: Step): boolean {
   return asStepStatus(step.status) === "ready_to_approve";
 }
 
-/** canReviewMyself reports whether the review of a step can be taken back from the agent: it is under the agent review and not committing. */
+/** canReviewMyself reports whether the review of a step can be taken back from the agent: it is under the agent review, not committing and not resolving a conflict. */
 export function canReviewMyself(step: Step): boolean {
+  const status = asStepStatus(step.status);
   return (
     asReviewMode(step.reviewMode) === "agent" &&
     hasStepSession(step) &&
-    asStepStatus(step.status) !== "committing"
+    status !== "committing" &&
+    status !== "resolving_conflict"
   );
 }
 
@@ -197,7 +203,12 @@ export function loopSession(task: TaskSummary, step: Step): LoopSession {
 // rests, and for a step with no conversation in progress.
 function sessionDisplay(task: TaskSummary, step: Step): StepDisplay | null {
   const status = asStepStatus(step.status);
-  if (status !== "implementing" && status !== "agent_review" && status !== "addressing_review") {
+  if (
+    status !== "implementing" &&
+    status !== "agent_review" &&
+    status !== "addressing_review" &&
+    status !== "resolving_conflict"
+  ) {
     return null;
   }
   switch (asSessionStatus(loopSession(task, step).sessionStatus)) {

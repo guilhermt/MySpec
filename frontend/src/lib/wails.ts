@@ -366,6 +366,7 @@ export type StepStatus =
   | "nothing_to_commit"
   | "review_failed"
   | "committing"
+  | "resolving_conflict"
   | "diverged"
   | "done";
 /** PRStatus is where the pull request of a task stands in the PR stage. */
@@ -406,7 +407,9 @@ export type DivergenceKind =
   | "prs_ambiguous"
   | "pr_not_opened"
   | "push_rejected"
-  | "drafts_unreadable";
+  | "drafts_unreadable"
+  | "conflict_unresolved"
+  | "merge_failed";
 
 /** CloseOutcome is what became of one part of the closing of a task. */
 export type CloseOutcome = "done" | "skipped" | "failed";
@@ -498,7 +501,9 @@ export type MarkerType =
   | "plan_invalid"
   | "background_stopped"
   | "background_lost"
-  | "divergence";
+  | "divergence"
+  | "conflict"
+  | "conflict_resolved";
 /** AppKind is which message of the workflow the app sent; "" for any other message. */
 export type AppKind =
   | ""
@@ -513,7 +518,9 @@ export type AppKind =
   | "again"
   | "open"
   | "pr_pass"
-  | "apply";
+  | "apply"
+  | "conflict"
+  | "resolution_pass";
 /**
  * InterruptedBy is who cut a text, an action or a turn short; "" when nobody did.
  * "agent" is the agent stopping a task in the background itself.
@@ -1013,6 +1020,7 @@ export function asStepStatus(value: string): StepStatus {
     case "nothing_to_commit":
     case "review_failed":
     case "committing":
+    case "resolving_conflict":
     case "diverged":
     case "done":
       return value;
@@ -1065,6 +1073,8 @@ export function asDivergenceKind(value: string): DivergenceKind {
     case "pr_not_opened":
     case "push_rejected":
     case "drafts_unreadable":
+    case "conflict_unresolved":
+    case "merge_failed":
       return value;
     default:
       return "commit_missing";
@@ -1258,6 +1268,8 @@ export function asMarkerType(value: string): MarkerType {
     case "background_stopped":
     case "background_lost":
     case "divergence":
+    case "conflict":
+    case "conflict_resolved":
       return value;
     default:
       return "compacted";
@@ -1278,6 +1290,8 @@ export function asAppKind(value: string): AppKind {
     case "open":
     case "pr_pass":
     case "apply":
+    case "conflict":
+    case "resolution_pass":
       return value;
     default:
       return "";
