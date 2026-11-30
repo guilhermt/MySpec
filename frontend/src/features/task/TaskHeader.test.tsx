@@ -431,4 +431,51 @@ describe("TaskHeader", () => {
 
     expect(await screen.findByText(tooltip)).toBeInTheDocument();
   });
+
+  describe("the step graph control", () => {
+    const steps = [makeStep({ number: 1, status: "implementing" })];
+    const structured = { stage: "implementation", steps, currentStep: 1, activeSteps: [1] };
+    const control = () => screen.getByRole("button", { name: "Steps" });
+
+    it("is there only when the task has the step graph, before Pause", () => {
+      header(structured);
+
+      const names = screen
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+      expect(names.indexOf("Steps")).toBe(names.indexOf("Pause") - 1);
+    });
+
+    it.each([
+      ["a task in planning", { stage: "plan" }],
+      ["a One-Shot task", { mode: "one_shot", stage: "one_shot" }],
+    ])("is not there for %s", (_, overrides) => {
+      header(overrides);
+
+      expect(screen.queryByRole("button", { name: "Steps" })).not.toBeInTheDocument();
+    });
+
+    it("opens the graph, names the shortcut in its tooltip and is pressed on the graph", async () => {
+      const { user } = header(structured);
+      expect(control()).toHaveAttribute("aria-pressed", "false");
+
+      await user.hover(control());
+      expect(await screen.findByText("Ctrl+G")).toBeInTheDocument();
+      await user.click(control());
+
+      expect(useAppStore.getState().location).toEqual({ kind: "task", id: "task-1", graph: true });
+      expect(control()).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("leads back to the conversation of the place, keeping the focus on itself", async () => {
+      const { user } = header(structured);
+      await user.click(control());
+
+      await user.click(control());
+
+      expect(useAppStore.getState().location).toEqual({ kind: "task", id: "task-1" });
+      expect(control()).toHaveAttribute("aria-pressed", "false");
+      expect(control()).toHaveFocus();
+    });
+  });
 });

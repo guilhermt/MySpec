@@ -733,6 +733,7 @@ func fromSteps(states []flow.StepState) []Step {
 			Number:       state.Step.Number,
 			File:         state.Step.File,
 			Title:        state.Step.Title,
+			DependsOn:    dependencies(state.Step.DependsOn),
 			Status:       string(state.Status),
 			Phase:        string(state.Phase),
 			Block:        fromBlock(state.Block),
@@ -1745,6 +1746,12 @@ func filtersOf(f ReviewFilters) pulls.Filters {
 		BoardName:      f.BoardName,
 		RepositoryName: f.RepositoryName,
 	}
+}
+
+// dependencies copies the steps a step waits for, never nil, so the frontend
+// never sees null.
+func dependencies(numbers []int) []int {
+	return append(make([]int, 0, len(numbers)), numbers...)
 }
 
 // names is a copy of a list of names that is never nil.

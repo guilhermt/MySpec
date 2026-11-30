@@ -211,17 +211,31 @@ Task, review de PR e discussão têm a mesma forma. De cima para baixo:
 
 Todo o resto fica fechado, nos painéis ou no menu `⋯`. Um painel aberto fica à direita.
 
+### A visão do grafo dos steps
+
+A task Structured na implementação tem uma segunda forma de área principal, a visão do grafo dos steps, que toma o lugar da conversa. De cima para baixo:
+
+- **o cabeçalho**, o mesmo da task;
+- **o resumo do progresso**, uma faixa com o fio embaixo, na coluna da conversa;
+- **o grafo**, que rola na vertical e nunca na horizontal;
+- **a barra do pedido**, enquanto algum step espera pelo usuário.
+
+Não há compositor, nem abas, nem linha de trabalho em segundo plano: a visão não conversa, ela mostra o plano e leva à conversa de cada step. Ela é o destino de abrir a task na implementação (pela barra lateral, pela faixa recolhida, pelos painéis do board e de Reviews, pelo diálogo de criação); `Ctrl+J`, a notificação e **Go to step N** abrem a conversa do step. É um lugar do histórico como qualquer outro: ir da visão a um step e voltar com `←` retorna a ela, com o foco no nó de onde se saiu. Na etapa de PR, a task abre na conversa da PR e a visão está um clique adiante.
+
+O controle **Steps** do cabeçalho, antes de **Pause**, e `Ctrl+G` alternam entre a visão e a conversa do lugar. Com a visão na tela nenhum step está na tela: o `⋯` perde o grupo do step, o **Details** não marca nenhum `now`, o `Ctrl+E` não abre nada e nenhuma situação está na tela, de modo que toda situação de todos os steps é destino do `Ctrl+J`. Os componentes estão em [components.md](./components.md), **Grafo dos steps**.
+
 ### Cabeçalho
 
 `←`, `→` (só com destino), o breadcrumb, o título do item, o progresso, e à direita:
 
+- **Steps**, na task que tem a visão do grafo, que alterna entre ela e a conversa;
 - **Pause** ou **Resume**, só aqui;
 - o grupo dos painéis do item;
 - `⋯`.
 
 **O progresso.** Na task, o **stepper**: as etapas nomeadas, a feita com o visto, a atual como pílula com a posição (`Implementation 3/7 · pass 2`; com dois steps ativos ou mais, `Implementation 3/7 · 2 active`) e o glifo do estado, o da situação mais grave de todos os steps ativos, a futura com o círculo, sem trilha inteira nem tempos. No review e na discussão, a **pílula** sozinha: `Pass 1`, `Discussing`, `Round N`. O progresso não tem ação.
 
-**Largura.** O topo cede pela largura da área principal, em limites fixos: primeiro o que fica em volta do progresso (o breadcrumb dobra, os painéis ficam só com o ícone, **Pause** só com o ícone), depois as etapas feitas, depois o laço e a palavra da pílula, por último os nomes das futuras; o nome da etapa atual nunca sai. O título cede depois de tudo. Os limites estão em [components.md](./components.md), Cabeçalho do lugar. Na metade do monitor, o stepper ainda nomeia a atual e as futuras.
+**Largura.** O topo cede pela largura da área principal, em limites fixos: primeiro o que fica em volta do progresso (o breadcrumb dobra, os painéis e **Steps** ficam só com o ícone, **Pause** só com o ícone), depois as etapas feitas, depois o laço e a palavra da pílula, por último os nomes das futuras; o nome da etapa atual nunca sai. O título cede depois de tudo. Os limites estão em [components.md](./components.md), Cabeçalho do lugar. Na metade do monitor, o stepper ainda nomeia a atual e as futuras.
 
 **O `⋯`** tem as ferramentas do item e as ações raras e destrutivas, agrupadas por assunto, com o destrutivo por último, em vermelho: na task, as do step que está na tela (**Review myself**, **Open in VS Code**, **Discard step N…**), com **Pause** e **Resume** no cabeçalho, da task inteira, as da PR (**Open PR**, **Refresh PR**, **Review again**, que na task pede a passada sem diálogo, e **Review myself**, que só existe quando o agente revisa a PR), as do planejamento e da task (**Review mode ›**, com os modos dos steps e da PR ao lado, **Models ›**, **Back to <etapa>…**, **Discard and restart the <etapa>…**, **Delete task…**); no review, **Open PR**, **Refresh PR**, **Open in VS Code**, **Review again…** e **Delete review…**; na discussão, **Open <board>**, **Group drafts into an epic…**, **Archive…** e **Delete discussion…**. Cada destrutiva diz antes o que será perdido. Um item desabilitado diz por quê ao lado.
 
@@ -357,9 +371,11 @@ Sob o cabeçalho, na medida da conversa, quando algo bloqueia sem ser a situaç�
 |---|---|---|
 | `Ctrl+N` | Qualquer lugar | Nova task (o diálogo livre) |
 | `Ctrl+J` | Qualquer lugar | Abre o próximo item que espera, no lugar da situação, com o foco no que ele pede (seção 1) |
+| `Ctrl+G` | Qualquer lugar com uma task que tem a visão do grafo | Alterna entre a visão do grafo dos steps e a conversa do lugar |
 | `Ctrl+,` | Qualquer lugar, as boas-vindas incluídas | Abre ou fecha Settings |
 | `Alt+←`, `Alt+→` | Qualquer lugar | Volta e avança no histórico |
 | `Esc` | Qualquer lugar | Fecha o `listbox`, o menu, o popover, o diálogo, a edição, o painel, sai da conversa de um subagente, sai de uma conversa anterior e fecha Settings, nesta ordem |
+| ↑↓ ←→ `Home` `End` `Enter` | Grafo dos steps | ↑↓ seguem as dependências desenhadas, ←→ andam na linha, `Home` e `End` vão ao primeiro e ao último step, `Enter` abre o step |
 | ↑↓ ←→ `Home` `End` `Enter` | Árvore | Percorre, recolhe e expande, abre |
 | `Enter` | Home | Abre **Continue** |
 | ↑↓ `Home` `End` | Lista (board, Reviews, History) | Percorrem as linhas e os cabeçalhos visíveis |
@@ -394,6 +410,8 @@ Sob o cabeçalho, na medida da conversa, quando algo bloqueia sem ser a situaç�
 
 `Cmd` vale no lugar de `Ctrl`. Os atalhos globais ficam inertes com os diálogos de criação abertos. As teclas de uma letra valem só fora de um campo de texto.
 
+**Ordem de Tab na visão do grafo:** o cabeçalho e o resumo, o grafo (uma parada: o nó atual e, logo depois, os links dele) e a barra do pedido.
+
 **Ordem de Tab:** topo da lateral, filtro, árvore (uma parada), rodapé, cabeçalho (navegação, breadcrumb, progresso, ferramentas), abas, faixa de aviso, conversa (uma parada: a entrada atual e os controles dela), barra do pedido, linha do trabalho em segundo plano (e a lista, aberta), compositor, painel (a borda primeiro). Nas listas: cabeçalho, barra de filtros, a lista (uma parada), o painel (a borda primeiro).
 
 ## 6. Larguras
@@ -405,6 +423,7 @@ O design funciona de 1100 a 2600 px, sem pontos fixos de janela. Cada regra depe
 | Lateral | `clamp(288px, 8vw + 200px, 380px)`: 288 px a 1100, 300 a 1250, 380 a partir de cerca de 2250. Recolhida, 60 px |
 | Linha da árvore | Lateral abaixo de 330 px: o meta sai, os rótulos passam à forma curta e o medidor fica só com a porcentagem. A posição nunca sai. A ação passa à forma curta sempre que a longa não cabe: o verbo primeiro; de um caminho, `…/` e o último segmento; de um comando, o executável, o subcomando e o último segmento do primeiro caminho, sem as flags (`Running go test …/ratelimit`) |
 | Cabeçalho do item | Cede em ordem, pelos limites de [components.md](./components.md), Cabeçalho do lugar (1660, 1440, 1360, 1300, 1200, 1040 e 900 px de área principal) |
+| Grafo dos steps | As colunas seguem a largura medida do contêiner, de `--graph-node-min` a `--graph-node-max` por nó; uma camada mais larga que as colunas quebra em linhas, e a tela nunca rola na horizontal |
 | Conversa | `--measure-conversation` (960 px), centrada em pixel inteiro; numa área mais estreita, a área menos `--space-6` de cada lado |
 | Painéis do item | A regra da seção 3; o usuário os alarga pela borda |
 | Lista do board e de Reviews | 70rem centrada. Abaixo de 1040 px de lista, o que não é número, título e teclas desce para uma segunda linha; o título tem sempre um terço da linha. O painel da lista (`clamp(360px, 42%, 640px)`) fica ao lado enquanto a lista mantém 440 px, o que, na largura padrão, vale exatamente a partir de 800 px de área principal (a janela de 1100 px dá 812); o usuário o alarga pela borda |
@@ -437,6 +456,7 @@ O design funciona de 1100 a 2600 px, sem pontos fixos de janela. Cada regra depe
 | Agente trabalhando | As linhas 2 e 3 da árvore, a pílula com `working`, o grupo vivo na conversa, o relógio do turno, **Stop** e a fila no compositor |
 | Esperando o GitHub | A linha, a pílula com `checks N/M` e o bloco na conversa com os checks pelo nome. Antes da primeira passada, o vazio diz que a conversa começa quando os checks terminam, sem compositor |
 | Pausado, ocioso | Glifos e rótulos diferentes. A pílula neutra diz `paused`, a barra do pedido fica quieta com o que o estado pede, sem chip de tempo, o marco `Paused by you` diz desde quando, e o compositor diz que enviar retoma. Ocioso: a próxima mensagem retoma sem aviso |
+| Visão do grafo dos steps | Sem carregando nem falha própria: ela desenha só o estado do app, que já está lá quando a task abre. O vazio é um plano sem steps, `No steps were found` |
 | Item que saiu enquanto aberto | A página da seção 1 |
 | Item que saiu sem estar aberto | Um toast para a task, o review ou a discussão, com o resultado curto e **Open in History** |
 | Falta algo na máquina | O aviso do topo depois do primeiro uso: uma faixa neutra sob o aviso do app, com o que falta, **Open Settings** e **Dismiss**; nas boas-vindas, o bloco `This machine`, e em Settings, o `◇ N` de **Machine** e a página com todos os itens |

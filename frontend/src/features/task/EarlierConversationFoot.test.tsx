@@ -6,11 +6,11 @@ import { useAppStore } from "@/store/app-store";
 import { renderWithStore } from "@/test/render";
 import { makePullRequest, makeState, makeStep, makeTask } from "@/test/wails-mock";
 
-function foot(task: TaskSummary, stage: string) {
+function foot(task: TaskSummary, stage: string, graph = false) {
   return renderWithStore(<EarlierConversationFoot task={task} stage={stage} />, {
     state: makeState({ tasks: [task] }),
     ui: {
-      location: { kind: "task", id: task.id },
+      location: graph ? { kind: "task", id: task.id, graph: true } : { kind: "task", id: task.id },
       earlierConversation: { taskId: task.id, stage, from: null },
     },
   });
@@ -73,5 +73,15 @@ describe("EarlierConversationFoot", () => {
     await user.click(screen.getByRole("button", { name: "Back to step 3" }));
 
     expect(useAppStore.getState().earlierConversation).toBeNull();
+  });
+
+  it("goes back to the step graph when the earlier conversation was opened from it", async () => {
+    const { user } = foot(ON_STEP_3, "step:2", true);
+
+    expect(screen.queryByRole("button", { name: "Back to step 3" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to the step graph" }));
+
+    expect(useAppStore.getState().earlierConversation).toBeNull();
+    expect(useAppStore.getState().location).toEqual({ kind: "task", id: "task-1", graph: true });
   });
 });

@@ -32,6 +32,7 @@ import {
   stageSituation,
   stepSituation,
 } from "@/lib/situations";
+import { hasStepGraph, taskEntry } from "@/lib/step-graph";
 import {
   LAST_ITEM_KEY,
   NAV_STACK_KEY,
@@ -252,9 +253,10 @@ export interface AppStore {
   /**
    * pendingFocus is where the focus goes once the new place is on screen: its title, the back or
    * forward button, what the situation of a task or a review asks (request), which the screen of
-   * the item settles, or the open page of the navigation of Settings (nav).
+   * the item settles, the open page of the navigation of Settings (nav), or the node the step
+   * graph last held, which the graph settles (graph).
    */
-  pendingFocus: "title" | "back" | "forward" | "request" | "nav" | null;
+  pendingFocus: "title" | "back" | "forward" | "request" | "nav" | "graph" | null;
   /** sidebarRail is the sidebar collapsed into its strip; kept across runs. */
   sidebarRail: boolean;
   /** toasts are the notices of items that left without being open, the oldest first, three at most. */
@@ -289,6 +291,8 @@ export interface AppStore {
   openStepTab: Record<string, StepTab>;
   /** openStep is the step the user put on the screen of each task in implementation, by task id; never stored. */
   openStep: Record<string, number>;
+  /** graphFocus is the step whose node the graph of each task last held the focus on, by task id; never stored. */
+  graphFocus: Record<string, number>;
   /** prDrafts is the pull request the user is editing, by task id. */
   prDrafts: Record<string, PrDraft>;
   /**
@@ -380,7 +384,10 @@ export interface AppStore {
   setError: (error: AppError | null) => void;
 
   /** go opens a place: the current one goes behind it and whatever was ahead is dropped. */
-  go: (location: Location, options?: { focus?: "title" | "back" | "forward" | "nav" }) => void;
+  go: (
+    location: Location,
+    options?: { focus?: "title" | "back" | "forward" | "nav" | "graph" },
+  ) => void;
   /** goBack opens the nearest place behind the current one that still exists; with none, nothing happens. */
   goBack: (options?: { focus?: "title" | "back" }) => void;
   /** goForward opens the nearest place ahead of the current one that still exists; with none, nothing happens. */
@@ -489,6 +496,22 @@ export interface AppStore {
   unflashSituation: (id: string) => void;
   /** selectStep puts a step of a task in implementation on screen. */
   selectStep: (taskId: string, step: number) => void;
+  /** openStepGraph opens the step graph of a task, with the focus on the node it last held. */
+  openStepGraph: (taskId: string) => void;
+  /** leaveStepGraph opens the conversation of the place of a task in place of its graph. */
+  leaveStepGraph: (taskId: string, focus: "title" | null) => void;
+  /**
+   * openStepConversation opens the conversation of a step of a task, on a tab, or on the tab the
+   * step would open on when tab is null; the place on screen goes behind it.
+   */
+  openStepConversation: (
+    taskId: string,
+    step: number,
+    tab: StepTab | null,
+    focus: "title" | null,
+  ) => void;
+  /** setGraphFocus keeps the node the graph of a task holds the focus on. */
+  setGraphFocus: (taskId: string, step: number) => void;
   /** openSituation opens an item where one of its situations is. */
   openSituation: (itemId: string, place: Place) => void;
 
@@ -794,6 +817,7 @@ function initialTaskUi(): Pick<
   | "boardCardRequest"
   | "openStepTab"
   | "openStep"
+  | "graphFocus"
   | "prDrafts"
   | "questionChoices"
   | "questionSending"
@@ -822,6 +846,7 @@ function initialTaskUi(): Pick<
     boardCardRequest: null,
     openStepTab: {},
     openStep: {},
+    graphFocus: {},
     prDrafts: {},
     questionChoices: {},
     questionSending: {},
@@ -1076,6 +1101,16 @@ function placeIn(
   }
 }
 
+// withoutVanishedGraph is the conversation of a task in place of its step graph once the task no
+// longer has one; any other place stays as it is.
+function withoutVanishedGraph(app: State, location: Location): Location {
+  if (location.kind !== "task" || location.graph !== true) {
+    return location;
+  }
+  const task = findTask(app, location.id);
+  return task === null || hasStepGraph(task) ? location : { kind: "task", id: location.id };
+}
+
 export const useAppStore = create<AppStore>()((set, get) => {
   // leave runs a navigation that takes the prompt editor off the screen. With an
   // unsaved edit, the navigation waits for the user to agree to lose it.
@@ -1173,8 +1208,11 @@ export const useAppStore = create<AppStore>()((set, get) => {
           !(next.repositories ?? []).some((repository) => repository.id === state.lastRepositoryId)
             ? null
             : state.lastRepositoryId;
-        const location = placeIn(state.app, next, state.location, state);
-        const moved = location !== state.location;
+        const placed = placeIn(state.app, next, state.location, state);
+        const moved = placed !== state.location;
+        // A graph that no longer exists (the plan went back to planning) gives way to the
+        // conversation of the place, without stacking, clearing the history or closing the panel.
+        const location = withoutVanishedGraph(next, placed);
         // The first registration takes the Home of the welcome to the Home of the app: the row that
         // opened the dialog is gone, so the title takes the focus.
         const registered = welcomeMode(state.app) && location.kind === "home";
@@ -1296,7 +1334,7 @@ export const useAppStore = create<AppStore>()((set, get) => {
     announce: (text) =>
       set((state) => ({ announcement: { id: (state.announcement?.id ?? 0) + 1, text } })),
 
-    openTask: (id) => go({ kind: "task", id }),
+    openTask: (id) => go(taskEntry(get().app, id)),
 
     openNewTask: (card) => set({ newTaskOpen: true, newTaskCard: card ?? null }),
 
@@ -1484,6 +1522,32 @@ export const useAppStore = create<AppStore>()((set, get) => {
 
     selectStep: (taskId, step) =>
       set((state) => ({ openStep: { ...state.openStep, [taskId]: step } })),
+
+    openStepGraph: (taskId) => go({ kind: "task", id: taskId, graph: true }, { focus: "graph" }),
+
+    leaveStepGraph: (taskId, focus) =>
+      go({ kind: "task", id: taskId }, focus === null ? {} : { focus }),
+
+    openStepConversation: (taskId, step, tab, focus) => {
+      const location: Location = { kind: "task", id: taskId };
+      leave(() =>
+        set((state) => ({
+          ...navigate(state, keptOut(state.app, location) ? HOME : location, focus),
+          openStep: { ...state.openStep, [taskId]: step },
+          openStepTab:
+            tab === null
+              ? state.openStepTab
+              : { ...state.openStepTab, [stepTabKey(taskId, step)]: tab },
+        })),
+      );
+    },
+
+    setGraphFocus: (taskId, step) =>
+      set((state) =>
+        state.graphFocus[taskId] === step
+          ? state
+          : { graphFocus: { ...state.graphFocus, [taskId]: step } },
+      ),
 
     // The draft the user is editing outlives what the agent says next; only
     // opening the pull request, or throwing the draft away, clears it.
@@ -1926,7 +1990,7 @@ function openStepTabOf(state: AppStore, taskId: string): StepTab {
       ? (state.openStepTab[stepTabKey(taskId, PR_TAB_SLOT)] ?? firstPRTab(task, task.pr))
       : "reviewer";
   }
-  const step = task === null ? null : screenStepOf(task, state.openStep[taskId]);
+  const step = screenStepIn(state, taskId);
   if (task === null || step === null || step.reviewer === null) {
     return "implementer";
   }
@@ -1935,10 +1999,36 @@ function openStepTabOf(state: AppStore, taskId: string): StepTab {
 
 /** useScreenStep is the step on screen of a task in implementation, null outside it or without steps. */
 export function useScreenStep(taskId: string): Step | null {
-  return useAppStore((state) => {
-    const task = findTask(state.app, taskId);
-    return task === null ? null : screenStepOf(task, state.openStep[taskId]);
-  });
+  return useAppStore((state) => screenStepIn(state, taskId));
+}
+
+// graphOnScreen is the step graph of a task being what the place on screen shows.
+function graphOnScreen(state: AppStore, taskId: string): boolean {
+  const { location } = state;
+  if (location.kind !== "task" || location.id !== taskId || location.graph !== true) {
+    return false;
+  }
+  const task = findTask(state.app, taskId);
+  return task !== null && hasStepGraph(task);
+}
+
+/** screenStepIn is the step on screen of a task: none while its graph is on screen. */
+export function screenStepIn(state: AppStore, taskId: string): Step | null {
+  const task = findTask(state.app, taskId);
+  if (task === null || graphOnScreen(state, taskId)) {
+    return null;
+  }
+  return screenStepOf(task, state.openStep[taskId]);
+}
+
+/** useStepGraphOnScreen is the step graph of a task being on screen. */
+export function useStepGraphOnScreen(taskId: string): boolean {
+  return useAppStore((state) => graphOnScreen(state, taskId));
+}
+
+/** useGraphFocus is the step whose node the graph of a task last held the focus on, undefined before any. */
+export function useGraphFocus(taskId: string): number | undefined {
+  return useAppStore((state) => state.graphFocus[taskId]);
 }
 
 /** useOpenStepTab is the conversation tab of the step on screen of a task. */
@@ -1963,12 +2053,12 @@ function onScreenSituation(state: AppStore): Situation | null {
     return reviewSituation(review);
   }
   const task = findTask(state.app, openIdOf(state, "task"));
-  if (task === null) {
+  if (task === null || graphOnScreen(state, task.id)) {
     return null;
   }
   switch (asTaskStage(task.stage)) {
     case "implementation": {
-      const step = screenStepOf(task, state.openStep[task.id]);
+      const step = screenStepIn(state, task.id);
       if (step === null) {
         return null;
       }

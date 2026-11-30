@@ -448,3 +448,16 @@ export function spokenWait(startedAt: string, now: number): string {
   }
   return `${wait.count} ${wait.unit.name}${wait.count === 1 ? "" : "s"}`;
 }
+
+/** forWait is spokenWait for the sentences that say `for <time>`. */
+export function forWait(startedAt: string, now: number): string {
+  const wait = spokenWait(startedAt, now);
+  return wait === "just now" ? "less than a minute" : wait;
+}
+
+/** GROUP_WORDS is what each group of situations is called in a sentence. */
+export const GROUP_WORDS = {
+  error: "error",
+  waiting: "waiting for you",
+  closing: "ready to close",
+};

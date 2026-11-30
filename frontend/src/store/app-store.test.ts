@@ -18,6 +18,7 @@ import type {
 import { sessionKey } from "@/lib/wails";
 import {
   initialNav,
+  onScreenSituationIdOf,
   PR_TAB_SLOT,
   readLastItem,
   stepTabKey,
@@ -39,6 +40,7 @@ import {
   useError,
   useFlashing,
   useForwardTarget,
+  useGraphFocus,
   useHistory,
   useHistoryUi,
   useLeftoversOf,
@@ -63,6 +65,7 @@ import {
   useSettingsUi,
   useSidebarCollapsed,
   useStartReview,
+  useStepGraphOnScreen,
   useSubagentConversation,
   useSubagentReturn,
   useTask,
@@ -1512,6 +1515,133 @@ describe("board card request", () => {
   });
 });
 
+describe("the step graph", () => {
+  const GRAPH: Location = { kind: "task", id: WEB_TASK.id, graph: true };
+  const PLACE: Location = { kind: "task", id: WEB_TASK.id };
+
+  // withStage is the state of the web task, with steps, in a stage.
+  function withStage(stage: string) {
+    const state = withSteps();
+    const [task] = state.tasks ?? [];
+    return withTasks({ tasks: [{ ...task, stage }] });
+  }
+
+  it("is where opening a task in implementation leads, and the conversation elsewhere", () => {
+    useAppStore.getState().applyState(withSteps());
+    useAppStore.getState().openTask(WEB_TASK.id);
+    expect(location()).toEqual(GRAPH);
+
+    useAppStore.getState().applyState(withStage("plan"));
+    useAppStore.getState().openTask(WEB_TASK.id);
+    expect(location()).toEqual(PLACE);
+  });
+
+  it("asks for the focus on its node when it opens", () => {
+    useAppStore.getState().applyState(withSteps());
+
+    useAppStore.getState().openStepGraph(WEB_TASK.id);
+
+    expect(location()).toEqual(GRAPH);
+    expect(useAppStore.getState().pendingFocus).toBe("graph");
+  });
+
+  it("leaves for the conversation of the place, with the focus asked", () => {
+    useAppStore.getState().applyState(withSteps());
+    useAppStore.getState().openStepGraph(WEB_TASK.id);
+
+    useAppStore.getState().leaveStepGraph(WEB_TASK.id, "title");
+
+    expect(location()).toEqual(PLACE);
+    expect(useAppStore.getState().pendingFocus).toBe("title");
+  });
+
+  it("puts itself behind the conversation of a step, and Back returns to it", () => {
+    useAppStore.getState().applyState(withSteps({ activeSteps: [1, 2], currentStep: 1 }));
+    useAppStore.getState().openStepGraph(WEB_TASK.id);
+
+    useAppStore.getState().openStepConversation(WEB_TASK.id, 2, "reviewer", "title");
+
+    expect(location()).toEqual(PLACE);
+    expect(useAppStore.getState().openStep[WEB_TASK.id]).toBe(2);
+    expect(useAppStore.getState().openStepTab[stepTabKey(WEB_TASK.id, 2)]).toBe("reviewer");
+    expect(useAppStore.getState().back.at(-1)).toEqual(GRAPH);
+
+    useAppStore.getState().goBack();
+
+    expect(location()).toEqual(GRAPH);
+  });
+
+  it("keeps the tab of a step when none is given", () => {
+    useAppStore.getState().applyState(withSteps());
+    useAppStore.getState().selectStepTab(WEB_TASK.id, 1, "reviewer");
+
+    useAppStore.getState().openStepConversation(WEB_TASK.id, 1, null, null);
+
+    expect(useAppStore.getState().openStepTab[stepTabKey(WEB_TASK.id, 1)]).toBe("reviewer");
+    expect(useAppStore.getState().pendingFocus).toBeNull();
+  });
+
+  it("is put behind by a situation opened from it", () => {
+    useAppStore.getState().applyState(withSteps());
+    useAppStore.getState().openStepGraph(WEB_TASK.id);
+
+    useAppStore.getState().openSituation(WEB_TASK.id, stepPlace(1));
+
+    expect(location()).toEqual(PLACE);
+    expect(useAppStore.getState().back.at(-1)).toEqual(GRAPH);
+  });
+
+  it("has no step on screen and no situation on screen", () => {
+    const { result } = renderHook(() => ({
+      step: useScreenStep(WEB_TASK.id),
+      situation: useOnScreenSituationId(),
+      graph: useStepGraphOnScreen(WEB_TASK.id),
+    }));
+    const situations = [makeSituation({ id: "s-step", kind: "permission", place: stepPlace(1) })];
+    act(() => {
+      useAppStore.getState().applyState(withSteps({ situations }));
+      useAppStore.getState().go(PLACE);
+    });
+    expect(result.current.step?.number).toBe(1);
+    expect(result.current.situation).toBe("s-step");
+    expect(result.current.graph).toBe(false);
+
+    act(() => {
+      useAppStore.getState().openStepGraph(WEB_TASK.id);
+    });
+
+    expect(result.current).toEqual({ step: null, situation: null, graph: true });
+    expect(onScreenSituationIdOf(useAppStore.getState())).toBeNull();
+  });
+
+  it("remembers the node the focus was on, for each task, and gives the same object for the same node", () => {
+    const { result } = renderHook(() => useGraphFocus(WEB_TASK.id));
+    expect(result.current).toBeUndefined();
+
+    act(() => useAppStore.getState().setGraphFocus(WEB_TASK.id, 2));
+    expect(result.current).toBe(2);
+
+    const before = useAppStore.getState().graphFocus;
+    useAppStore.getState().setGraphFocus(WEB_TASK.id, 2);
+    expect(useAppStore.getState().graphFocus).toBe(before);
+  });
+
+  it("gives way to the conversation when the task goes back to planning, leaving the history alone", () => {
+    useAppStore.getState().applyState(withSteps());
+    useAppStore.getState().openHistory();
+    useAppStore.getState().openTask(WEB_TASK.id);
+    useAppStore.getState().openPanel("details");
+    const { back, forward } = useAppStore.getState();
+
+    useAppStore.getState().applyState(withStage("plan"));
+
+    expect(location()).toEqual(PLACE);
+    expect(useAppStore.getState().back).toBe(back);
+    expect(useAppStore.getState().forward).toBe(forward);
+    expect(useAppStore.getState().panel).toBe("details");
+  });
+});
+
 describe("open situation", () => {
   it("opens the task of a situation, the focus going to what it asks", () => {
     useAppStore.getState().applyState(withTasks());
@@ -1679,7 +1809,7 @@ describe("situation on screen", () => {
 
     act(() => {
       useAppStore.getState().applyState(withSteps({ currentStep: 2, situations }));
-      useAppStore.getState().openTask(WEB_TASK.id);
+      useAppStore.getState().go({ kind: "task", id: WEB_TASK.id });
     });
 
     expect(result.current).toBe("s-step");
@@ -1694,7 +1824,7 @@ describe("situation on screen", () => {
 
     act(() => {
       useAppStore.getState().applyState(withSteps({ activeSteps: [1, 2], situations }));
-      useAppStore.getState().openTask(WEB_TASK.id);
+      useAppStore.getState().go({ kind: "task", id: WEB_TASK.id });
     });
     expect(result.current).toBe("s-one");
 
@@ -1713,7 +1843,7 @@ describe("situation on screen", () => {
 
     act(() => {
       useAppStore.getState().applyState(withSteps({ situations }));
-      useAppStore.getState().openTask(WEB_TASK.id);
+      useAppStore.getState().go({ kind: "task", id: WEB_TASK.id });
     });
     expect(result.current).toBe("s-step");
 

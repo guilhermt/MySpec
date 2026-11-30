@@ -56,6 +56,7 @@ import {
   useOpenStepTab,
   useRepository,
   useScreenStep,
+  useStepGraphOnScreen,
 } from "@/store/app-store";
 
 /** MINUTE is how often the times of the panel are read again. */
@@ -87,6 +88,7 @@ export function DetailsPanel({ task }: DetailsPanelProps) {
   const repository = useRepository(task.repositoryId);
   const tab = useOpenStepTab(task.id);
   const screenStep = useScreenStep(task.id);
+  const onGraph = useStepGraphOnScreen(task.id);
   const now = useNow(MINUTE, true);
   // The file of the report open, the one a marker of the conversation asked for at first.
   const [openFile, setOpenFile] = useState<string | null>(asked);
@@ -95,9 +97,10 @@ export function DetailsPanel({ task }: DetailsPanelProps) {
   const model = detailsOf(
     task,
     repository,
-    screenSession(task, tab, screenStep)?.stage ?? null,
+    onGraph ? null : (screenSession(task, tab, screenStep)?.stage ?? null),
     tab,
     screenStep,
+    onGraph,
   );
   // A report the task no longer has falls back to the list.
   const open = openFile === null ? null : reportOf(model, openFile);
@@ -230,6 +233,8 @@ interface StepRowProps {
 /** StepRow is one step in Details: committed, the current one, or one still to start. */
 function StepRow({ task, row, now, reports, conversations, oneShot = false }: StepRowProps) {
   const selectStep = useAppStore((state) => state.selectStep);
+  const onGraph = useStepGraphOnScreen(task.id);
+  const openStepConversation = useAppStore((state) => state.openStepConversation);
   const number = row.kind === "not_started" ? row.step.number : row.number;
   const title = row.kind === "not_started" ? row.step.title : row.title;
   const name = oneShot ? "Implementation" : `${number} · ${title}`;
@@ -275,6 +280,10 @@ function StepRow({ task, row, now, reports, conversations, oneShot = false }: St
           {...(row.parallel
             ? {
                 onClick: () => {
+                  if (onGraph) {
+                    openStepConversation(task.id, row.number, null, "title");
+                    return;
+                  }
                   selectStep(task.id, row.number);
                   document.querySelector<HTMLElement>(COMPOSER)?.focus();
                 },

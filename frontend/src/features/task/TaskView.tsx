@@ -27,6 +27,7 @@ import {
 import { cardFindings } from "@/features/task/pr-findings";
 import { screenSituationKindOf, screenStageOf } from "@/features/task/request";
 import { useFocusRescue } from "@/features/task/request-focus";
+import { StepGraphView } from "@/features/task/StepGraphView";
 import { StepPane } from "@/features/task/StepPane";
 import { hasStepSession } from "@/features/task/step-status";
 import { TaskComposer } from "@/features/task/TaskComposer";
@@ -54,6 +55,7 @@ import {
   useOpenStepTab,
   usePanel,
   useScreenStep,
+  useStepGraphOnScreen,
   useSubagentConversation,
   useSubagentReturn,
   useTask,
@@ -208,9 +210,9 @@ export interface TaskViewProps {
 }
 
 /**
- * TaskView is the screen of one task: the conversation and what came out of it. An earlier
- * conversation or the conversation of a subagent, once read, takes the place of all of it but the
- * header and the panels.
+ * TaskView is the screen of one task: the conversation and what came out of it, or the step graph
+ * in its place. An earlier conversation or the conversation of a subagent, once read, takes the
+ * place of all of it but the header and the panels.
  */
 export function TaskView({ taskId }: TaskViewProps) {
   const task = useTask(taskId);
@@ -224,6 +226,7 @@ export function TaskView({ taskId }: TaskViewProps) {
       earlier !== null && state.transcripts[sessionKey(taskId, earlier.stage)]?.status === "ready",
   );
 
+  const onGraph = useStepGraphOnScreen(taskId);
   const implementing = task !== null && asTaskStage(task.stage) === "implementation";
   const opening = task !== null && asTaskStage(task.stage) === "pr";
   const step = useScreenStep(taskId);
@@ -236,14 +239,16 @@ export function TaskView({ taskId }: TaskViewProps) {
   // its review, the pull request reads the conversation of the review, closed.
   const stage = task === null ? "" : screenStageOf(task, step, stepTab);
   const hasConversation =
-    task !== null && (implementing ? hasStepSession(step) : opening ? stage !== "" : true);
+    task !== null &&
+    !onGraph &&
+    (implementing ? hasStepSession(step) : opening ? stage !== "" : true);
   // A conversation that couldn't be read is settled too: the focus lands without it.
   const conversationSettled = useAppStore((state) => {
     const status = state.transcripts[sessionKey(taskId, stage)]?.status;
     return status === "ready" || status === "error";
   });
   const placeView =
-    task === null
+    task === null || onGraph
       ? null
       : implementing
         ? stepPlaceOf(task, step)
@@ -313,7 +318,9 @@ export function TaskView({ taskId }: TaskViewProps) {
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface-1"
     >
       <TaskHeader task={task} />
-      <TaskArrival task={task} tab={stepTab} ready={!hasConversation || conversationSettled} />
+      {!onGraph && (
+        <TaskArrival task={task} tab={stepTab} ready={!hasConversation || conversationSettled} />
+      )}
       <PanelLayout
         panel={
           panel === "details" ? (
@@ -341,6 +348,8 @@ export function TaskView({ taskId }: TaskViewProps) {
             stage={earlier.stage}
             anchor={subagentReturn}
           />
+        ) : onGraph ? (
+          <StepGraphView task={task} />
         ) : implementing ? (
           <>
             {step !== null && <StepTop task={task} step={step} />}

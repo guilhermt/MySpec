@@ -307,6 +307,32 @@ describe("DetailsPanel, two active steps", () => {
     const fourth = rows.find((row) => row.textContent?.startsWith("4 · Add the limits"));
     expect(fourth).toHaveTextContent("Review 1 · changes");
   });
+
+  describe("with the step graph on screen", () => {
+    const onGraph = (task: TaskSummary) =>
+      renderWithStore(<DetailsPanel task={task} />, {
+        state: makeState({ tasks: [task], repositories: [makeRepository()] }),
+        ui: { location: { kind: "task", id: task.id, graph: true }, panel: "details" },
+      });
+
+    it("says now on no step and on no conversation", () => {
+      onGraph(TWO);
+
+      const rows = within(group(/^Steps/)).getAllByRole("listitem");
+      expect(rows.filter((row) => row.getAttribute("aria-current") === "step")).toHaveLength(0);
+      expect(within(group(/^Steps/)).queryByText(/now/)).not.toBeInTheDocument();
+    });
+
+    it("opens the conversation of an active step from its row", async () => {
+      const { user } = onGraph(TWO);
+
+      await user.click(screen.getByRole("button", { name: "Open step 4" }));
+
+      const state = useAppStore.getState();
+      expect(state.location).toEqual({ kind: "task", id: "task-1" });
+      expect(state.openStep["task-1"]).toBe(4);
+    });
+  });
 });
 
 describe("DetailsPanel, Implementation", () => {

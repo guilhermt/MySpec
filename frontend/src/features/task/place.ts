@@ -69,28 +69,29 @@ function blockedLine(task: TaskSummary, step: Step): MarkerView {
   };
 }
 
-// committedPlace is the implementation with every step committed, or without a step to run.
-function committedPlace(task: TaskSummary): PlaceView {
+/**
+ * committedTexts is the title and the body of a task with every step committed, or with no step to
+ * run, in the implementation.
+ */
+export function committedTexts(task: TaskSummary): { title: string; body: string } {
   const steps = (task.steps ?? []).length;
-  const empty = (title: string, body: string): PlaceView => ({
-    kind: "empty",
-    title,
-    body,
-    checks: false,
-    endLine: null,
-  });
   if (steps === 0) {
-    return empty("No steps were found", "The plan has no step files.");
+    return { title: "No steps were found", body: "The plan has no step files." };
   }
   return asTaskMode(task.mode) === "one_shot"
-    ? empty(
-        "The implementation is committed",
-        `${task.repository}. The pull request stage starts next.`,
-      )
-    : empty(
-        "Every step is committed",
-        `${counted(steps, "step")} in ${task.repository}. The pull request stage starts next.`,
-      );
+    ? {
+        title: "The implementation is committed",
+        body: `${task.repository}. The pull request stage starts next.`,
+      }
+    : {
+        title: "Every step is committed",
+        body: `${counted(steps, "step")} in ${task.repository}. The pull request stage starts next.`,
+      };
+}
+
+// committedPlace is the implementation with every step committed, or without a step to run.
+function committedPlace(task: TaskSummary): PlaceView {
+  return { kind: "empty", ...committedTexts(task), checks: false, endLine: null };
 }
 
 /** stepPlaceOf is what the implementation shows: the conversation of the step on screen, or the place without one. */

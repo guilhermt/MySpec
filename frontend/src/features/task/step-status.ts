@@ -9,6 +9,17 @@ import {
   asStepStatus,
 } from "@/lib/wails";
 
+/** STEP_BLOCK_WORDS is why a step could not start, in the few words a row and a node have room for. */
+export const STEP_BLOCK_WORDS: Record<string, string> = {
+  dirty_worktree: "worktree not clean",
+  fetch_failed: "fetch failed",
+  no_base_branch: "no base branch",
+  path_exists: "path exists",
+  branch_exists: "branch exists",
+  git_failed: "git failed",
+  clone_missing: "clone missing",
+};
+
 /**
  * screenStepOf is the step on screen of a task in implementation: the one the user chose when it is
  * active, else the step Go says the screen opens on (currentStep). null outside the implementation

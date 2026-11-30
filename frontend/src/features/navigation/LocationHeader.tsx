@@ -52,7 +52,12 @@ export function LocationHeader({
   // with nowhere left to go leaves the focus on Back. What a situation of a task or a review asks is
   // the screen of the item's to settle.
   useEffect(() => {
-    if (pendingFocus === null || pendingFocus === "request" || pendingFocus === "nav") {
+    if (
+      pendingFocus === null ||
+      pendingFocus === "request" ||
+      pendingFocus === "nav" ||
+      pendingFocus === "graph"
+    ) {
       return;
     }
     const target =

@@ -1079,7 +1079,7 @@ func TestPlanWrittenReachesImplementation(t *testing.T) {
 	}
 	want := []bindings.Step{
 		{
-			Number: 1, File: "1-first.md", Title: "First",
+			Number: 1, File: "1-first.md", Title: "First", DependsOn: []int{},
 			Status: "awaiting_review", WorktreePath: place, Branch: "login-screen_step-1",
 			Implementer: implementer, Conflicts: []string{},
 			// The step wrote hello.txt and nobody has staged it yet.
@@ -1091,7 +1091,7 @@ func TestPlanWrittenReachesImplementation(t *testing.T) {
 			ReviewMode: "manual", Reports: []bindings.StepReport{},
 		},
 		{
-			Number: 2, File: "2-second.md", Title: "Second",
+			Number: 2, File: "2-second.md", Title: "Second", DependsOn: []int{1},
 			Status: "not_started", Conflicts: []string{},
 			Model: "claude-opus-5-5[1m]", Effort: "high", ModelEditable: true,
 			ReviewMode: "manual", ReviewModeEditable: true, Reports: []bindings.StepReport{},

@@ -1,5 +1,6 @@
 import { backgroundOf, summaryOfRunning } from "@/components/background-work";
 import { shortAction } from "@/features/chat/actions";
+import { activityOf } from "@/features/chat/session";
 import { isDecided, roundDrafts } from "@/features/discussion/drafts-card";
 import { reviewChecks, reviewPass, VERDICT_WORDS } from "@/features/reviews/review-header";
 import {
@@ -10,12 +11,12 @@ import {
   workingSession,
 } from "@/features/sidebar/sessions";
 import { currentReport } from "@/features/task/pr-findings";
-import { divergenceOf } from "@/features/task/step-status";
+import { divergenceOf, STEP_BLOCK_WORDS } from "@/features/task/step-status";
 import { boardOfRepository } from "@/lib/boards";
 import { divergenceText } from "@/lib/divergences";
 import { checkCounts, prChecks } from "@/lib/pull-requests";
 import { ALL_REPOSITORIES, findRepository, shortName, tasksInFilter } from "@/lib/repositories";
-import { compactWait, compareSituations, spokenWait } from "@/lib/situations";
+import { compactWait, compareSituations, forWait, GROUP_WORDS, spokenWait } from "@/lib/situations";
 import type {
   Board,
   DiscussionSummary,
@@ -200,12 +201,6 @@ type Owner =
   | { kind: "review"; review: ReviewSummary }
   | { kind: "discussion"; discussion: DiscussionSummary };
 
-// forWait is spokenWait for the sentences that say `for <time>`.
-function forWait(startedAt: string, now: number): string {
-  const wait = spokenWait(startedAt, now);
-  return wait === "just now" ? "less than a minute" : wait;
-}
-
 const same = (text: string): RowText => ({ long: text, short: text });
 
 // A planning stage, as the stepper names it.
@@ -225,16 +220,6 @@ function stageLabel(stage: string): string {
       return "PR";
   }
 }
-
-const STEP_BLOCK_REASONS: Record<string, string> = {
-  dirty_worktree: "worktree not clean",
-  fetch_failed: "fetch failed",
-  no_base_branch: "no base branch",
-  path_exists: "path exists",
-  branch_exists: "branch exists",
-  git_failed: "git failed",
-  clone_missing: "clone missing",
-};
 
 const PR_BLOCK_REASONS: Record<string, string> = {
   gh_missing: "gh not installed",
@@ -429,7 +414,7 @@ function situationText(owner: Owner, situation: Situation): RowText {
       const reason = task === null ? undefined : stepOf(task, situation.place.step)?.block?.reason;
       return withReason(
         `${count} blocked`,
-        reason === undefined ? undefined : STEP_BLOCK_REASONS[reason],
+        reason === undefined ? undefined : STEP_BLOCK_WORDS[reason],
       );
     }
     case "worktree_unreadable":
@@ -587,8 +572,6 @@ function troubleLabel(form: string): string {
 }
 
 const GROUP_TONES = { error: "error", waiting: "wait", closing: "close" } as const;
-
-const GROUP_WORDS = { error: "error", waiting: "waiting for you", closing: "ready to close" };
 
 // The state of a row without a situation: its tone, line 2, and the session that works.
 interface Standing {
@@ -764,23 +747,6 @@ function discussionStanding(discussion: DiscussionSummary): Standing {
   return sessionStanding(discussionSessions(discussion), place, same(place));
 }
 
-// The words of line 3 and of the name without an action: what the conversation does.
-function activity(session: ItemSession): { row: string; spoken: string } {
-  if (session.retryAttempt > 0) {
-    return {
-      row: `Retrying · attempt ${session.retryAttempt}`,
-      spoken: `retrying, attempt ${session.retryAttempt}`,
-    };
-  }
-  if (!session.processRunning) {
-    return { row: "Starting session…", spoken: "starting session" };
-  }
-  if (!session.turnRunning) {
-    return { row: "Working in the background…", spoken: "working in the background" };
-  }
-  return { row: "Thinking…", spoken: "thinking" };
-}
-
 const KIND_WORDS: Record<ItemKind, string> = {
   task: "task",
   "one-shot": "One-Shot task",
@@ -855,7 +821,7 @@ function buildRow(owner: Owner, parts: RowParts, now: number): ItemRow {
       time: compactWait(session.turnStartedAt, now),
       tooltip: `Agent working on this turn for ${forWait(session.turnStartedAt, now)}`,
     };
-    const words = activity(session);
+    const words = activityOf(session);
     line3 =
       session.actionLabel === ""
         ? {
@@ -895,7 +861,7 @@ function buildRow(owner: Owner, parts: RowParts, now: number): ItemRow {
   if (session !== null) {
     const does =
       session.actionLabel === ""
-        ? activity(session).spoken
+        ? activityOf(session).spoken
         : `${session.actionLabel} ${session.actionTarget}`;
     sentences.push(`${session.role} working for ${forWait(session.turnStartedAt, now)}: ${does}.`);
     if (session.contextPercent !== null) {

@@ -2,13 +2,14 @@ import { useEffect } from "react";
 import { panelTriggerId } from "@/components/system/AuxPanel";
 import { leaveSubagentConversation } from "@/features/chat/subagent-conversation";
 import { leaveEarlierConversation } from "@/features/task/earlier-conversation";
-import { editorPathOf, editorStepOf, screenStepOf } from "@/features/task/step-status";
+import { editorPathOf, editorStepOf } from "@/features/task/step-status";
 import { focusRequest } from "@/lib/focus";
 import { layerOpen, modalOpen } from "@/lib/layers";
 import { nextWaiting } from "@/lib/situations";
+import { hasStepGraph } from "@/lib/step-graph";
 import { welcomeMode } from "@/lib/welcome";
 import { openInEditor, openReviewInEditor } from "@/store/actions";
-import { type AppStore, onScreenSituationIdOf, useAppStore } from "@/store/app-store";
+import { type AppStore, onScreenSituationIdOf, screenStepIn, useAppStore } from "@/store/app-store";
 
 // shortcutAllowed says whether the product answers to a shortcut: the refused migration answers to
 // none, and the welcome mode only to Settings and to the history of places, since it has no task,
@@ -48,8 +49,29 @@ function runShortcut(key: string, store: AppStore): void {
     case "e":
       openItemInEditor(store);
       break;
+    case "g":
+      toggleStepGraph(store);
+      break;
     default:
       break;
+  }
+}
+
+// toggleStepGraph goes between the step graph of the task on screen and the conversation of its
+// place; a place that is not a task with a graph is left alone.
+function toggleStepGraph(store: AppStore): void {
+  const location = store.location;
+  if (location.kind !== "task") {
+    return;
+  }
+  const task = (store.app?.tasks ?? []).find((candidate) => candidate.id === location.id);
+  if (task === undefined || !hasStepGraph(task)) {
+    return;
+  }
+  if (location.graph === true) {
+    store.leaveStepGraph(task.id, "title");
+  } else {
+    store.openStepGraph(task.id);
   }
 }
 
@@ -59,7 +81,7 @@ function openItemInEditor(store: AppStore): void {
   const location = store.location;
   if (location.kind === "task") {
     const task = (store.app?.tasks ?? []).find((candidate) => candidate.id === location.id);
-    const step = task === undefined ? null : screenStepOf(task, store.openStep[task.id]);
+    const step = task === undefined ? null : screenStepIn(store, task.id);
     if (task !== undefined && editorPathOf(task, step) !== "") {
       void openInEditor(task.id, editorStepOf(task, step));
     }
@@ -73,7 +95,7 @@ function openItemInEditor(store: AppStore): void {
 
 function isShortcut(event: KeyboardEvent): boolean {
   if (event.ctrlKey || event.metaKey) {
-    return ["n", "j", ",", "e"].includes(event.key.toLowerCase());
+    return ["n", "j", ",", "e", "g"].includes(event.key.toLowerCase());
   }
   // Alt+← and Alt+→ step through the history of places.
   return event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight");

@@ -194,6 +194,54 @@ describe("useGlobalShortcuts", () => {
     expect(api.openInEditor).not.toHaveBeenCalled();
   });
 
+  it("goes between the step graph and the conversation on Ctrl+G", async () => {
+    vi.mocked(api.getState).mockResolvedValue(twoStepsState());
+    renderWithStore(<App />, { ui: { location: TASK } });
+    await screen.findByRole("button", { name: "More actions" });
+
+    act(() => {
+      press({ key: "g", ctrlKey: true });
+    });
+    expect(useAppStore.getState().location).toEqual({ ...TASK, graph: true });
+    // The graph takes the focus on its current node as it arrives.
+    await vi.waitFor(() => expect(document.activeElement).toHaveAttribute("data-node"));
+
+    act(() => {
+      press({ key: "g", ctrlKey: true });
+    });
+    expect(useAppStore.getState().location).toEqual(TASK);
+  });
+
+  it("leaves Ctrl+G alone outside a task with a graph", async () => {
+    renderWithStore(<App />, { ui: { location: TASK } });
+    await vi.waitFor(() => expect(useAppStore.getState().app).not.toBeNull());
+
+    act(() => {
+      press({ key: "g", ctrlKey: true });
+    });
+    expect(useAppStore.getState().location).toEqual(TASK);
+
+    act(() => {
+      useAppStore.getState().go(HISTORY);
+    });
+    act(() => {
+      press({ key: "g", ctrlKey: true });
+    });
+    expect(useAppStore.getState().location).toEqual(HISTORY);
+  });
+
+  it("leaves Ctrl+E alone on the step graph of a task in implementation", async () => {
+    vi.mocked(api.getState).mockResolvedValue(twoStepsState());
+    renderWithStore(<App />, { ui: { location: { ...TASK, graph: true } } });
+    await vi.waitFor(() => expect(useAppStore.getState().app).not.toBeNull());
+
+    act(() => {
+      press({ key: "e", ctrlKey: true });
+    });
+
+    expect(api.openInEditor).not.toHaveBeenCalled();
+  });
+
   it("opens the next entry on Ctrl+J from the page of an item that left", async () => {
     vi.mocked(api.getState).mockResolvedValue(waitingState());
     const { user } = renderWithStore(<App />, {
