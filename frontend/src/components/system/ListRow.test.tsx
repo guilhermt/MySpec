@@ -97,13 +97,13 @@ describe("CardRow", () => {
       task: {
         kind: "task",
         glyph: "wait",
-        text: "Question · Step 3/7",
+        text: "Question · Step 3 · 1/7",
         strong: true,
         more: 2,
         tooltip: "412-rate-limit: Question",
       },
     });
-    const order = ["Question · Step 3/7", "#461 +1", "API hardening"].map((text) =>
+    const order = ["Question · Step 3 · 1/7", "#461 +1", "API hardening"].map((text) =>
       screen.getByText(text),
     );
     expect(order[0]?.compareDocumentPosition(order[1] as Node)).toBe(
@@ -269,8 +269,8 @@ describe("PullRequestRow", () => {
     });
 
     it("says the task that holds the pull request", () => {
-      prRow({ state: { kind: "task", text: "Step 3/7", tooltip: "add-login: Step 3/7" } });
-      expect(screen.getByText("Step 3/7")).toBeInTheDocument();
+      prRow({ state: { kind: "task", text: "Step 3 · 1/7", tooltip: "add-login: Step 3 · 1/7" } });
+      expect(screen.getByText("Step 3 · 1/7")).toBeInTheDocument();
     });
 
     it("says the clone that runs", () => {

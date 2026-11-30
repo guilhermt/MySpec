@@ -90,7 +90,7 @@ describe("TreeRow", () => {
         }),
       ),
       "error",
-      "task add-login. error: Session error · Implementer · Step 3/7, for 2 hours. Step 3/7. web#42.",
+      "task add-login. error: Session error · Implementer · Step 3, for 2 hours. Step 3, 7 of 7 steps committed. web#42.",
     ],
     [
       "a question",
@@ -106,7 +106,7 @@ describe("TreeRow", () => {
         }),
       ),
       "wait",
-      "task add-login. waiting for you: Question · Implementer · Step 3/7, for 2 hours. Step 3/7. web#42.",
+      "task add-login. waiting for you: Question · Implementer · Step 3, for 2 hours. Step 3, 7 of 7 steps committed. web#42.",
     ],
     [
       "a task ready to close",
@@ -141,13 +141,13 @@ describe("TreeRow", () => {
         }),
       ),
       "agent",
-      "task add-login. agent working, Step 3/7. Implementer working for 3 minutes: Reading go.mod. web#42.",
+      "task add-login. agent working, Step 3, 6 of 7 steps committed. Implementer working for 3 minutes: Reading go.mod. web#42.",
     ],
     [
       "the app preparing a step",
       rowOf(task({ steps: stepAt("preparing") })),
       "app",
-      "task add-login. working, Step 3/7 · preparing the worktree. web#42.",
+      "task add-login. working, Step 3 · preparing the worktree, 6 of 7 steps committed. web#42.",
     ],
     [
       "a pull request on GitHub",
@@ -180,7 +180,7 @@ describe("TreeRow", () => {
       "a paused session",
       rowOf(task({ steps: stepAt("implementing"), sessionStatus: "paused" })),
       "paused",
-      "task add-login. paused, Paused · Step 3/7. web#42.",
+      "task add-login. paused, Paused · Step 3, 6 of 7 steps committed. web#42.",
     ],
     [
       "an idle task",
@@ -236,7 +236,7 @@ describe("TreeRow", () => {
 
     expect(
       screen.getByRole("treeitem", {
-        name: "task add-login. waiting for you: Question · Implementer · Step 3/7, for 2 hours. Step 3/7. web#42.",
+        name: "task add-login. waiting for you: Question · Implementer · Step 3, for 2 hours. Step 3, 7 of 7 steps committed. web#42.",
       }),
     ).toBeInTheDocument();
   });
@@ -245,7 +245,7 @@ describe("TreeRow", () => {
     renderRow(rowOf(task({ steps: stepAt("preparing") })));
 
     expect(
-      screen.getByText("Step 3/7 · preparing the worktree", { selector: "span.truncate" }),
+      screen.getByText("Step 3 · preparing the worktree · 6/7", { selector: "span.truncate" }),
     ).toBeInTheDocument();
     expect(document.querySelector("[data-meta]")).toHaveTextContent("web#42");
   });
@@ -254,7 +254,7 @@ describe("TreeRow", () => {
     renderRow(rowOf(task({ steps: stepAt("preparing") })), { narrow: true });
 
     expect(
-      screen.getByText("Step 3/7 · preparing", { selector: "span.truncate" }),
+      screen.getByText("Step 3 · preparing · 6/7", { selector: "span.truncate" }),
     ).toBeInTheDocument();
     expect(document.querySelector("[data-meta]")).toBeNull();
   });
@@ -313,7 +313,7 @@ describe("TreeRow", () => {
 
     expect(measure.count).toBeGreaterThan(drawn);
     expect(
-      screen.getByText("Step 3/7 · committing", { selector: "span.truncate" }),
+      screen.getByText("Step 3 · committing · 6/7", { selector: "span.truncate" }),
     ).toBeInTheDocument();
   });
 

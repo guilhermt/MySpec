@@ -8,6 +8,8 @@ export interface ScrollAreaProps {
   viewportClassName?: string;
   label?: string;
   viewportRef?: Ref<HTMLDivElement>;
+  /** orientation is the directions it scrolls in: vertical only, or also horizontal. */
+  orientation?: "vertical" | "both";
 }
 
 /**
@@ -20,6 +22,7 @@ export function ScrollArea({
   viewportClassName,
   label,
   viewportRef,
+  orientation = "vertical",
 }: ScrollAreaProps) {
   return (
     <BaseScrollArea.Root className={cn("relative overflow-hidden", className)}>
@@ -39,6 +42,14 @@ export function ScrollArea({
       >
         <BaseScrollArea.Thumb className="flex-1 rounded-(--radius-pill) bg-line-2 hover:bg-line-3" />
       </BaseScrollArea.Scrollbar>
+      {orientation === "both" && (
+        <BaseScrollArea.Scrollbar
+          orientation="horizontal"
+          className="flex h-[calc(var(--space-2)+var(--space-0-5))] touch-none p-(--space-0-5) select-none"
+        >
+          <BaseScrollArea.Thumb className="flex-1 rounded-(--radius-pill) bg-line-2 hover:bg-line-3" />
+        </BaseScrollArea.Scrollbar>
+      )}
       <BaseScrollArea.Corner />
     </BaseScrollArea.Root>
   );

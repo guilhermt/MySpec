@@ -128,36 +128,36 @@ describe("the line 2 of a task with a situation", () => {
       "a question in a stage",
       { kind: "question", place: STAGE_PLACE },
       {},
-      "Question · Plan",
-      "Question · Plan",
+      "Question · Plan · 7/7",
+      "Question · Plan · 7/7",
     ],
     [
       "a reply in a step",
       { kind: "reply", place: STEP_PLACE },
       {},
-      "Reply · Implementer · Step 3/7",
-      "Reply · Step 3/7",
+      "Reply · Implementer · Step 3 · 7/7",
+      "Reply · Step 3 · 7/7",
     ],
     [
       "a permission to the reviewer",
       { kind: "permission", place: REVIEWER_PLACE },
       {},
-      "Permission · Reviewer · Step 3/7",
-      "Permission · Step 3/7",
+      "Permission · Reviewer · Step 3 · 7/7",
+      "Permission · Step 3 · 7/7",
     ],
     [
       "a session error on the PR before it opens",
       { kind: "session_error", group: "error", place: PR_PLACE },
       { pr: makePullRequest({ status: "drafting" }) },
-      "Session error · PR",
-      "Session error · PR",
+      "Session error · PR · 7/7",
+      "Session error · PR · 7/7",
     ],
     [
       "a session error on the PR review",
       { kind: "session_error", group: "error", place: PR_PLACE },
       {},
-      "Session error · PR review · Reviewer · pass 2",
-      "Session error · PR review · Reviewer · pass 2",
+      "Session error · PR review · Reviewer · pass 2 · 7/7",
+      "Session error · PR review · Reviewer · pass 2 · 7/7",
     ],
     [
       "a question of the implementer of the agent PR review, in its round",
@@ -166,8 +166,8 @@ describe("the line 2 of a task with a situation", () => {
         prReviewMode: "agent",
         pr: makePullRequest({ status: "addressing_review", prNumber: 1279, reviewRound: 2 }),
       },
-      "Question · PR review · Implementer · round 2",
-      "Question · PR review · Implementer · round 2",
+      "Question · PR review · Implementer · round 2 · 7/7",
+      "Question · PR review · Implementer · round 2 · 7/7",
     ],
     [
       "a question of the implementer of the manual PR review",
@@ -176,8 +176,8 @@ describe("the line 2 of a task with a situation", () => {
         prReviewMode: "manual",
         pr: makePullRequest({ status: "in_review", prNumber: 1279, reviewRound: 2 }),
       },
-      "Question · PR review · Implementer",
-      "Question · PR review · Implementer",
+      "Question · PR review · Implementer · 7/7",
+      "Question · PR review · Implementer · 7/7",
     ],
     [
       "a blocked step",
@@ -193,15 +193,15 @@ describe("the line 2 of a task with a situation", () => {
             : step,
         ),
       },
-      "Step 3/7 blocked · worktree not clean",
-      "Step 3/7 blocked",
+      "Step 3 blocked · worktree not clean · 6/7",
+      "Step 3 blocked · 6/7",
     ],
     [
       "an unreadable worktree",
       { kind: "worktree_unreadable", group: "error", place: STEP_PLACE },
       {},
-      "Can't read worktree · Step 3/7",
-      "Can't read worktree · Step 3/7",
+      "Can't read worktree · Step 3 · 7/7",
+      "Can't read worktree · Step 3 · 7/7",
     ],
     [
       "a plan still invalid",
@@ -212,43 +212,43 @@ describe("the line 2 of a task with a situation", () => {
           { file: "", message: "b" },
         ],
       },
-      "Plan still invalid · 2 problems",
-      "Plan still invalid",
+      "Plan still invalid · 2 problems · 7/7",
+      "Plan still invalid · 7/7",
     ],
     [
       "a stage ready to continue",
       { kind: "ready_to_continue", place: STAGE_PLACE },
       {},
-      "Ready to continue · Plan",
-      "Ready to continue · Plan",
+      "Ready to continue · Plan · 7/7",
+      "Ready to continue · Plan · 7/7",
     ],
     [
       "a step to review",
       { kind: "step_review", form: "review", place: STEP_PLACE },
       {},
-      "Review · Step 3/7",
-      "Review · Step 3/7",
+      "Review · Step 3 · 7/7",
+      "Review · Step 3 · 7/7",
     ],
     [
       "a step being staged",
       { kind: "step_review", form: "staged", percent: 40, place: STEP_PLACE },
       {},
-      "Review · Step 3/7 · 40% staged",
-      "Review · Step 3/7",
+      "Review · Step 3 · 40% staged · 7/7",
+      "Review · Step 3 · 7/7",
     ],
     [
       "a step to approve",
       { kind: "step_review", form: "approve", place: STEP_PLACE },
       {},
-      "Approve · Step 3/7",
-      "Approve · Step 3/7",
+      "Approve · Step 3 · 7/7",
+      "Approve · Step 3 · 7/7",
     ],
     [
       "a step with no changes",
       { kind: "step_empty", place: STEP_PLACE },
       {},
-      "No changes · Step 3/7",
-      "No changes · Step 3/7",
+      "No changes · Step 3 · 7/7",
+      "No changes · Step 3 · 7/7",
     ],
     [
       "a blocked PR",
@@ -259,16 +259,22 @@ describe("the line 2 of a task with a situation", () => {
           block: { reason: "gh_unauthenticated", detail: "" },
         }),
       },
-      "PR blocked · gh not signed in",
-      "PR blocked",
+      "PR blocked · gh not signed in · 7/7",
+      "PR blocked · 7/7",
     ],
-    ["a draft", { kind: "draft", place: PR_PLACE }, {}, "Draft to approve · PR", "Draft · PR"],
+    [
+      "a draft",
+      { kind: "draft", place: PR_PLACE },
+      {},
+      "Draft to approve · PR · 7/7",
+      "Draft · PR · 7/7",
+    ],
     [
       "findings to decide",
       { kind: "findings", place: PR_PLACE },
       {},
-      "Decide findings · PR review · pass 2",
-      "Decide findings · PR review",
+      "Decide findings · PR review · pass 2 · 7/7",
+      "Decide findings · PR review · 7/7",
     ],
     [
       "findings to decide, counted",
@@ -288,85 +294,85 @@ describe("the line 2 of a task with a situation", () => {
           ],
         }),
       },
-      "Decide findings · PR review · pass 3 · 1 of 3",
-      "Decide findings · 1/3",
+      "Decide findings · PR review · pass 3 · 1 of 3 · 7/7",
+      "Decide findings · 1/3 · 7/7",
     ],
     [
       "findings ready to apply",
       { kind: "findings", form: "apply", place: PR_PLACE },
       { pr: makePullRequest({ currentPass: 3 }) },
-      "Ready to apply · PR review · pass 3",
-      "Ready to apply · PR review",
+      "Ready to apply · PR review · pass 3 · 7/7",
+      "Ready to apply · PR review · 7/7",
     ],
     [
       "changes to review",
       { kind: "changes_review", form: "review", place: PR_PLACE },
       {},
-      "Review changes · PR review",
-      "Review changes · PR review",
+      "Review changes · PR review · 7/7",
+      "Review changes · PR review · 7/7",
     ],
     [
       "changes being staged",
       { kind: "changes_review", form: "staged", percent: 60, place: PR_PLACE },
       {},
-      "Review changes · PR review · 60% staged",
-      "Review changes · PR review",
+      "Review changes · PR review · 60% staged · 7/7",
+      "Review changes · PR review · 7/7",
     ],
     [
       "changes to approve",
       { kind: "changes_review", form: "approve", place: PR_PLACE },
       {},
-      "Approve changes · PR review",
-      "Approve changes · PR review",
+      "Approve changes · PR review · 7/7",
+      "Approve changes · PR review · 7/7",
     ],
     [
       "failed checks",
       { kind: "pr_trouble", group: "error", form: "checks", place: PR_PLACE },
       {},
-      "Checks failed · PR #1279",
-      "Checks failed · #1279",
+      "Checks failed · PR #1279 · 7/7",
+      "Checks failed · #1279 · 7/7",
     ],
     [
       "a conflict",
       { kind: "pr_trouble", group: "error", form: "conflict", place: PR_PLACE },
       {},
-      "Conflict with base · PR #1279",
-      "Conflict with base · #1279",
+      "Conflict with base · PR #1279 · 7/7",
+      "Conflict with base · #1279 · 7/7",
     ],
     [
       "failed checks and a conflict",
       { kind: "pr_trouble", group: "error", form: "checks_conflict", place: PR_PLACE },
       {},
-      "Checks failed · conflict · PR #1279",
-      "Checks failed · conflict · #1279",
+      "Checks failed · conflict · PR #1279 · 7/7",
+      "Checks failed · conflict · #1279 · 7/7",
     ],
     [
       "a PR closed unmerged",
       { kind: "pr_closed", group: "error", place: PR_PLACE },
       {},
-      "PR closed unmerged · #1279",
-      "PR closed unmerged · #1279",
+      "PR closed unmerged · #1279 · 7/7",
+      "PR closed unmerged · #1279 · 7/7",
     ],
     [
       "a PR ready to merge",
       { kind: "merge", group: "closing", form: "merge", place: PR_PLACE },
       {},
-      "Ready to merge · PR #1279",
-      "Ready to merge · #1279",
+      "Ready to merge · PR #1279 · 7/7",
+      "Ready to merge · #1279 · 7/7",
     ],
     [
       "a merged PR ready to close",
       { kind: "merge", group: "closing", form: "close", place: PR_PLACE },
       { pr: makePullRequest({ status: "merged", prNumber: 1279 }) },
-      "Ready to close · PR #1279 merged",
-      "Ready to close · #1279 merged",
+      "Ready to close · PR #1279 merged · 7/7",
+      "Ready to close · #1279 merged · 7/7",
     ],
     [
       "a PR ready to close without the merge confirmed",
       { kind: "merge", group: "closing", form: "close", place: PR_PLACE },
       { pr: makePullRequest({ status: "done", prNumber: 1279, canClose: true }) },
-      "Ready to close · PR #1279",
-      "Ready to close · #1279",
+      "Ready to close · PR #1279 · 7/7",
+      "Ready to close · #1279 · 7/7",
     ],
   ])("reads %s", (_case, fields, task, long, short) => {
     expect(taskLine(taskWith({ ...task, situations: [situation(fields)] }))).toEqual({
@@ -382,8 +388,8 @@ describe("the line 2 of a task with a situation", () => {
     });
 
     expect(taskLine(task)).toEqual({
-      long: "Not as expected · none on GitHub",
-      short: "Not as expected",
+      long: "Not as expected · none on GitHub · 7/7",
+      short: "Not as expected · 7/7",
     });
   });
 });
@@ -569,7 +575,7 @@ describe("a task with two active steps", () => {
   it("counts the committed steps and the active ones, in both forms", () => {
     const row = taskRow(makeState(), both(), NOW);
 
-    expect(row.line2).toEqual({ long: "Step 2/7 · 2 active", short: "2/7 · 2 active" });
+    expect(row.line2).toEqual({ long: "2 active · 2/7", short: "2 active · 2/7" });
     expect(row.tone).toBe("idle");
   });
 
@@ -578,7 +584,7 @@ describe("a task with two active steps", () => {
 
     expect(taskRow(makeState(), task, NOW)).toMatchObject({
       tone: "app",
-      line2: { long: "Step 2/7 · 2 active · preparing" },
+      line2: { long: "2 active · preparing · 2/7" },
     });
   });
 
@@ -598,7 +604,7 @@ describe("a task with two active steps", () => {
 
     expect(taskRow(makeState(), task, NOW)).toMatchObject({
       tone: "agent",
-      line2: { long: "Step 2/7 · 2 active" },
+      line2: { long: "2 active · 2/7" },
     });
   });
 
@@ -612,11 +618,11 @@ describe("a task with two active steps", () => {
     const row = taskRow(makeState(), task, NOW);
 
     expect(row.line2).toEqual({
-      long: "Question · Implementer · Step 4/7 · and 1 more",
-      short: "Question · Step 4/7 · +1",
+      long: "Question · Implementer · Step 4 · 2/7 · and 1 more",
+      short: "Question · Step 4 · 2/7 · +1",
     });
     expect(row.more?.count).toBe(1);
-    expect(row.label).toContain("Step 2/7 · 2 active.");
+    expect(row.label).toContain("2 active, 2 of 7 steps committed.");
   });
 
   it("reads the divergence from the step of the situation", () => {
@@ -637,7 +643,7 @@ describe("a task with two active steps", () => {
     });
 
     expect(taskRow(makeState(), task, NOW).line2.long).toMatch(/^Not as expected · /);
-    expect(taskRow(makeState(), task, NOW).line2.long).not.toBe("Not as expected");
+    expect(taskRow(makeState(), task, NOW).line2.long).not.toBe("Not as expected · 7/7");
   });
 });
 
@@ -664,8 +670,8 @@ describe("a row with a situation", () => {
       tone: "error",
       waiting: true,
       line2: {
-        long: "Session error · Reviewer · Step 3/7 · and 2 more",
-        short: "Session error · Step 3/7 · +2",
+        long: "Session error · Reviewer · Step 3 · 7/7 · and 2 more",
+        short: "Session error · Step 3 · 7/7 · +2",
       },
       clock: { kind: "chip", tone: "error", time: "2h", longTime: "2 hours" },
       situationIds: ["error", "draft", "later"],
@@ -675,7 +681,7 @@ describe("a row with a situation", () => {
   it("lists the others, the oldest first, behind +N", () => {
     expect(row.more).toEqual({
       count: 2,
-      tooltip: "Draft to approve · PR · 2h, Question · Implementer · Step 3/7 · 3m",
+      tooltip: "Draft to approve · PR · 2h, Question · Implementer · Step 3 · 3m",
     });
   });
 });
@@ -700,16 +706,16 @@ describe("the line of an item without a situation", () => {
       "a step the app prepares",
       taskWith({ steps: step("preparing") }),
       "app",
-      "Step 3/7 · preparing the worktree",
-      "Step 3/7 · preparing",
+      "Step 3 · preparing the worktree · 6/7",
+      "Step 3 · preparing · 6/7",
       null,
     ],
     [
       "a step being implemented",
       taskWith({ steps: step("implementing"), ...working }),
       "agent",
-      "Step 3/7",
-      "Step 3/7",
+      "Step 3 · 6/7",
+      "Step 3 · 6/7",
       "turn",
     ],
     [
@@ -721,24 +727,24 @@ describe("the line of an item without a situation", () => {
         }),
       }),
       "agent",
-      "Step 3/7 · Reviewer · pass 2",
-      "Step 3/7 · pass 2",
+      "Step 3 · Reviewer · pass 2 · 6/7",
+      "Step 3 · pass 2 · 6/7",
       "turn",
     ],
     [
       "a step addressing the review",
       taskWith({ steps: step("addressing_review", { reviewRound: 1 }), ...working }),
       "agent",
-      "Step 3/7 · Addressing review · round 1",
-      "Step 3/7 · round 1",
+      "Step 3 · Addressing review · round 1 · 6/7",
+      "Step 3 · round 1 · 6/7",
       "turn",
     ],
     [
       "a step the app commits",
       taskWith({ steps: step("committing") }),
       "app",
-      "Step 3/7 · committing",
-      "Step 3/7 · committing",
+      "Step 3 · committing · 6/7",
+      "Step 3 · committing · 6/7",
       null,
     ],
     [
@@ -893,8 +899,8 @@ describe("the line of an item without a situation", () => {
       "a paused session",
       taskWith({ steps: step("implementing"), sessionStatus: "paused" }),
       "paused",
-      "Paused · Step 3/7",
-      "Paused · Step 3/7",
+      "Paused · Step 3 · 6/7",
+      "Paused · Step 3 · 6/7",
       null,
     ],
     ["an idle session", taskWith({ stage: "prd" }), "idle", "PRD", "PRD", "word"],
@@ -1277,7 +1283,7 @@ describe("the accessible name", () => {
     });
 
     expect(taskRow(makeState(), task, NOW).label).toBe(
-      "task add-login. waiting for you: Question · Implementer · Step 3/7, for 2 hours; waiting for you: Draft to approve · PR, for 3 minutes. Step 3/7. web#42.",
+      "task add-login. waiting for you: Question · Implementer · Step 3, for 2 hours; waiting for you: Draft to approve · PR, for 3 minutes. Step 3, 7 of 7 steps committed. web#42.",
     );
   });
 

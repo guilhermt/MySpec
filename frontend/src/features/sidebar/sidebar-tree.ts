@@ -250,8 +250,8 @@ function stepOf(task: TaskSummary, number: number): Step | null {
   return (task.steps ?? []).find((step) => step.number === number) ?? null;
 }
 
-const stepCount = (task: TaskSummary, number: number) =>
-  `Step ${number}/${(task.steps ?? []).length}`;
+// stepName is how a row names a step, `Step 3`; the progress of the plan is told apart, by progressOf.
+const stepName = (number: number) => `Step ${number}`;
 
 // soleStep is the number of the step a task in implementation stands at when it has at most one
 // active: that step, else the one Go says is current.
@@ -266,11 +266,17 @@ const parallelCount = (task: TaskSummary) => (task.activeSteps ?? []).length;
 const committedSteps = (task: TaskSummary) =>
   (task.steps ?? []).filter((step) => asStepStatus(step.status) === "done").length;
 
-// parallelText is where a task with two or more active steps stands: the committed ones of the plan
-// and how many are active, `Step 3/7 · 2 active`, and `3/7 · 2 active` without the word.
+// progressOf is the steps of the plan committed out of all of them, `3/7`.
+const progressOf = (task: TaskSummary) => `${committedSteps(task)}/${(task.steps ?? []).length}`;
+
+// progressSpoken is progressOf as the accessible name says it, `3 of 7 steps committed`.
+const progressSpoken = (task: TaskSummary) =>
+  `${committedSteps(task)} of ${(task.steps ?? []).length} steps committed`;
+
+// parallelText is where a task with two or more active steps stands: how many are active, `2 active`.
 function parallelText(task: TaskSummary): RowText {
-  const text = `${committedSteps(task)}/${(task.steps ?? []).length} · ${parallelCount(task)} active`;
-  return { long: `Step ${text}`, short: text };
+  const text = `${parallelCount(task)} active`;
+  return { long: text, short: text };
 }
 
 // The pass of the review of the pull request of a task: the one running, or the last one.
@@ -315,7 +321,7 @@ function taskPosition(task: TaskSummary): string {
       return parallelText(task).long;
     }
     const step = stepOf(task, soleStep(task));
-    const count = stepCount(task, soleStep(task));
+    const count = stepName(soleStep(task));
     switch (step === null ? null : asStepStatus(step.status)) {
       case "agent_review":
         return `${count} · Reviewer · pass ${step?.reviewPass}`;
@@ -349,7 +355,7 @@ function conversationPlace(owner: Owner, situation: Situation): RowText {
       return same(stageLabel(place.stage));
     case "step":
     case "step_review": {
-      const count = owner.kind === "task" ? stepCount(owner.task, place.step) : "";
+      const count = owner.kind === "task" ? stepName(place.step) : "";
       const who = asPlaceKind(place.kind) === "step" ? "Implementer" : "Reviewer";
       return { long: `${who} · ${count}`, short: count };
     }
@@ -395,7 +401,7 @@ function roundText(text: string, owner: Owner): RowText {
 function situationText(owner: Owner, situation: Situation): RowText {
   const task = owner.kind === "task" ? owner.task : null;
   const form = asSituationForm(situation.form);
-  const count = task === null ? "" : stepCount(task, situation.place.step);
+  const count = task === null ? "" : stepName(situation.place.step);
   const kind = asSituationKind(situation.kind);
   switch (kind) {
     case "session_error":
@@ -624,7 +630,7 @@ function taskStanding(task: TaskSummary): Standing {
       return standing.line2.long === text.long ? { ...standing, line2: text } : standing;
     }
     const step = stepOf(task, soleStep(task));
-    const count = stepCount(task, soleStep(task));
+    const count = stepName(soleStep(task));
     switch (step === null ? null : asStepStatus(step.status)) {
       case "not_started":
       case "preparing":
@@ -782,7 +788,18 @@ function buildRow(owner: Owner, parts: RowParts, now: number): ItemRow {
   const situations = [...(situationsOf(owner) ?? [])].sort(compareSituations);
   const [main, ...others] = situations;
   let tone = parts.standing.tone;
-  let line2 = parts.standing.line2;
+  // A task in implementation ends its line 2 with the progress of the plan, ` · 3/7`.
+  const progressTask =
+    owner.kind === "task" && asTaskStage(owner.task.stage) === "implementation" ? owner.task : null;
+  const withProgress = (text: RowText): RowText =>
+    progressTask === null
+      ? text
+      : {
+          long: `${text.long} · ${progressOf(progressTask)}`,
+          short: `${text.short} · ${progressOf(progressTask)}`,
+        };
+  const spokenProgress = progressTask === null ? "" : `, ${progressSpoken(progressTask)}`;
+  let line2 = withProgress(parts.standing.line2);
   let bare = line2;
   let clock = parts.standing.clock;
   let line3: ItemRow["line3"] = null;
@@ -801,7 +818,7 @@ function buildRow(owner: Owner, parts: RowParts, now: number): ItemRow {
       line3 = { kind: "situation", ...situationText(owner, main), chip };
     } else {
       tone = group;
-      const text = situationText(owner, main);
+      const text = withProgress(situationText(owner, main));
       bare = text;
       // The other situations are counted on the line: ` · and 2 more`, and ` · +2` when it is short.
       line2 =
@@ -848,7 +865,7 @@ function buildRow(owner: Owner, parts: RowParts, now: number): ItemRow {
 
   const sentences = [`${KIND_WORDS[parts.itemKind]} ${parts.name}.`];
   if (main === undefined || publishing) {
-    sentences.push(`${TONE_WORDS[tone]}, ${line2.long}.`);
+    sentences.push(`${TONE_WORDS[tone]}, ${parts.standing.line2.long}${spokenProgress}.`);
   }
   if (main !== undefined) {
     const told = situations.map(
@@ -856,7 +873,7 @@ function buildRow(owner: Owner, parts: RowParts, now: number): ItemRow {
         `${GROUP_WORDS[asSituationGroup(situation.group)]}: ${situationText(owner, situation).long}, for ${forWait(situation.startedAt, now)}`,
     );
     // Every situation is named, so no count of the others follows them.
-    sentences.push(`${told.join("; ")}.`, `${position(owner)}.`);
+    sentences.push(`${told.join("; ")}.`, `${position(owner)}${spokenProgress}.`);
   }
   if (session !== null) {
     const does =

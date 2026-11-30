@@ -4,7 +4,7 @@ O MySpec é uma mesa de comando para agentes: uma árvore à esquerda diz o que 
 
 **A identidade.** O tema é o Grafite quente: neutros com um traço de calor, nos dois modos, e um azul elétrico puxado para o cobalto como cor de identidade. A interface é escrita em Fira Sans, e o código, os caminhos e as teclas em Fira Code, sem ligaduras. A densidade tem dois registros: o cromo (a lateral, as barras, os controles) é compacto, em rótulos de uma linha de 12 a 14 px, e a conversa é leitura, em 15 px sobre 22 numa coluna de 960 px.
 
-**A cor é sinal.** Toda cor saturada diz um estado, uma ação ou onde você está: âmbar espera por você, vermelho é erro, verde é encerramento, e o azul marca o que você aciona e onde você está, nunca um estado. Todo estado tem glifo, cor e rótulo, e o nome acessível o diz em texto. Há uma ação primária por tela, a que resolve o que a tela pede. O teclado é visível: o foco tem uma forma que a seleção não tem, e o atalho está escrito ao lado da ação.
+**A cor é sinal.** Toda cor saturada diz um estado, uma ação ou onde você está: âmbar espera por você, vermelho é erro, verde é encerramento, e o violeta marca o step em curso, só no fluxo dos steps; o azul marca o que você aciona e onde você está, nunca um estado. Todo estado tem glifo, cor e rótulo, e o nome acessível o diz em texto. Há uma ação primária por tela, a que resolve o que a tela pede. O teclado é visível: o foco tem uma forma que a seleção não tem, e o atalho está escrito ao lado da ação.
 
 **O pixel inteiro.** O app roda no WebKitGTK, que borra o que fica em meio pixel. Todo tamanho é um pixel inteiro, toda largura que depende da janela é arredondada, e cada regra de layout depende da largura do próprio contêiner, de 1100 a 2600 px, sem pontos fixos de janela.
 

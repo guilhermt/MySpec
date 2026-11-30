@@ -43,4 +43,22 @@ describe("ScrollArea", () => {
     vi.restoreAllMocks();
     expect(thumb).toHaveClass("bg-line-2", "hover:bg-line-3");
   });
+
+  it("draws the horizontal bar only when it scrolls both ways", async () => {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(100);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(400);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
+    const both = renderWithStore(<ScrollArea orientation="both">The flow</ScrollArea>);
+    fireEvent.scroll(screen.getByText("The flow"));
+    await vi.waitFor(() => {
+      if (both.container.querySelector('[data-orientation="horizontal"]') === null)
+        throw new Error("no bar");
+    });
+    both.unmount();
+    const vertical = renderWithStore(<ScrollArea>The flow</ScrollArea>);
+    fireEvent.scroll(screen.getByText("The flow"));
+    expect(vertical.container.querySelector('[data-orientation="horizontal"]')).toBeNull();
+    vi.restoreAllMocks();
+  });
 });

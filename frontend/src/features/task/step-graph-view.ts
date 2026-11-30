@@ -82,15 +82,18 @@ export interface StepNodeView {
   detailMono: boolean;
   /** waiting is a situation waiting for the user: the title goes in the heavier weight. */
   waiting: boolean;
+  /** running is true while an agent of the step works: the glyph is the spinner. */
+  running: boolean;
+  /** needs are the dependencies the plan declares, ascending, each with whether it is committed. */
+  needs: { number: number; done: boolean }[];
+  /** subject is the subject of the commit of a committed step; "" for the others. */
+  subject: string;
   chip: { tone: "wait" | "error"; time: string; longTime: string } | null;
   /** more is the count of the other situations of the step, with the list for the tooltip. */
   more: { count: number; tooltip: string } | null;
   /** agents are the agents working in the step, the implementer first. */
   agents: AgentLine[];
   open: NodeOpen;
-  /** implementer and reviewer are the links to each conversation; null when one has no destination. */
-  implementer: NodeOpen | null;
-  reviewer: NodeOpen | null;
   /** file is the artifact of the step: "steps/<file>". */
   file: string;
   situationIds: string[];
@@ -218,7 +221,7 @@ function standingOf(task: TaskSummary, step: Step, waitsFor: readonly number[]):
   const paused = isPaused(task);
   if (status === "not_started") {
     if (waitsFor.length > 0) {
-      return { tone: "todo", glyph: "todo", word: `Waits for ${waitsFor.join(", ")}`, ...plain };
+      return { tone: "todo", glyph: "todo", word: "Not started", ...plain };
     }
     return paused
       ? {
@@ -339,16 +342,9 @@ export function stepNodeOf(
   const conversations = (task.conversations ?? []).map((conversation) => conversation.stage);
   const earlier = (stage: string): NodeOpen | null =>
     status === "done" && conversations.includes(stage) ? { kind: "earlier", stage } : null;
-  const reviewerStage = `step_review:${number}`;
   const open: NodeOpen = started
     ? { kind: "conversation" }
     : (earlier(stepStage(number)) ?? { kind: "none" });
-  const implementer: NodeOpen | null =
-    started && hasStepSession(step) && step.implementer !== null
-      ? { kind: "conversation" }
-      : earlier(stepStage(number));
-  const reviewer: NodeOpen | null =
-    started && step.reviewer !== null ? { kind: "conversation" } : earlier(reviewerStage);
 
   const dependents = steps.filter((other) => other.dependsOn.includes(number)).map((o) => o.number);
   const sentences = [`Step ${number}, ${step.title}.`];
@@ -384,55 +380,75 @@ export function stepNodeOf(
     title: step.title,
     ...view,
     waiting: main !== undefined,
+    running: view.glyph === "work",
+    needs: [...dependsOn].sort((a, b) => a - b).map((n) => ({ number: n, done: isDone(n) })),
+    subject: status === "done" ? step.commitSubject : "",
     agents,
     open,
-    implementer,
-    reviewer,
     file: `steps/${step.file}`,
     situationIds: situations.map((situation) => situation.id),
     label: sentences.join(" "),
   };
 }
 
-/** GraphSummary is the line above the graph: the progress of the plan. */
+/** GraphSummary is the line above the flow: the progress of the plan. */
 export interface GraphSummary {
-  /** text is "3 of 7 committed · 2 running · 2 waiting", or the title of a plan done or empty. */
-  text: string;
+  /** title is "3 of 7 committed", or the title of a plan done or empty. */
+  title: string;
   /** body is the line under a plan done or empty; "" otherwise. */
   body: string;
+  /** counts are the steps of each kind the legend tells; null for a plan done or empty. */
+  counts: {
+    /** running are the active steps that ask nothing. */
+    running: number;
+    /** forYou are the steps whose most severe situation waits for the user. */
+    forYou: number;
+    /** errors are the steps whose most severe situation is an error. */
+    errors: number;
+    notStarted: number;
+    paused: boolean;
+  } | null;
   /** segments is the bar, null for a plan done or empty. */
-  segments: { committed: number; running: number; waiting: number } | null;
+  segments: { committed: number; active: number; notStarted: number } | null;
 }
 
-/** graphSummaryOf is the progress of the plan of a task: what is committed, running and waiting. */
+/** graphSummaryOf is the progress of the plan of a task: what is committed, active and not started. */
 export function graphSummaryOf(task: TaskSummary): GraphSummary {
   const steps = task.steps ?? [];
   const total = steps.length;
   const committed = steps.filter((step) => asStepStatus(step.status) === "done").length;
   if (total === 0) {
     const { title, body } = committedTexts(task);
-    return { text: title, body, segments: null };
+    return { title, body, counts: null, segments: null };
   }
   if (committed === total) {
     const inPullRequest = asTaskStage(task.stage) === "pr";
     return {
-      text: "Every step is committed",
+      title: "Every step is committed",
       body: inPullRequest
         ? `${counted(total, "step")} in ${task.repository}.`
         : committedTexts(task).body,
+      counts: null,
       segments: null,
     };
   }
-  const running = activeStepsOf(task).length;
-  const waiting = steps.filter((step) => asStepStatus(step.status) === "not_started").length;
-  const parts = [`${committed} of ${total} committed`];
-  if (running > 0) {
-    parts.push(`${running} running`);
-  }
-  if (waiting > 0) {
-    parts.push(`${waiting} waiting`);
-  }
-  return { text: parts.join(" · "), body: "", segments: { committed, running, waiting } };
+  const active = activeStepsOf(task);
+  const groups = steps.map((step) => stepSituationsOf(task, step.number)[0]?.group);
+  const countOf = (wanted: "waiting" | "error") =>
+    groups.filter((group) => group !== undefined && asSituationGroup(group) === wanted).length;
+  const notStarted = steps.filter((step) => asStepStatus(step.status) === "not_started").length;
+  return {
+    title: `${committed} of ${total} committed`,
+    body: "",
+    counts: {
+      running: active.filter((step) => stepSituationsOf(task, step.number).length === 0).length,
+      forYou: countOf("waiting"),
+      errors: countOf("error"),
+      notStarted,
+      paused: isPaused(task),
+    },
+    segments: { committed, active: active.length, notStarted },
+  };
 }
 
 /** GraphRequest is what the request bar of the graph says: the most severe situation of any step, or the pause. */

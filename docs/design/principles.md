@@ -6,7 +6,7 @@ As regras que toda tela do MySpec segue, e a régua de toda revisão de design. 
 
 Toda cor saturada na tela diz um estado, uma ação ou onde você está; o resto é neutro quente.
 
-A interface é feita de neutros com um traço de calor, e as cores de estado ficam para as situações: âmbar espera por você, vermelho é erro, verde é encerramento. O azul da identidade marca ação e lugar (princípio 2). A única outra cor saturada é o realce de código, dentro do bloco de código, em quatro matizes na luz da tinta. Uma cor gasta em decoração enfraquece a árvore, que é o "depende de mim".
+A interface é feita de neutros com um traço de calor, e as cores de estado ficam para as situações: âmbar espera por você, vermelho é erro, verde é encerramento, e também o step commitado no fluxo dos steps, onde o violeta (`--state-run`) marca o step em curso, e só ali. O azul da identidade marca ação e lugar (princípio 2). A única outra cor saturada é o realce de código, dentro do bloco de código, em quatro matizes na luz da tinta. Uma cor gasta em decoração enfraquece a árvore, que é o "depende de mim".
 
 *Exemplo:* na árvore, o âmbar aparece só nas linhas que esperam por você. Os marcadores de lista, os divisores e os ícones em repouso são neutros.
 
@@ -25,7 +25,7 @@ Ele tem estes papéis, e só estes:
 - um controle pressionado ou escolhido: painel aberto, opção, chip;
 - o medidor de contexto.
 
-Quem fala na conversa não é marcado pelo azul: o agente é uma palavra em tinta neutra, e a aba diz qual dos dois agentes de um step está na tela. O agente trabalhando é tinta neutra em movimento.
+Quem fala na conversa não é marcado pelo azul: o agente é uma palavra em tinta neutra, e a aba diz qual dos dois agentes de um step está na tela. O agente trabalhando é tinta neutra em movimento, fora do fluxo dos steps, onde o step em curso é violeta.
 
 Há uma ação primária por tela, e ela é a que resolve o que a tela pede. O **Send** do compositor fica primário com texto só quando nenhuma outra primária está desenhada na tela, habilitada ou tracejada: a de um cartão de pergunta ou de permissão pendente, ou a da barra do pedido, a da barra de um item pausado incluída. Com uma delas, o **Send** fica secundário mesmo com texto; sem nenhuma, quando a resposta vai pelo compositor, ele é a primária. A tela nunca tem duas primárias, nem um **Resume** no compositor e outro no cabeçalho.
 
@@ -51,7 +51,7 @@ Nome em 400 e nome que espera em 600. Board em 14 px, peso 500 e `--ink-2`, épi
 
 Nenhum estado depende só da cor, e só o que está em curso se move.
 
-Erro é losango, chip quadrado com `!` e trilho na borda. Espera é disco cheio e chip redondo. Encerramento é anel e chip contornado. Trabalhando é o spinner, o relógio do turno e a linha 3. GitHub é círculo tracejado e a palavra. Pausado são duas barras. Ocioso é círculo fino e a palavra. O que bloqueia sem ser uma situação é o losango contornado `◇`, nunca vermelho. O nome acessível diz tudo em texto.
+Erro é losango, chip quadrado com `!` e trilho na borda. Espera é disco cheio e chip redondo. Encerramento é anel e chip contornado. Trabalhando é o spinner, o relógio do turno e a linha 3. No fluxo dos steps, o step commitado é o visto verde num disco, o em curso é o disco violeta com o spinner, o que espera é o disco âmbar, o erro é o losango vermelho e o não iniciado é o círculo `todo`, cada um com a palavra no cartão e na legenda. GitHub é círculo tracejado e a palavra. Pausado são duas barras. Ocioso é círculo fino e a palavra. O que bloqueia sem ser uma situação é o losango contornado `◇`, nunca vermelho. O nome acessível diz tudo em texto.
 
 *Exemplo:* cada linha da árvore tem o glifo e a palavra do seu estado, e o nome acessível dela é a frase inteira.
 

@@ -94,13 +94,13 @@
   --sidebar-width: round(down, clamp(18rem, calc(8vw + 12.5rem), 23.75rem), 1px);
   --sidebar-collapsed: 3.75rem;
 
-  /* The step graph (components.md, Grafo dos steps): the narrowest and widest node, its fixed height,
-     the gap between columns and between rows (the lanes and gutters of the edges), the space between
-     parallel edges, the corner of an edge, the padding of the canvas and the opacity of what the
-     highlight leaves out. */
-  --graph-node-min: 15rem; --graph-node-max: 20rem; --graph-node-h: 8.5rem;
-  --graph-col-gap: 2.5rem; --graph-row-gap: 3rem; --graph-track: 0.25rem;
-  --graph-corner: var(--radius-sm); --graph-pad: var(--space-6); --graph-dim: 70%;
+  /* The step flow (components.md, Grafo dos steps): the narrowest and widest node, its fixed height,
+     the gap between columns (where the curves run), the gap between the nodes of a column, the lane
+     an edge holds in a column it crosses, the diameter of a terminal, the padding of the canvas and
+     the opacity of what the highlight leaves out. */
+  --graph-node-min: 13rem; --graph-node-max: 18rem; --graph-node-h: 7rem;
+  --graph-col-gap: 3.5rem; --graph-row-gap: 1rem; --graph-lane: 0.75rem;
+  --graph-terminal: 2.25rem; --graph-pad: var(--space-8); --graph-dim: 70%;
 
   /* Layout of lists, wide dialogs and Settings (components.md, Tamanhos de layout). The list column is
      the scan width of a row; the columns of a row are fixed so they line up from row to row. */
@@ -109,7 +109,7 @@
   --col-num: var(--space-12);                                      /* card row: #474 */
   --col-epic: calc(var(--space-16) * 2.25);                        /* card row: the epic's title */
   --col-dep: calc(var(--space-16) + var(--space-2));               /* card row: ◇ #461 +1 */
-  --col-task: calc(var(--space-16) * 3);                           /* card row: ● Question · Step 3/7 */
+  --col-task: calc(var(--space-16) * 3);                           /* card row: ● Question · Step 3 · 1/7 */
   --col-keys: calc(var(--space-16) + var(--space-12) + var(--space-2));  /* card and pull request rows: S start  D discuss */
   --col-ref: calc(var(--space-16) + var(--space-8));               /* pull request row: web#2291 */
   --col-author: calc(var(--space-16) + var(--space-8));            /* pull request row: dependabot */
@@ -208,6 +208,11 @@
 
   /* Ready to close: green, a ring and an outlined chip. */
   --state-close: oklch(0.5 0.13 145);
+  --state-close-veil: oklch(0.955 0.03 145);
+  --state-close-line: oklch(0.72 0.09 145);
+  --state-run: oklch(0.52 0.16 295);
+  --state-run-veil: oklch(0.955 0.025 295);
+  --state-run-line: oklch(0.74 0.09 295);
 
   /* Code: four hues at the lightness of the ink, the comment is faint ink. */
   --code-keyword: oklch(0.47 0.13 260);
@@ -252,7 +257,8 @@
   --state-error-veil: oklch(0.27 0.05 25); --state-error-on: oklch(0.16 0.03 25);
   --state-wait: oklch(0.83 0.13 80); --state-wait-glyph: oklch(0.8 0.15 78);
   --state-wait-veil: oklch(0.27 0.045 80); --state-wait-line: oklch(0.42 0.08 78); --state-wait-chip: oklch(0.33 0.07 78); --state-wait-chip-ink: oklch(0.9 0.1 85);
-  --state-close: oklch(0.78 0.15 145);
+  --state-close: oklch(0.78 0.15 145); --state-close-veil: oklch(0.27 0.04 145); --state-close-line: oklch(0.5 0.09 145);
+  --state-run: oklch(0.76 0.12 295); --state-run-veil: oklch(0.28 0.045 295); --state-run-line: oklch(0.5 0.1 295);
   --code-keyword: oklch(0.8 0.1 260); --code-string: oklch(0.8 0.09 150); --code-function: oklch(0.82 0.08 305); --code-number: oklch(0.8 0.1 55);
   --tooltip-surface: oklch(0.34 0.006 65); --tooltip-ink: oklch(0.96 0.004 60); --tooltip-ink-2: oklch(0.82 0.005 60); --scrim: oklch(0.05 0.005 60 / 0.6);
   --shadow-hue: oklch(0.08 0.01 65); --sheen: oklch(1 0 0 / 0.2); --rim: oklch(1 0 0 / 0.07);

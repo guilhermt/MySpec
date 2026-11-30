@@ -21,7 +21,7 @@ A arquitetura de informação e o modelo de navegação do MySpec: os lugares, a
 - **Breadcrumb.** No cabeçalho, depois de `←` e `→`: `board / épico /`, `Reviews /`, ou `No board /`, seguido do título do lugar. Cada nível abre o seu lugar. Os níveis dobram num `…` com um menu: num lugar com o stepper, abaixo de 1660 px de área principal, para deixar espaço a ele; num lugar sem stepper, como um arquivado, só quando o título não cabe ao lado deles. O glifo de tipo e a referência do item (`repo#card`, `repo#PR`) não ficam no cabeçalho: estão na árvore e em `Details`.
 - **Settings e History** são lugares como os outros. Settings abre pelo rodapé ou por `Ctrl+,`, também nas boas-vindas, e abre em **Defaults**, ou na página do link que o trouxe (**Edit the board in Settings…** abre Boards). Fechar Settings (`Esc`, **Close**, `Ctrl+,` de novo, `←`) volta ao lugar anterior, nunca a Home.
 - **Home** é o lugar sem nada aberto. De cima para baixo:
-  - **Continue**, com o item ativo mais recente que ainda existe, o que ele pede com a posição (`Question · Reviewer · Step 3/7`), o tempo e onde ele vive. **Continue** recebe o foco, então `Enter` o abre no lugar da situação. Sem item ativo, a seção dá lugar a `Nothing in progress`;
+  - **Continue**, com o item ativo mais recente que ainda existe, o que ele pede com a posição (`Question · Reviewer · Step 3 · 1/7`), o tempo e onde ele vive. **Continue** recebe o foco, então `Enter` o abre no lugar da situação. Sem item ativo, a seção dá lugar a `Nothing in progress`;
   - **Start**, as três ações de início: **New task** (o diálogo livre), **Review a pull request** (vai a Reviews, com as pendentes) e **New discussion** (o diálogo de discussão, com a escolha do board quando há mais de um);
   - **Boards**, um por linha, com os cards abertos, os repositórios e a idade da leitura, e sob cada um o que bloqueia sem ser situação (leitura falha, repositório sem clone, clone inexistente), com a ação; os repositórios sem board numa última linha, **No board**;
   - a linha dos atalhos.
@@ -68,7 +68,7 @@ Duas linhas, e uma terceira enquanto o agente trabalha ou algo roda em segundo p
 
 **Por tipo de item**, a posição é:
 
-- task: a etapa como o stepper a nomeia (`PRD`, `Tech spec`, `Plan`, `Planning`, `PR`, `PR review`, `Closing`); na implementação, `Step N/M`, com o laço quando há (`Reviewer · pass 2`, `Addressing review · round 1`), e, com dois steps ou mais ativos, o progresso do plano e a contagem (`Step 3/7 · 2 active`, `3/7 · 2 active` na forma curta); na PR, `PR review`, com o laço quando há (`Reviewer · pass 2`, `Implementer · round 1`);
+- task: a etapa como o stepper a nomeia (`PRD`, `Tech spec`, `Plan`, `Planning`, `PR`, `PR review`, `Closing`); na implementação, `Step N`, com o laço quando há (`Reviewer · pass 2`, `Addressing review · round 1`), e, com dois steps ou mais ativos, a contagem (`2 active`); todo texto de linha 2 de uma task na implementação termina com ` · C/T`, os steps commitados e o total (`Step 3 · Reviewer · pass 1 · 2/7`, `2 active · 3/6`), antes da contagem das outras situações (`Question · Implementer · Step 4 · 1/7 · and 1 more`, `· +1` na forma curta); na PR, `PR review`, com o laço quando há (`Reviewer · pass 2`, `Implementer · round 1`);
 - review de PR: a passada (`Pass 1`), com o progresso de decisão ou a espera (`Pass 1 · checks 4/6`);
 - discussão: `Discussing` até os primeiros rascunhos, depois a rodada (`Round 1`).
 
@@ -79,10 +79,10 @@ A task One-Shot tem uma marca própria no glifo de tipo, em qualquer largura.
 | Estado | Glifo | Linha 2 | Borda direita | Linha 3 |
 |---|---|---|---|---|
 | Erro | Losango | Situação e posição (`Session error · Plan`) | Chip quadrado cheio, com `!` | — |
-| Esperando o usuário | Disco cheio | Situação e posição (`Question · Step 3/7`), `+N` | Chip redondo, cheio de uma tinta âmbar, com contorno | — |
+| Esperando o usuário | Disco cheio | Situação e posição (`Question · Step 3`), `+N` | Chip redondo, cheio de uma tinta âmbar, com contorno | — |
 | Pronto para encerrar | Anel | Situação e posição (`Ready to close · #1279`, `Ready to archive`) | Chip redondo contornado | — |
-| Agente trabalhando | Spinner, o único da linha | Posição (`Step 2/5 · Reviewer · pass 2`) | O tempo do turno, em texto | Ação e contexto |
-| O app trabalhando (preparar, commitar, abrir a PR, encerrar, publicar) | Spinner | O que o app faz (`Step 3/7 · committing`) | — | — |
+| Agente trabalhando | Spinner, o único da linha | Posição (`Step 2 · Reviewer · pass 2`) | O tempo do turno, em texto | Ação e contexto |
+| O app trabalhando (preparar, commitar, abrir a PR, encerrar, publicar) | Spinner | O que o app faz (`Step 3 · committing`) | — | — |
 | Publicando (discussão) | Spinner | `Round 1 · publishing` | — | — |
 | Esperando o GitHub | Círculo tracejado | `PR review · checks 3/5` | `GitHub` | — |
 | Pausado | Duas barras | `Paused · <etapa>` | — | — |
@@ -97,17 +97,17 @@ A task One-Shot tem uma marca própria no glifo de tipo, em qualquer largura.
 
 A linha 2 fala da situação mais grave e, entre iguais, da mais antiga. A forma longa junta as partes com ` · `, e nenhuma parte repete outra. A curta tira a conversa (`Implementer`, `Reviewer`), a razão, o `% staged` e o progresso por extenso; o progresso de decisão fica, curto (`3/6`). A curta entra quando a longa não cabe. `+N` vem depois das duas.
 
-Nas fórmulas: `N/M` é o step e o total, `<etapa>` é `PRD`, `Tech spec`, `Plan` ou `Planning`, `<conversa>` é `Implementer` ou `Reviewer`, `#P` é o número da PR, `pass K` é a passada, `a of b` o progresso de decisão e `Round R` a rodada da discussão.
+Nas fórmulas: `N` é o step, `C/T` são os steps commitados e o total do plano (` · C/T` fecha toda linha 2 de uma task na implementação, e as fórmulas a seguir não o repetem), `<etapa>` é `PRD`, `Tech spec`, `Plan` ou `Planning`, `<conversa>` é `Implementer` ou `Reviewer`, `#P` é o número da PR, `pass K` é a passada, `a of b` o progresso de decisão e `Round R` a rodada da discussão.
 
 | `kind` | Longa | Curta |
 |---|---|---|
-| `session_error`, `permission`, `question`, `reply` | `<Rótulo> · <lugar>`. Rótulo: `Session error`, `Permission`, `Question`, `Reply`. Lugar: `<etapa>`; num step, `<conversa> · Step N/M`; na PR, `PR` antes da abertura e depois dela `PR review · Reviewer · pass K` ou `PR review · Implementer`, com ` · round R` no modo `Agent`; num review, `pass K`; numa discussão, `Discussing` ou `Round R` | Sem a conversa: `Question · Step 3/7`, `Reply · PRD`, `Session error · PR review · pass 1` |
-| `step_blocked` | `Step N/M blocked · <razão>` | `Step N/M blocked` |
-| `worktree_unreadable` | `Can't read worktree · Step N/M` | igual |
+| `session_error`, `permission`, `question`, `reply` | `<Rótulo> · <lugar>`. Rótulo: `Session error`, `Permission`, `Question`, `Reply`. Lugar: `<etapa>`; num step, `<conversa> · Step N`; na PR, `PR` antes da abertura e depois dela `PR review · Reviewer · pass K` ou `PR review · Implementer`, com ` · round R` no modo `Agent`; num review, `pass K`; numa discussão, `Discussing` ou `Round R` | Sem a conversa: `Question · Step 3`, `Reply · PRD`, `Session error · PR review · pass 1` |
+| `step_blocked` | `Step N blocked · <razão>` | `Step N blocked` |
+| `worktree_unreadable` | `Can't read worktree · Step N` | igual |
 | `plan_invalid` | `Plan still invalid · <n> problems` | `Plan still invalid` |
 | `ready_to_continue` | `Ready to continue · <etapa>` | igual |
-| `step_review` | `Review · Step N/M`; com stage, `Review · Step N/M · P% staged`; pronto, `Approve · Step N/M` | `Review · Step N/M`, `Approve · Step N/M` |
-| `step_empty` | `No changes · Step N/M` | igual |
+| `step_review` | `Review · Step N`; com stage, `Review · Step N · P% staged`; pronto, `Approve · Step N` | `Review · Step N`, `Approve · Step N` |
+| `step_empty` | `No changes · Step N` | igual |
 | `pr_blocked` | `PR blocked · <razão>` | `PR blocked` |
 | `draft` | `Draft to approve · PR` | `Draft · PR` |
 | `findings` (PR da task) | `Decide findings · PR review · pass K · a of b`; tudo decidido com algum aprovado, `Ready to apply · PR review · pass K` (sem nenhum aprovado, a PR fica `Ready to merge`, a linha `merge`); numa passada em texto, `Decide findings · PR review · pass K` | `Decide findings · a/b`, `Ready to apply · PR review`, `Decide findings · PR review` |
@@ -132,11 +132,11 @@ Um item sem situação mostra o que roda ou onde está. A gravidade ordena esses
 | Item e estado | Glifo | Linha 2 (longa / curta) | Borda direita | Gravidade |
 |---|---|---|---|---|
 | Task numa etapa de planejamento, sessão trabalhando | Spinner | `<etapa>` | O relógio do turno | Agente |
-| Step que o app prepara (`not_started`, `preparing`) | Spinner | `Step N/M · preparing the worktree` / `Step N/M · preparing` | — | Agente |
-| Step implementando, sessão trabalhando | Spinner | `Step N/M` | O relógio | Agente |
-| Step na passada do revisor, revisor trabalhando | Spinner | `Step N/M · Reviewer · pass K` / `Step N/M · pass K` | O relógio | Agente |
-| Step tratando o relatório, implementador trabalhando | Spinner | `Step N/M · Addressing review · round R` / `Step N/M · round R` | O relógio | Agente |
-| Step que o app commita (`committing`) | Spinner | `Step N/M · committing` | — | Agente |
+| Step que o app prepara (`not_started`, `preparing`) | Spinner | `Step N · preparing the worktree` / `Step N · preparing` | — | Agente |
+| Step implementando, sessão trabalhando | Spinner | `Step N` | O relógio | Agente |
+| Step na passada do revisor, revisor trabalhando | Spinner | `Step N · Reviewer · pass K` / `Step N · pass K` | O relógio | Agente |
+| Step tratando o relatório, implementador trabalhando | Spinner | `Step N · Addressing review · round R` / `Step N · round R` | O relógio | Agente |
+| Step que o app commita (`committing`) | Spinner | `Step N · committing` | — | Agente |
 | PR que o app prepara ou abre (`preparing`, `opening`) | Spinner | `PR · preparing`, `PR · opening` | — | Agente |
 | PR com o rascunho sendo escrito, sessão trabalhando | Spinner | `PR · drafting` | O relógio | Agente |
 | PR com a passada do review, revisor trabalhando | Spinner | `PR review · pass K` | O relógio | Agente |
@@ -216,8 +216,8 @@ Todo o resto fica fechado, nos painéis ou no menu `⋯`. Um painel aberto fica 
 A task Structured na implementação tem uma segunda forma de área principal, a visão do grafo dos steps, que toma o lugar da conversa. De cima para baixo:
 
 - **o cabeçalho**, o mesmo da task;
-- **o resumo do progresso**, uma faixa com o fio embaixo, na coluna da conversa;
-- **o grafo**, que rola na vertical e nunca na horizontal;
+- **o resumo do progresso**, uma faixa com o fio embaixo: a contagem dos commitados, a legenda dos estados e a barra;
+- **o fluxo dos steps**, da esquerda para a direita, do plano à pull request, com os steps que rodam juntos empilhados na mesma coluna; ele rola na vertical e, quando nem a largura mínima do nó cabe, na horizontal, com o esmaecido na borda que esconde conteúdo, e chega rolado até o trabalho em curso;
 - **a barra do pedido**, enquanto algum step espera pelo usuário.
 
 Não há compositor, nem abas, nem linha de trabalho em segundo plano: a visão não conversa, ela mostra o plano e leva à conversa de cada step. Ela é o destino de abrir a task na implementação (pela barra lateral, pela faixa recolhida, pelos painéis do board e de Reviews, pelo diálogo de criação); `Ctrl+J`, a notificação e **Go to step N** abrem a conversa do step. É um lugar do histórico como qualquer outro: ir da visão a um step e voltar com `←` retorna a ela, com o foco no nó de onde se saiu. Na etapa de PR, a task abre na conversa da PR e a visão está um clique adiante.
@@ -375,7 +375,7 @@ Sob o cabeçalho, na medida da conversa, quando algo bloqueia sem ser a situaç�
 | `Ctrl+,` | Qualquer lugar, as boas-vindas incluídas | Abre ou fecha Settings |
 | `Alt+←`, `Alt+→` | Qualquer lugar | Volta e avança no histórico |
 | `Esc` | Qualquer lugar | Fecha o `listbox`, o menu, o popover, o diálogo, a edição, o painel, sai da conversa de um subagente, sai de uma conversa anterior e fecha Settings, nesta ordem |
-| ↑↓ ←→ `Home` `End` `Enter` | Grafo dos steps | ↑↓ seguem as dependências desenhadas, ←→ andam na linha, `Home` e `End` vão ao primeiro e ao último step, `Enter` abre o step |
+| ↑↓ ←→ `Home` `End` `Enter` | Grafo dos steps | →← seguem as dependências desenhadas (para um dependente, para uma dependência), ↑↓ andam na coluna, `Home` e `End` vão ao primeiro e ao último step, `Enter` abre o step |
 | ↑↓ ←→ `Home` `End` `Enter` | Árvore | Percorre, recolhe e expande, abre |
 | `Enter` | Home | Abre **Continue** |
 | ↑↓ `Home` `End` | Lista (board, Reviews, History) | Percorrem as linhas e os cabeçalhos visíveis |
@@ -410,7 +410,7 @@ Sob o cabeçalho, na medida da conversa, quando algo bloqueia sem ser a situaç�
 
 `Cmd` vale no lugar de `Ctrl`. Os atalhos globais ficam inertes com os diálogos de criação abertos. As teclas de uma letra valem só fora de um campo de texto.
 
-**Ordem de Tab na visão do grafo:** o cabeçalho e o resumo, o grafo (uma parada: o nó atual e, logo depois, os links dele) e a barra do pedido.
+**Ordem de Tab na visão do grafo:** o cabeçalho e o resumo, o grafo (uma parada: o nó atual e, logo depois, o botão do arquivo dele) e a barra do pedido.
 
 **Ordem de Tab:** topo da lateral, filtro, árvore (uma parada), rodapé, cabeçalho (navegação, breadcrumb, progresso, ferramentas), abas, faixa de aviso, conversa (uma parada: a entrada atual e os controles dela), barra do pedido, linha do trabalho em segundo plano (e a lista, aberta), compositor, painel (a borda primeiro). Nas listas: cabeçalho, barra de filtros, a lista (uma parada), o painel (a borda primeiro).
 
@@ -423,7 +423,7 @@ O design funciona de 1100 a 2600 px, sem pontos fixos de janela. Cada regra depe
 | Lateral | `clamp(288px, 8vw + 200px, 380px)`: 288 px a 1100, 300 a 1250, 380 a partir de cerca de 2250. Recolhida, 60 px |
 | Linha da árvore | Lateral abaixo de 330 px: o meta sai, os rótulos passam à forma curta e o medidor fica só com a porcentagem. A posição nunca sai. A ação passa à forma curta sempre que a longa não cabe: o verbo primeiro; de um caminho, `…/` e o último segmento; de um comando, o executável, o subcomando e o último segmento do primeiro caminho, sem as flags (`Running go test …/ratelimit`) |
 | Cabeçalho do item | Cede em ordem, pelos limites de [components.md](./components.md), Cabeçalho do lugar (1660, 1440, 1360, 1300, 1200, 1040 e 900 px de área principal) |
-| Grafo dos steps | As colunas seguem a largura medida do contêiner, de `--graph-node-min` a `--graph-node-max` por nó; uma camada mais larga que as colunas quebra em linhas, e a tela nunca rola na horizontal |
+| Grafo dos steps | O nó vai de `--graph-node-min` a `--graph-node-max` e preenche a largura do viewport, com uma coluna por camada do caminho mais longo; quando nem a largura mínima cabe, a visão rola na horizontal |
 | Conversa | `--measure-conversation` (960 px), centrada em pixel inteiro; numa área mais estreita, a área menos `--space-6` de cada lado |
 | Painéis do item | A regra da seção 3; o usuário os alarga pela borda |
 | Lista do board e de Reviews | 70rem centrada. Abaixo de 1040 px de lista, o que não é número, título e teclas desce para uma segunda linha; o título tem sempre um terço da linha. O painel da lista (`clamp(360px, 42%, 640px)`) fica ao lado enquanto a lista mantém 440 px, o que, na largura padrão, vale exatamente a partir de 800 px de área principal (a janela de 1100 px dá 812); o usuário o alarga pela borda |

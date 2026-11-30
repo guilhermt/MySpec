@@ -2,7 +2,7 @@ import { act, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StepGraphView } from "@/features/task/StepGraphView";
 import { api, type TaskSummary } from "@/lib/wails";
-import { stepTabKey, useAppStore } from "@/store/app-store";
+import { useAppStore } from "@/store/app-store";
 import { renderWithStore } from "@/test/render";
 import {
   makeSituation,
@@ -68,7 +68,9 @@ describe("StepGraphView", () => {
     view();
 
     expect(screen.getByRole("region", { name: "Step graph" })).toBeInTheDocument();
-    expect(screen.getByText("1 of 5 committed · 1 running · 3 waiting")).toBeInTheDocument();
+    expect(screen.getByText("1 of 5 committed")).toBeInTheDocument();
+    expect(screen.getByText("1 running")).toBeInTheDocument();
+    expect(screen.getByText("3 not started")).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Steps and their dependencies" })).toHaveAttribute(
       "aria-roledescription",
       "graph",
@@ -80,6 +82,36 @@ describe("StepGraphView", () => {
     expect(
       screen.getByRole("button", { name: /^Step 5, Send the form\..*waits for steps 3 and 4/ }),
     ).toBeInTheDocument();
+  });
+
+  it("tells in the legend the steps that wait for you and the ones with an error", () => {
+    view(
+      taskOf({
+        steps: steps().map((step) =>
+          step.number === 3 ? { ...step, status: "implementing" } : step,
+        ),
+        activeSteps: [2, 3],
+        situations: [
+          makeSituation({
+            id: "q-2",
+            kind: "question",
+            group: "waiting",
+            place: { kind: "step", stage: "", step: 2 },
+          }),
+          makeSituation({
+            id: "e-3",
+            kind: "session_error",
+            group: "error",
+            place: { kind: "step", stage: "", step: 3 },
+          }),
+        ],
+      }),
+    );
+
+    expect(screen.getByText("1 waits for you")).toBeInTheDocument();
+    expect(screen.getByText("1 error")).toBeInTheDocument();
+    expect(screen.getByText("1 of 5 committed")).toBeInTheDocument();
+    expect(screen.queryByText(/running/)).not.toBeInTheDocument();
   });
 
   it("has no composer, no tabs and no work in the background", () => {
@@ -110,29 +142,19 @@ describe("StepGraphView", () => {
     expect(node(2)).toHaveFocus();
   });
 
-  it("opens the implementer, the reviewer and the file of a step by its links", async () => {
+  it("opens the file of a step in Artifacts by the button of the node", async () => {
     const { user } = view();
 
-    await user.click(screen.getByRole("button", { name: "Reviewer of step 2" }));
-    expect(useAppStore.getState().openStepTab[stepTabKey("task-1", 2)]).toBe("reviewer");
-    expect(useAppStore.getState().location).toEqual({ kind: "task", id: "task-1" });
-
-    act(() => useAppStore.getState().openStepGraph("task-1"));
-    await user.click(screen.getByRole("button", { name: "Implementer of step 2" }));
-    expect(useAppStore.getState().openStepTab[stepTabKey("task-1", 2)]).toBe("implementer");
-
-    act(() => useAppStore.getState().openStepGraph("task-1"));
     await user.click(screen.getByRole("button", { name: "Step file of step 2" }));
     expect(useAppStore.getState().panel).toBe("artifacts");
     expect(useAppStore.getState().panelDocument).toBe("steps/1-add-the-login-form.md");
     expect(useAppStore.getState().location).toEqual(GRAPH);
   });
 
-  it("draws no link without a destination", () => {
+  it("has no link to the implementer or the reviewer on a node", () => {
     view();
 
-    expect(screen.queryByRole("button", { name: "Reviewer of step 3" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Implementer of step 3" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(Implementer|Reviewer) of step/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Step file of step 3" })).toBeInTheDocument();
   });
 
@@ -161,39 +183,41 @@ describe("StepGraphView", () => {
     expect(useAppStore.getState().earlierConversation).toBeNull();
   });
 
-  it("moves the focus along the dependencies with the arrows, Home and End, and opens with Enter", async () => {
+  it("moves the focus along the flow with the arrows, Home and End, and opens with Enter", async () => {
     const { user } = view();
 
     node(1).focus();
-    await user.keyboard("{ArrowDown}");
-    expect(node(2)).toHaveFocus();
-    await user.keyboard("{ArrowDown}");
-    expect(node(3)).toHaveFocus();
     await user.keyboard("{ArrowRight}");
+    expect(node(2)).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(node(3)).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(node(4)).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
     expect(node(4)).toHaveFocus();
     await user.keyboard("{ArrowUp}");
+    expect(node(3)).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
     expect(node(2)).toHaveFocus();
     await user.keyboard("{End}");
     expect(node(5)).toHaveFocus();
-    await user.keyboard("{ArrowDown}");
+    await user.keyboard("{ArrowRight}");
     expect(node(5)).toHaveFocus();
     await user.keyboard("{Home}");
     expect(node(1)).toHaveFocus();
     expect(useAppStore.getState().graphFocus["task-1"]).toBe(1);
 
-    await user.keyboard("{ArrowDown}{Enter}");
+    await user.keyboard("{ArrowRight}{Enter}");
     expect(useAppStore.getState().location).toEqual({ kind: "task", id: "task-1" });
     expect(useAppStore.getState().openStep["task-1"]).toBe(2);
   });
 
-  it("is one stop of Tab: the node, then its links, then out of the graph", async () => {
+  it("is one stop of Tab: the node, then the button of its file, then out of the flow", async () => {
     const { user } = view();
 
     await user.tab();
     expect(node(1)).toHaveFocus();
     expect(node(2)).toHaveAttribute("tabindex", "-1");
-    await user.tab();
-    expect(screen.getByRole("button", { name: "Implementer of step 1" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("button", { name: "Step file of step 1" })).toHaveFocus();
     await user.tab();
