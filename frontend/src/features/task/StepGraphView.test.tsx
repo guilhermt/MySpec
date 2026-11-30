@@ -102,6 +102,12 @@ describe("StepGraphView", () => {
     act(() => useAppStore.getState().goBack());
     state = useAppStore.getState();
     expect(state.location).toEqual(GRAPH);
+    expect(node(2)).toHaveAttribute("tabindex", "0");
+
+    await user.click(screen.getByText("Validate the fields"));
+    act(() => useAppStore.getState().openStepGraph("task-1"));
+    expect(useAppStore.getState().location).toEqual(GRAPH);
+    expect(node(2)).toHaveFocus();
   });
 
   it("opens the implementer, the reviewer and the file of a step by its links", async () => {

@@ -21,6 +21,7 @@ export function StepGraphRequest({ task, now }: StepGraphRequestProps) {
   const flashing = useFlashing();
   const openSituation = useAppStore((state) => state.openSituation);
   const openStepConversation = useAppStore((state) => state.openStepConversation);
+  const setGraphFocus = useAppStore((state) => state.setGraphFocus);
   const born = useBornStatus(
     request?.kind === "situation" ? request.situationId : null,
     request?.label ?? "",
@@ -36,11 +37,14 @@ export function StepGraphRequest({ task, now }: StepGraphRequestProps) {
       <Button
         variant="primary"
         size="sm"
-        onClick={() =>
-          request.kind === "situation"
-            ? openSituation(task.id, request.place)
-            : openStepConversation(task.id, request.step, null, "title")
-        }
+        onClick={() => {
+          setGraphFocus(task.id, request.step);
+          if (request.kind === "situation") {
+            openSituation(task.id, request.place);
+          } else {
+            openStepConversation(task.id, request.step, null, "title");
+          }
+        }}
       >
         {`Go to step ${request.step}`}
       </Button>
