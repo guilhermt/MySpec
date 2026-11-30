@@ -4807,3 +4807,32 @@ func TestTheCurrentStepFollowsTheDependencyGraph(t *testing.T) {
 		t.Errorf("currentStep = %d, want 2", got[0].CurrentStep)
 	}
 }
+
+func TestStepsCarryTheirDependencies(t *testing.T) {
+	t.Parallel()
+
+	states := []flow.StepState{
+		{Step: task.Step{Number: 1}, Status: flow.StepDone},
+		{Step: task.Step{Number: 2, DependsOn: []int{1}}, Status: flow.StepDone},
+		{Step: task.Step{Number: 3, DependsOn: []int{1, 2}}, Status: flow.StepNotStarted},
+	}
+	got := bindings.FromTasks(
+		[]task.Task{{ID: "task-1", Stage: task.StageImplementation}},
+		func(string) task.Artifacts { return task.Artifacts{} },
+		func(string) []flow.StepState { return states },
+		noPR,
+		noWorktree,
+		noConversations,
+		repoOf,
+		nil,
+		nil,
+	)
+	gotDeps := make([][]int, 0, len(got[0].Steps))
+	for _, step := range got[0].Steps {
+		gotDeps = append(gotDeps, step.DependsOn)
+	}
+	want := [][]int{{}, {1}, {1, 2}}
+	if diff := cmp.Diff(want, gotDeps); diff != "" {
+		t.Errorf("Steps[].DependsOn mismatch (-want +got):\n%s", diff)
+	}
+}

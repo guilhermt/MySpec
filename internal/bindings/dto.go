@@ -218,6 +218,10 @@ type Step struct {
 	Number int    `json:"number"`
 	File   string `json:"file"` // name inside steps/, the artifact is "steps/" + File; one-shot.md for the single step of a One-Shot task
 	Title  string `json:"title"`
+	// DependsOn are the steps this one waits for, by number, ascending and
+	// without repeats: the ones its file declares in a graph, the previous one
+	// in a chain; never nil. A One-Shot step has none.
+	DependsOn []int `json:"dependsOn"`
 	// Status is not_started, preparing, blocked, implementing, agent_review,
 	// addressing_review, awaiting_review, in_review, ready_to_approve,
 	// nothing_to_commit, review_failed, committing, resolving_conflict,

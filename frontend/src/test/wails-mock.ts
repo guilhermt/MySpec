@@ -1142,6 +1142,7 @@ export function makeStep(overrides: Partial<Step> = {}): Step {
     number: 1,
     file: "1-add-the-login-form.md",
     title: "Add the login form",
+    dependsOn: [],
     status: "not_started",
     phase: "",
     block: null,

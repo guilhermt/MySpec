@@ -4251,6 +4251,13 @@ export interface Step {
     "title": string;
 
     /**
+     * DependsOn are the steps this one waits for, by number, ascending and
+     * without repeats: the ones its file declares in a graph, the previous one
+     * in a chain; never nil. A One-Shot step has none.
+     */
+    "dependsOn": number[] | null;
+
+    /**
      * Status is not_started, preparing, blocked, implementing, agent_review,
      * addressing_review, awaiting_review, in_review, ready_to_approve,
      * nothing_to_commit, review_failed, committing, resolving_conflict,
