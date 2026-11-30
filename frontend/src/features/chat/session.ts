@@ -54,3 +54,24 @@ export function contextDetail(percent: number | null): string {
     ? "Context window not read yet"
     : `Context window ${Math.round(percent)}% used`;
 }
+
+/** activityOf is the words of what a session does without an action: the row of the tree, and the sentence of the accessible name. */
+export function activityOf(session: {
+  retryAttempt: number;
+  processRunning: boolean;
+  turnRunning: boolean;
+}): { row: string; spoken: string } {
+  if (session.retryAttempt > 0) {
+    return {
+      row: `Retrying · attempt ${session.retryAttempt}`,
+      spoken: `retrying, attempt ${session.retryAttempt}`,
+    };
+  }
+  if (!session.processRunning) {
+    return { row: "Starting session…", spoken: "starting session" };
+  }
+  if (!session.turnRunning) {
+    return { row: "Working in the background…", spoken: "working in the background" };
+  }
+  return { row: "Thinking…", spoken: "thinking" };
+}
