@@ -52,6 +52,33 @@ export interface RequestModel<A extends string, F extends string> {
   focus: F;
 }
 
+/** OtherStepLink is another step of the task that asks the user: the note on the right of the bar and the way to it. */
+export interface OtherStepLink {
+  /** note is what waits there: "Step 5 waits · Question". */
+  note: string;
+  /** goLabel names the way to the step: "Go to step 5". */
+  goLabel: string;
+  /** goTooltip says where Go leads: "Show step 5". */
+  goTooltip: string;
+  onGo: () => void;
+}
+
+/** OtherStepControls is the note and the button of an OtherStepLink, at the right end of a bar. */
+function OtherStepControls({ link }: { link: OtherStepLink }) {
+  return (
+    <>
+      <span className="text-(length:--text-meta) leading-(--leading-meta) text-ink-2">
+        {link.note}
+      </span>
+      <Tooltip content={link.goTooltip}>
+        <Button size="sm" onClick={link.onGo}>
+          {link.goLabel}
+        </Button>
+      </Tooltip>
+    </>
+  );
+}
+
 export interface RequestBarProps {
   form: RequestForm;
   glyph: GlyphState;
@@ -68,6 +95,8 @@ export interface RequestBarProps {
   /** status is the sentence the bar's status says when it appears or changes on its own. */
   status: string;
   actions: ReactNode;
+  /** otherStep is another step of the task that asks more than this one: its note and Go to step N, after the actions. */
+  otherStep?: OtherStepLink;
 }
 
 export interface OtherConversationBarProps {
@@ -85,6 +114,8 @@ export interface OtherConversationBarProps {
   goTooltip?: string;
   /** flash blinks the bar in the veil of its gravity, as the situation is born with the screen open. */
   flash?: "error" | "wait";
+  /** otherStep is another step that asks: its note and Go to step N come after Go to the other conversation. */
+  otherStep?: OtherStepLink;
 }
 
 /**
@@ -130,6 +161,7 @@ export function RequestBar({
   flash,
   status,
   actions,
+  otherStep,
 }: RequestBarProps) {
   const bar = useRef<HTMLElement>(null);
   useToastLift(bar);
@@ -165,7 +197,10 @@ export function RequestBar({
         ) : (
           <Tooltip content={progressTooltip}>{middle}</Tooltip>
         ))}
-      <div className="ml-auto flex flex-wrap items-center gap-(--space-1-5)">{actions}</div>
+      <div className="ml-auto flex flex-wrap items-center gap-(--space-1-5)">
+        {actions}
+        {otherStep !== undefined && <OtherStepControls link={otherStep} />}
+      </div>
     </section>
   );
 }
@@ -183,6 +218,7 @@ export function OtherConversationBar({
   goTooltip,
   flash,
   status = label,
+  otherStep,
 }: OtherConversationBarProps) {
   const bar = useRef<HTMLElement>(null);
   useToastLift(bar);
@@ -212,6 +248,7 @@ export function OtherConversationBar({
       </span>
       <div className="ml-auto flex items-center gap-(--space-1-5)">
         {goTooltip === undefined ? go : <Tooltip content={goTooltip}>{go}</Tooltip>}
+        {otherStep !== undefined && <OtherStepControls link={otherStep} />}
       </div>
     </section>
   );

@@ -1,5 +1,5 @@
 import { countOf } from "@/components/background-work";
-import { currentStepOf, hasStepSession, stepStage } from "@/features/task/step-status";
+import { hasStepSession, screenStepOf, stepStage } from "@/features/task/step-status";
 import type {
   DiscussionSummary,
   ReviewSummary,
@@ -75,10 +75,12 @@ export function taskSessions(task: TaskSummary): ItemSession[] {
     case "one_shot":
       return [itemSession("Planning agent", task.stage, task, task.running)];
     case "implementation": {
-      const step = currentStepOf(task);
+      const step = screenStepOf(task, undefined);
       const sessions: ItemSession[] = [];
-      if (step !== null && hasStepSession(step)) {
-        sessions.push(itemSession("Implementer", stepStage(step.number), task, task.running));
+      if (step !== null && hasStepSession(step) && step.implementer !== null) {
+        sessions.push(
+          itemSession("Implementer", stepStage(step.number), step.implementer, task.running),
+        );
       }
       if (step?.reviewer) {
         sessions.push(

@@ -1,5 +1,5 @@
 import { prStatusTone } from "@/features/task/pr-status";
-import { currentStepDisplay } from "@/features/task/step-status";
+import { currentStepDisplay, screenStepOf } from "@/features/task/step-status";
 import { isOpen, isReviewed, prOf, troubleLabel } from "@/lib/pull-requests";
 import { situationTone, summaryLabel } from "@/lib/situations";
 import { stageLabel } from "@/lib/stages";
@@ -81,7 +81,7 @@ export function taskStatusLabel(task: TaskSummary): string {
   // The implementation stage has no conversation of its own: the current step
   // carries the state, and its number places the task in the plan.
   if (asTaskStage(task.stage) === "implementation") {
-    const { label } = currentStepDisplay(task);
+    const { label } = currentStepDisplay(task, screenStepOf(task, undefined));
     if (task.currentStep === 0) {
       return label;
     }
@@ -118,7 +118,7 @@ export function taskStatusTone(task: TaskSummary): StatusTone {
     return situationTone(situation);
   }
   if (asTaskStage(task.stage) === "implementation") {
-    return currentStepDisplay(task).tone;
+    return currentStepDisplay(task, screenStepOf(task, undefined)).tone;
   }
   if (asTaskStage(task.stage) === "pr") {
     const pr = prOf(task);

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
+import { screenStepOf } from "@/features/task/step-status";
 import { readStoredPreference } from "@/features/theme/theme";
 import { boardOfRepository, findBoard } from "@/lib/boards";
 import { type Attachment, revokeAttachments } from "@/lib/images";
@@ -69,6 +70,7 @@ import type {
   Situation,
   Startup,
   State,
+  Step,
   TaskSummary,
   ThemePreference,
   Transcript,
@@ -285,6 +287,8 @@ export interface AppStore {
   boardCardRequest: CardRef | null;
   /** openStepTab is the conversation tab of a step, by stepTabKey. */
   openStepTab: Record<string, StepTab>;
+  /** openStep is the step the user put on the screen of each task in implementation, by task id; never stored. */
+  openStep: Record<string, number>;
   /** prDrafts is the pull request the user is editing, by task id. */
   prDrafts: Record<string, PrDraft>;
   /**
@@ -483,6 +487,8 @@ export interface AppStore {
 
   flashSituation: (id: string) => void;
   unflashSituation: (id: string) => void;
+  /** selectStep puts a step of a task in implementation on screen. */
+  selectStep: (taskId: string, step: number) => void;
   /** openSituation opens an item where one of its situations is. */
   openSituation: (itemId: string, place: Place) => void;
 
@@ -767,6 +773,17 @@ function storeCollapsed(collapsed: Set<string>): Set<string> {
 }
 
 // What the app shows of the tasks, as it stands with none of them on screen.
+// A situation of a step, or of its reviewer, puts that step on screen.
+function withStepOf(place: Place): number | null {
+  switch (asPlaceKind(place.kind)) {
+    case "step":
+    case "step_review":
+      return place.step;
+    default:
+      return null;
+  }
+}
+
 function initialTaskUi(): Pick<
   AppStore,
   | "transcripts"
@@ -776,6 +793,7 @@ function initialTaskUi(): Pick<
   | "draftRequest"
   | "boardCardRequest"
   | "openStepTab"
+  | "openStep"
   | "prDrafts"
   | "questionChoices"
   | "questionSending"
@@ -803,6 +821,7 @@ function initialTaskUi(): Pick<
     draftRequest: null,
     boardCardRequest: null,
     openStepTab: {},
+    openStep: {},
     prDrafts: {},
     questionChoices: {},
     questionSending: {},
@@ -1463,6 +1482,9 @@ export const useAppStore = create<AppStore>()((set, get) => {
     selectStepTab: (taskId, step, tab) =>
       set((state) => ({ openStepTab: { ...state.openStepTab, [stepTabKey(taskId, step)]: tab } })),
 
+    selectStep: (taskId, step) =>
+      set((state) => ({ openStep: { ...state.openStep, [taskId]: step } })),
+
     // The draft the user is editing outlives what the agent says next; only
     // opening the pull request, or throwing the draft away, clears it.
     setPrDraft: (taskId, draft) =>
@@ -1551,6 +1573,10 @@ export const useAppStore = create<AppStore>()((set, get) => {
             location.kind === "task"
               ? withStepTab(state.openStepTab, itemId, place)
               : state.openStepTab,
+          openStep:
+            location.kind === "task" && withStepOf(place) !== null
+              ? { ...state.openStep, [itemId]: place.step }
+              : state.openStep,
         })),
       );
     },
@@ -1900,14 +1926,22 @@ function openStepTabOf(state: AppStore, taskId: string): StepTab {
       ? (state.openStepTab[stepTabKey(taskId, PR_TAB_SLOT)] ?? firstPRTab(task, task.pr))
       : "reviewer";
   }
-  const step = (task?.steps ?? []).find((candidate) => candidate.number === task?.currentStep);
-  if (task === null || step === undefined || step.reviewer === null) {
+  const step = task === null ? null : screenStepOf(task, state.openStep[taskId]);
+  if (task === null || step === null || step.reviewer === null) {
     return "implementer";
   }
   return state.openStepTab[stepTabKey(taskId, step.number)] ?? firstTab(task, step);
 }
 
-/** useOpenStepTab is the conversation tab of the current step of a task. */
+/** useScreenStep is the step on screen of a task in implementation, null outside it or without steps. */
+export function useScreenStep(taskId: string): Step | null {
+  return useAppStore((state) => {
+    const task = findTask(state.app, taskId);
+    return task === null ? null : screenStepOf(task, state.openStep[taskId]);
+  });
+}
+
+/** useOpenStepTab is the conversation tab of the step on screen of a task. */
 export function useOpenStepTab(taskId: string): StepTab {
   return useAppStore((state) => openStepTabOf(state, taskId));
 }
@@ -1933,10 +1967,15 @@ function onScreenSituation(state: AppStore): Situation | null {
     return null;
   }
   switch (asTaskStage(task.stage)) {
-    case "implementation":
+    case "implementation": {
+      const step = screenStepOf(task, state.openStep[task.id]);
+      if (step === null) {
+        return null;
+      }
       return openStepTabOf(state, task.id) === "reviewer"
-        ? reviewerSituation(task, task.currentStep)
-        : stepSituation(task, task.currentStep);
+        ? reviewerSituation(task, step.number)
+        : stepSituation(task, step.number);
+    }
     case "pr":
       return prTabSituation(task, openStepTabOf(state, task.id));
     case "prd":
@@ -1945,6 +1984,11 @@ function onScreenSituation(state: AppStore): Situation | null {
     case "one_shot":
       return stageSituation(task);
   }
+}
+
+/** onScreenSituationIdOf is the id of the situation on screen of a store, null when there is none. */
+export function onScreenSituationIdOf(state: AppStore): string | null {
+  return onScreenSituation(state)?.id ?? null;
 }
 
 /** useOnScreenSituationId is the id of the situation on screen, null when there is none. */

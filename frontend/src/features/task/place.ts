@@ -1,7 +1,7 @@
 import { type MarkerView, mergedLineOf } from "@/features/chat/markers";
 import { discardedPass } from "@/features/task/pr-findings";
 import { draftAtHand, prBlockHint } from "@/features/task/pr-status";
-import { blockHint, currentStepOf, stepPhaseLabel } from "@/features/task/step-status";
+import { blockHint, stepPhaseLabel } from "@/features/task/step-status";
 import { hasReviewConversation } from "@/lib/pull-requests";
 import { counted } from "@/lib/situations";
 import type { Divergence, PRStatus, PullRequest, Step, TaskSummary } from "@/lib/wails";
@@ -93,9 +93,8 @@ function committedPlace(task: TaskSummary): PlaceView {
       );
 }
 
-/** stepPlaceOf is what the implementation shows: the conversation of the step, or the place without one. */
-export function stepPlaceOf(task: TaskSummary): PlaceView {
-  const step = currentStepOf(task);
+/** stepPlaceOf is what the implementation shows: the conversation of the step on screen, or the place without one. */
+export function stepPlaceOf(task: TaskSummary, step: Step | null): PlaceView {
   if (step === null) {
     return committedPlace(task);
   }
@@ -111,7 +110,7 @@ export function stepPlaceOf(task: TaskSummary): PlaceView {
     case "preparing":
       return { kind: "activity", text: stepPhaseLabel(step.phase) };
     case "done":
-      return { kind: "activity", text: "Starting the next step…" };
+      return { kind: "activity", text: `Step ${step.number} is committed` };
     case "blocked":
       return {
         kind: "blocked",

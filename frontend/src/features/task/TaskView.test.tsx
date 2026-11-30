@@ -1075,3 +1075,109 @@ describe("TaskView, the focus on arriving at the findings of the pull request", 
     );
   });
 });
+
+describe("TaskView with two active steps", () => {
+  const place = (step: number) => ({ kind: "step", stage: "", step });
+
+  function twoActive(overrides: Partial<TaskSummary> = {}): TaskSummary {
+    return makeTask({
+      stage: "implementation",
+      currentStep: 1,
+      activeSteps: [1, 2],
+      steps: [
+        makeStep({ number: 1, status: "implementing", worktreePath: "/w/step-1" }),
+        makeStep({
+          number: 2,
+          title: "Wire the API",
+          status: "preparing",
+          phase: "fetching",
+          worktreePath: "/w/step-2",
+        }),
+      ],
+      ...overrides,
+    });
+  }
+
+  function open(task: TaskSummary) {
+    return renderWithStore(<TaskView taskId="task-1" />, {
+      state: makeState({ tasks: [task] }),
+      ui: { location: { kind: "task", id: "task-1" }, transcripts: BOTH_READY },
+    });
+  }
+
+  const apply = (task: TaskSummary) =>
+    act(() => {
+      useAppStore.getState().applyState(makeState({ tasks: [task] }));
+    });
+
+  it("fixes the step Go points at when the task opens", async () => {
+    open(twoActive({ currentStep: 2 }));
+
+    await waitFor(() => expect(useAppStore.getState().openStep["task-1"]).toBe(2));
+  });
+
+  it("keeps the step on screen when the situations change", async () => {
+    open(twoActive());
+    await waitFor(() => expect(useAppStore.getState().openStep["task-1"]).toBe(1));
+
+    // Go now points at step 2, whose situation is the oldest; the screen stays on step 1.
+    apply(
+      twoActive({
+        currentStep: 2,
+        situations: [makeSituation({ kind: "question", place: place(2) })],
+      }),
+    );
+
+    expect(useAppStore.getState().openStep["task-1"]).toBe(1);
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
+  });
+
+  it("shows the step the user picked", async () => {
+    open(twoActive());
+    await waitFor(() => expect(useAppStore.getState().openStep["task-1"]).toBe(1));
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
+
+    act(() => {
+      useAppStore.getState().selectStep("task-1", 2);
+    });
+
+    expect(await screen.findByText("Fetching origin…")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("fixes the new current step when the step on screen is committed", async () => {
+    open(twoActive());
+    await waitFor(() => expect(useAppStore.getState().openStep["task-1"]).toBe(1));
+
+    apply(
+      twoActive({
+        currentStep: 2,
+        activeSteps: [2],
+        steps: [
+          makeStep({ number: 1, status: "done" }),
+          makeStep({ number: 2, status: "implementing", worktreePath: "/w/step-2" }),
+        ],
+      }),
+    );
+
+    await waitFor(() => expect(useAppStore.getState().openStep["task-1"]).toBe(2));
+  });
+
+  it("opens on the step of a situation the user is taken to", async () => {
+    open(twoActive());
+    await waitFor(() => expect(useAppStore.getState().openStep["task-1"]).toBe(1));
+
+    act(() => {
+      useAppStore.getState().openSituation("task-1", place(2));
+    });
+
+    expect(await screen.findByText("Fetching origin…")).toBeInTheDocument();
+    expect(useAppStore.getState().openStep["task-1"]).toBe(2);
+  });
+
+  it("does not fix a step outside the implementation", () => {
+    view({ stage: "prd" });
+
+    expect(useAppStore.getState().openStep).toEqual({});
+  });
+});

@@ -23,6 +23,7 @@ import { sessionKey } from "@/lib/wails";
 import { PR_TAB_SLOT, stepTabKey } from "@/store/app-store";
 import { fromTranscript, type TranscriptState } from "@/store/transcript";
 import {
+  implementerOf,
   makeBoard,
   makeBoardCard,
   makeDivergence,
@@ -303,12 +304,18 @@ export function inStep(
 ): TaskSummary {
   const reviewerOfN = step.reviewer !== undefined && step.reviewer !== null;
   const working = step.status !== "blocked";
+  const talks = !["not_started", "preparing", "blocked", "done", undefined].includes(step.status);
   return reference(
     {
       stage: "implementation",
       currentStep: n,
+      activeSteps: step.status === undefined || step.status === "not_started" ? [] : [n],
       sessionModel: OPUS,
-      steps: steps(n, { worktreePath: WORKTREE, ...step }),
+      steps: steps(n, {
+        worktreePath: WORKTREE,
+        implementer: talks ? implementerOf(n, { sessionModel: OPUS, ...task }) : null,
+        ...step,
+      }),
       branch: BRANCH,
       baseBranch: "dev",
       worktreePath: WORKTREE,

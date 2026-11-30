@@ -2,11 +2,11 @@ import type { MenuRowItem } from "@/components/MenuRow";
 import { reviewAgainTooltip } from "@/features/task/pr-findings";
 import { canDiscardDraft, canReviewPRMyself, reviewAgainRefusal } from "@/features/task/pr-status";
 import { type StageAction, stageNoun } from "@/features/task/stage-actions";
-import { canReviewMyself, currentStepOf, hasStepSession } from "@/features/task/step-status";
+import { canReviewMyself, hasStepSession } from "@/features/task/step-status";
 import { reviewModesLabel } from "@/lib/review-modes";
 import { type LifecycleStage, lifecycleOf, stageIndex, stageLabel } from "@/lib/stages";
-import type { PullRequest, TaskMode, TaskStage, TaskSummary } from "@/lib/wails";
-import { asPRStatus, asReviewMode, asTaskMode, asTaskStage } from "@/lib/wails";
+import type { PullRequest, Step, TaskMode, TaskStage, TaskSummary } from "@/lib/wails";
+import { asPRStatus, asReviewMode, asStepStatus, asTaskMode, asTaskStage } from "@/lib/wails";
 import { age } from "@/lib/when";
 
 /** TaskMenuAction is what an item of the ⋯ of a task does. */
@@ -102,9 +102,8 @@ function openInEditor(id: string, disabledReason?: string): TaskMenuItem {
   };
 }
 
-function stepGroup(task: TaskSummary): TaskMenuGroup | null {
-  const step = asTaskStage(task.stage) === "implementation" ? currentStepOf(task) : null;
-  if (step === null) {
+function stepGroup(task: TaskSummary, step: Step | null): TaskMenuGroup | null {
+  if (step === null || asTaskStage(task.stage) !== "implementation") {
     return null;
   }
   const oneShot = asTaskMode(task.mode) === "one_shot";
@@ -122,7 +121,7 @@ function stepGroup(task: TaskSummary): TaskMenuGroup | null {
       step.worktreePath === "" ? "the worktree doesn't exist yet" : undefined,
     ),
   );
-  if (hasStepSession(step)) {
+  if (hasStepSession(step) && asStepStatus(step.status) !== "committing") {
     items.push({
       id: "step.discard",
       label: oneShot ? "Discard the implementation…" : `Discard step ${step.number}…`,
@@ -228,8 +227,8 @@ function taskGroup(task: TaskSummary): TaskMenuGroup {
 }
 
 /** taskMenuOf is the ⋯ of a task: the groups by subject, each only with items, the destructive last. */
-export function taskMenuOf(task: TaskSummary, now: number): TaskMenuGroup[] {
-  const groups = [stepGroup(task), prGroup(task, now), planningGroup(task), taskGroup(task)];
+export function taskMenuOf(task: TaskSummary, step: Step | null, now: number): TaskMenuGroup[] {
+  const groups = [stepGroup(task, step), prGroup(task, now), planningGroup(task), taskGroup(task)];
   return [
     ...groups.filter((group): group is TaskMenuGroup => group !== null && group.items.length > 0),
     {

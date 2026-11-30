@@ -1,5 +1,5 @@
 import { countOf } from "@/components/background-work";
-import type { SessionState } from "@/features/chat/session";
+import { IDLE_SESSION, type SessionState } from "@/features/chat/session";
 import { stepStage } from "@/features/task/step-status";
 import type { StepperGlyph } from "@/features/task/stepper";
 import { hasReviewConversation, isReviewed } from "@/lib/pull-requests";
@@ -140,7 +140,7 @@ export function agentTabsOf(
   }
   const implementer = tabOf(
     "implementer",
-    task,
+    step.implementer ?? IDLE_SESSION,
     implementerSituation(task, step),
     chosen,
     now,

@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { screenStepOf } from "@/features/task/step-status";
 import { menuItems, type TaskMenuGroup, taskMenuOf } from "@/features/task/task-menu";
 import type { PullRequest, Step, TaskSummary } from "@/lib/wails";
 import { makePRReport, makePullRequest, makeStep, makeTask } from "@/test/wails-mock";
 
 const NOW = Date.parse("2026-09-27T15:00:00Z");
 const WORKTREE = "/home/dev/.local/share/myspec/worktrees/dev/web/add-login";
+
+/** menuOf is the menu of a task, with the step on screen the user chose or the one Go points at. */
+function menuOf(task: TaskSummary, now = NOW, chosen?: number): TaskMenuGroup[] {
+  return taskMenuOf(task, screenStepOf(task, chosen), now);
+}
 
 /** outline is the menu as a list of lines: the legend, then each label with its disabled reason. */
 function outline(groups: TaskMenuGroup[]): string[] {
@@ -120,7 +126,7 @@ describe("taskMenuOf, by stage", () => {
       [PR_OPEN, `${TASK_GROUP}, Back to planning…, Discard and restart planning…`, ...TASK_TAIL],
     ],
   ])("groups %s", (_, task, lines) => {
-    expect(outline(taskMenuOf(task, NOW))).toEqual(lines);
+    expect(outline(menuOf(task))).toEqual(lines);
   });
 });
 
@@ -149,12 +155,48 @@ describe("taskMenuOf, the step group", () => {
       "Step 3 · Wire the API: Open in VS Code, Discard step 3…",
     ],
     [
-      "committing",
-      inStep({ status: "committing" }),
+      "resolving a conflict with the task branch",
+      inStep({ status: "resolving_conflict" }),
       "Step 3 · Wire the API: Open in VS Code, Discard step 3…",
     ],
+    [
+      "diverged",
+      inStep({ status: "diverged" }),
+      "Step 3 · Wire the API: Review myself, Open in VS Code, Discard step 3…",
+    ],
+    ["committing", inStep({ status: "committing" }), "Step 3 · Wire the API: Open in VS Code"],
   ])("offers a step %s", (_, task, line) => {
-    expect(outline(taskMenuOf(task, NOW))[0]).toBe(line);
+    expect(outline(menuOf(task))[0]).toBe(line);
+  });
+
+  it("is the group of the step on screen among two active steps", () => {
+    const task = makeTask({
+      stage: "implementation",
+      currentStep: 3,
+      activeSteps: [3, 4],
+      steps: [
+        makeStep({
+          number: 3,
+          title: "Wire the API",
+          status: "implementing",
+          worktreePath: WORKTREE,
+        }),
+        makeStep({
+          number: 4,
+          title: "Add the form",
+          status: "agent_review",
+          reviewMode: "agent",
+          worktreePath: `${WORKTREE}_step-4`,
+        }),
+      ],
+    });
+
+    expect(outline(menuOf(task))[0]).toBe(
+      "Step 3 · Wire the API: Open in VS Code, Discard step 3…",
+    );
+    expect(outline(menuOf(task, NOW, 4))[0]).toBe(
+      "Step 4 · Add the form: Review myself, Open in VS Code, Discard step 4…",
+    );
   });
 
   it("has no step group with every step committed", () => {
@@ -164,7 +206,7 @@ describe("taskMenuOf, the step group", () => {
       steps: [makeStep({ status: "done" })],
     });
 
-    expect(outline(taskMenuOf(task, NOW))[0]).toMatch(/^Task: /);
+    expect(outline(menuOf(task))[0]).toMatch(/^Task: /);
   });
 });
 
@@ -233,7 +275,7 @@ describe("taskMenuOf, the pull request group", () => {
       "Pull request #1284: Open PR, Refresh PR, Review again, Open in VS Code",
     ],
   ])("offers a pull request %s", (_, task, line) => {
-    const [first] = outline(taskMenuOf(task, NOW));
+    const [first] = outline(menuOf(task));
 
     if (line === null) {
       expect(first).toMatch(/^Task: /);
@@ -245,7 +287,7 @@ describe("taskMenuOf, the pull request group", () => {
 
 describe("taskMenuOf, the items", () => {
   it("opens the worktree with Ctrl+E", () => {
-    const [step] = taskMenuOf(inStep({ status: "implementing" }), NOW);
+    const [step] = menuOf(inStep({ status: "implementing" }), NOW);
 
     expect(step?.items.find((item) => item.id === "step.openInEditor")).toEqual({
       id: "step.openInEditor",
@@ -260,7 +302,7 @@ describe("taskMenuOf, the items", () => {
     ["2026-09-27T14:58:00Z", "Read the pull request now · checked 2m ago"],
     ["", "Read the pull request now"],
   ])("tells the age of the reading on Refresh PR, read at %o", (checkedAt, tooltip) => {
-    const [pr] = taskMenuOf(open("done", { checkedAt }), NOW);
+    const [pr] = menuOf(open("done", { checkedAt }), NOW);
 
     expect(pr?.items.find((item) => item.id === "pr.refresh")?.tooltip).toBe(tooltip);
   });
@@ -275,16 +317,13 @@ describe("taskMenuOf, the items", () => {
     ["untouched findings", false, "awaiting_decision", undefined],
     ["a pass already sent", true, "committing", undefined],
   ])("tells what Review again leaves behind with %s", (_, edited, status, tooltip) => {
-    const [pr] = taskMenuOf(
-      open(status, { currentPass: 1, reports: [makePRReport({ edited })] }),
-      NOW,
-    );
+    const [pr] = menuOf(open(status, { currentPass: 1, reports: [makePRReport({ edited })] }), NOW);
 
     expect(pr?.items.find((item) => item.id === "pr.reviewAgain")?.tooltip).toBe(tooltip);
   });
 
   it("opens the pull request on GitHub", () => {
-    const [pr] = taskMenuOf(open("done"), NOW);
+    const [pr] = menuOf(open("done"), NOW);
 
     expect(pr?.items[0]).toEqual({
       id: "pr.open",
@@ -300,7 +339,7 @@ describe("taskMenuOf, the items", () => {
   ])(
     "names the %s steps and %s PR review modes beside the popover, and the models per stage",
     (reviewMode, prReviewMode, sub) => {
-      const task = taskMenuOf(makeTask({ reviewMode, prReviewMode }), NOW).find(
+      const task = menuOf(makeTask({ reviewMode, prReviewMode }), NOW).find(
         (group) => group.label === "Task",
       );
 
@@ -324,7 +363,7 @@ describe("taskMenuOf, the items", () => {
   );
 
   it("takes the review of the pull request back with Review myself", () => {
-    const [group] = taskMenuOf(open("reviewing", {}, { prReviewMode: "agent" }), NOW);
+    const [group] = menuOf(open("reviewing", {}, { prReviewMode: "agent" }), NOW);
 
     expect(group?.items.find((item) => item.id === "pr.reviewMyself")).toEqual({
       id: "pr.reviewMyself",
@@ -334,9 +373,7 @@ describe("taskMenuOf, the items", () => {
   });
 
   it("asks for each action on a stage by what it does and to which stage", () => {
-    const task = taskMenuOf(makeTask({ stage: "plan" }), NOW).find(
-      (group) => group.label === "Task",
-    );
+    const task = menuOf(makeTask({ stage: "plan" }), NOW).find((group) => group.label === "Task");
 
     expect(task?.items.slice(2).map((item) => [item.id, item.action])).toEqual([
       ["task.back.prd", { kind: "stage", action: "back", stage: "prd" }],
@@ -347,7 +384,7 @@ describe("taskMenuOf, the items", () => {
   });
 
   it("deletes the task last, in red", () => {
-    const groups = taskMenuOf(makeTask(), NOW);
+    const groups = menuOf(makeTask(), NOW);
 
     expect(groups[groups.length - 1]).toEqual({
       label: null,

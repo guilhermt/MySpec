@@ -5,7 +5,7 @@ import { screenSituationKindOf } from "@/features/task/request";
 import { useTaskRequest } from "@/features/task/useTaskRequest";
 import type { TaskSummary } from "@/lib/wails";
 import { asTaskStage } from "@/lib/wails";
-import type { StepTab } from "@/store/app-store";
+import { type StepTab, useScreenStep } from "@/store/app-store";
 
 /** TaskComposerContext is what the composer of the task screen learns from the task and the bar. */
 export type TaskComposerContext = Omit<ComposerProps, "taskId" | "stage" | "session">;
@@ -21,8 +21,9 @@ export function useTaskComposer(
   stage: string,
 ): TaskComposerContext {
   const { request } = useTaskRequest(task, tab);
+  const step = useScreenStep(task.id);
   const cards = useConversationCards(task.id, stage);
-  const kind = screenSituationKindOf(task, tab);
+  const kind = screenSituationKindOf(task, step, tab);
   const barPrimary = request?.actions.some((button) => button.variant === "primary") ?? false;
   return {
     question: cards.question,

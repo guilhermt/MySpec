@@ -934,7 +934,43 @@ export function makeMigration(overrides: Partial<Migration> = {}): Migration {
   };
 }
 
+// TALKING are the statuses of a step with a conversation open, the ones whose implementer exists.
+const TALKING: readonly string[] = [
+  "implementing",
+  "agent_review",
+  "addressing_review",
+  "awaiting_review",
+  "in_review",
+  "ready_to_approve",
+  "nothing_to_commit",
+  "review_failed",
+  "resolving_conflict",
+  "diverged",
+];
+
+// withImplementer gives the step on screen of a task in implementation the implementer the Go side
+// builds for it: a task of a test that sets the fields of a session on the task, with no implementer
+// on its step, means the session of that step.
+function withImplementer(task: TaskSummary, overrides: Partial<TaskSummary>): TaskSummary {
+  const given = SESSION_FIELDS.some((key) => overrides[key] !== undefined);
+  if (task.stage !== "implementation" || !given) {
+    return task;
+  }
+  return {
+    ...task,
+    steps: (task.steps ?? []).map((step) =>
+      step.number === task.currentStep && step.implementer === null && TALKING.includes(step.status)
+        ? { ...step, implementer: implementerOf(step.number, overrides) }
+        : step,
+    ),
+  };
+}
+
 export function makeTask(overrides: Partial<TaskSummary> = {}): TaskSummary {
+  return withImplementer(buildTask(overrides), overrides);
+}
+
+function buildTask(overrides: Partial<TaskSummary>): TaskSummary {
   return {
     running: [],
     id: "task-1",
@@ -1136,6 +1172,47 @@ export function makeStep(overrides: Partial<Step> = {}): Step {
 
 export function makeStepReviewer(overrides: Partial<AgentSession> = {}): AgentSession {
   return makeAgentSession({ sessionStage: "step_review:1", ...overrides });
+}
+
+/** makeStepImplementer is the implementer of a step: the conversation step:<n>. */
+export function makeStepImplementer(overrides: Partial<AgentSession> = {}): AgentSession {
+  return makeAgentSession({ sessionStage: "step:1", ...overrides });
+}
+
+// SESSION_FIELDS are the fields of a session that a task of a test may carry for the implementer of its step.
+const SESSION_FIELDS = [
+  "sessionStatus",
+  "sessionModel",
+  "sessionEffort",
+  "turnRunning",
+  "processRunning",
+  "retryAttempt",
+  "retryMax",
+  "retryAt",
+  "retryReason",
+  "turnFailed",
+  "turnStartedAt",
+  "pausedAt",
+  "actionLabel",
+  "actionTarget",
+  "contextPercent",
+  "pendingCount",
+  "lastError",
+] as const;
+
+/**
+ * implementerOf is the implementer of step n carrying the session fields a test gives a task, the
+ * way the task of the planning stages carries its own session: the fields it does not give stay at
+ * the default of makeStepImplementer.
+ */
+export function implementerOf(number: number, fields: Partial<TaskSummary>): AgentSession {
+  const given: Partial<AgentSession> = {};
+  for (const key of SESSION_FIELDS) {
+    if (fields[key] !== undefined) {
+      Object.assign(given, { [key]: fields[key] });
+    }
+  }
+  return makeStepImplementer({ sessionStage: `step:${number}`, ...given });
 }
 
 /** makePRImplementer is the implementer of the review of a pull request. */

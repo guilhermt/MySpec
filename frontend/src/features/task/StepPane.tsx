@@ -2,17 +2,18 @@ import { BackgroundWork } from "@/components/BackgroundWork";
 import { backgroundOf } from "@/components/background-work";
 import { tabId } from "@/components/system/Tabs";
 import { Conversation } from "@/features/chat/Conversation";
+import { IDLE_SESSION } from "@/features/chat/session";
 import { AGENT_CONVERSATION } from "@/features/task/AgentTabs";
 import { agentTabsOf } from "@/features/task/agent-tabs";
 import { ChangedFilesCard } from "@/features/task/ChangedFilesCard";
 import { PlaceColumn } from "@/features/task/PlaceColumn";
 import { hasComposer, type PlaceView, stepFixedCardOf, stepPlaceOf } from "@/features/task/place";
 import { screenSituationKindOf } from "@/features/task/request";
-import { currentStepOf, stepStage } from "@/features/task/step-status";
+import { stepStage } from "@/features/task/step-status";
 import { TaskComposer } from "@/features/task/TaskComposer";
 import { TaskRequest } from "@/features/task/TaskRequest";
 import type { Step, TaskSummary } from "@/lib/wails";
-import { useOpenStepTab, useSubagentReturn } from "@/store/app-store";
+import { useOpenStepTab, useScreenStep, useSubagentReturn } from "@/store/app-store";
 
 interface StepConversationProps {
   task: TaskSummary;
@@ -29,7 +30,7 @@ function StepConversation({ task, step, view }: StepConversationProps) {
   const subagentReturn = useSubagentReturn(task.id);
   const reviewer = tab === "reviewer" ? step.reviewer : null;
   const stage = reviewer === null ? stepStage(step.number) : reviewer.sessionStage;
-  const session = reviewer ?? task;
+  const session = reviewer ?? step.implementer ?? IDLE_SESSION;
   // The files are the step's, on both tabs.
   const fixed =
     stepFixedCardOf(step) === "files" ? (
@@ -46,7 +47,7 @@ function StepConversation({ task, step, view }: StepConversationProps) {
         session={session}
         fixed={fixed}
         anchor={subagentReturn}
-        replyWaiting={screenSituationKindOf(task, tab) === "reply"}
+        replyWaiting={screenSituationKindOf(task, step, tab) === "reply"}
       />
       <TaskRequest task={task} tab={tab} />
       <BackgroundWork itemId={task.id} stage={stage} tasks={backgroundOf(task.running, stage)} />
@@ -73,8 +74,8 @@ export interface StepPaneProps {
  */
 export function StepPane({ task }: StepPaneProps) {
   const chosen = useOpenStepTab(task.id);
-  const view = stepPlaceOf(task);
-  const step = currentStepOf(task);
+  const step = useScreenStep(task.id);
+  const view = stepPlaceOf(task, step);
   if (view.kind === "activity" || view.kind === "blocked" || view.kind === "empty") {
     return (
       <>

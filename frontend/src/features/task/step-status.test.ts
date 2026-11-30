@@ -4,13 +4,13 @@ import {
   canApprove,
   canReviewMyself,
   currentStepDisplay,
-  currentStepOf,
   divergenceOf,
   editorPathOf,
   editorStepOf,
   hasStepSession,
   loopSession,
   reviewCountLabel,
+  screenStepOf,
   stepPhaseLabel,
   stepStatusLabel,
   stepStatusTone,
@@ -20,6 +20,7 @@ import {
   makeDivergence,
   makeReview,
   makeStep,
+  makeStepImplementer,
   makeStepReviewer,
   makeTask,
 } from "@/test/wails-mock";
@@ -33,14 +34,50 @@ function implementing(step: Partial<Step>, task: Partial<TaskSummary> = {}): Tas
   });
 }
 
-describe("currentStepOf", () => {
-  it("finds the step the task points at", () => {
-    expect(currentStepOf(implementing({}, { currentStep: 2 }))?.number).toBe(2);
+describe("screenStepOf", () => {
+  function twoActive(task: Partial<TaskSummary> = {}): TaskSummary {
+    return makeTask({
+      stage: "implementation",
+      currentStep: 1,
+      activeSteps: [1, 2],
+      steps: [
+        makeStep({ status: "implementing" }),
+        makeStep({ number: 2, file: "2-wire-the-api.md", status: "implementing" }),
+        makeStep({ number: 3, file: "3-polish.md" }),
+      ],
+      ...task,
+    });
+  }
+
+  it("is the step the user chose when it is active", () => {
+    expect(screenStepOf(twoActive(), 2)?.number).toBe(2);
   });
 
-  it("has no step before the implementation starts", () => {
-    expect(currentStepOf(makeTask())).toBeNull();
-    expect(currentStepOf(makeTask({ stage: "implementation", steps: null }))).toBeNull();
+  it("falls back on the step Go points at when the choice is not active or absent", () => {
+    expect(screenStepOf(twoActive(), 3)?.number).toBe(1);
+    expect(screenStepOf(twoActive(), 9)?.number).toBe(1);
+    expect(screenStepOf(twoActive(), undefined)?.number).toBe(1);
+    expect(screenStepOf(twoActive({ currentStep: 2 }), undefined)?.number).toBe(2);
+  });
+
+  it("shows the next step to start when none is active", () => {
+    const task = twoActive({ activeSteps: [], currentStep: 3 });
+
+    expect(screenStepOf(task, 1)?.number).toBe(3);
+  });
+
+  it("has no step before the implementation or without steps", () => {
+    expect(screenStepOf(makeTask(), undefined)).toBeNull();
+    expect(screenStepOf(makeTask({ stage: "implementation", steps: null }), 1)).toBeNull();
+    expect(
+      screenStepOf(makeTask({ stage: "pr", steps: [makeStep()], currentStep: 1 }), 1),
+    ).toBeNull();
+  });
+
+  it("has no step when every step is committed", () => {
+    expect(
+      screenStepOf(implementing({ status: "done" }, { currentStep: 0 }), undefined),
+    ).toBeNull();
   });
 });
 
@@ -104,47 +141,46 @@ describe("loopSession", () => {
   const reviewer = makeStepReviewer({ sessionStatus: "needs_answer", contextPercent: 40 });
 
   it("is the reviewer during a pass", () => {
-    const task = implementing({ status: "agent_review", reviewer }, { sessionStatus: "waiting" });
+    const step = makeStep({ status: "agent_review", reviewer });
 
-    expect(loopSession(task, currentStepOf(task) as Step)).toMatchObject({
+    expect(loopSession(step)).toMatchObject({
       stage: "step_review:1",
       sessionStatus: "needs_answer",
       contextPercent: 40,
     });
   });
 
-  it("is the implementer while it addresses a report", () => {
-    const task = implementing(
-      { status: "addressing_review", reviewer },
-      { sessionStatus: "working", contextPercent: 12 },
-    );
+  it("is the implementer of the step while it addresses a report", () => {
+    const step = makeStep({
+      status: "addressing_review",
+      reviewer,
+      implementer: makeStepImplementer({ sessionStatus: "working", contextPercent: 12 }),
+    });
 
-    expect(loopSession(task, currentStepOf(task) as Step)).toEqual({
+    expect(loopSession(step)).toMatchObject({
       stage: "step:1",
       sessionStatus: "working",
-      sessionModel: "claude-fable-5-1",
-      sessionEffort: "high",
-      turnRunning: false,
-      processRunning: false,
-      retryAttempt: 0,
-      retryMax: 0,
-      retryAt: "",
-      retryReason: "",
-      turnStartedAt: "",
-      lastError: "",
-      turnFailed: false,
-      pausedAt: "",
       contextPercent: 12,
     });
   });
 
   it("is the implementer during a pass whose reviewer the snapshot does not carry", () => {
-    const task = implementing({ status: "agent_review" }, { sessionStatus: "paused" });
-
-    expect(loopSession(task, currentStepOf(task) as Step)).toMatchObject({
-      stage: "step:1",
-      sessionStatus: "paused",
+    const step = makeStep({
+      status: "agent_review",
+      implementer: makeStepImplementer({ sessionStatus: "paused" }),
     });
+
+    expect(loopSession(step)).toMatchObject({ stage: "step:1", sessionStatus: "paused" });
+  });
+
+  it("names the stage by the step number, so each of two active steps has its own", () => {
+    const second = makeStep({
+      number: 2,
+      status: "implementing",
+      implementer: makeStepImplementer({ sessionStage: "step:2", sessionStatus: "error" }),
+    });
+
+    expect(loopSession(second)).toMatchObject({ stage: "step:2", sessionStatus: "error" });
   });
 });
 
@@ -213,7 +249,7 @@ describe("stepPhaseLabel", () => {
 
 describe("currentStepDisplay", () => {
   it("says so when the task has no step", () => {
-    expect(currentStepDisplay(makeTask({ stage: "implementation" }))).toEqual({
+    expect(currentStepDisplay(makeTask({ stage: "implementation" }), null)).toEqual({
       label: "No steps",
       tone: "idle",
     });
@@ -222,7 +258,10 @@ describe("currentStepDisplay", () => {
   it("says the implementation is over when every step is committed", () => {
     const task = implementing({ status: "done" }, { currentStep: 0 });
 
-    expect(currentStepDisplay(task)).toEqual({ label: "Implemented", tone: "done" });
+    expect(currentStepDisplay(task, screenStepOf(task, undefined))).toEqual({
+      label: "Implemented",
+      tone: "done",
+    });
   });
 
   it.each([
@@ -234,9 +273,12 @@ describe("currentStepDisplay", () => {
     ["review_failed", "Can't read the worktree", "idle"],
     ["committing", "Committing", "working"],
   ])("reads %s from the step alone", (status, label, tone) => {
-    const task = implementing({ status }, { sessionStatus: "paused" });
+    const task = implementing({
+      status,
+      implementer: makeStepImplementer({ sessionStatus: "paused" }),
+    });
 
-    expect(currentStepDisplay(task)).toEqual({ label, tone });
+    expect(currentStepDisplay(task, screenStepOf(task, undefined))).toEqual({ label, tone });
   });
 
   it.each([
@@ -245,13 +287,19 @@ describe("currentStepDisplay", () => {
   ])("carries the percentage of a step %s", (status, percent) => {
     const task = implementing({ status, review: makeReview({ percent }) });
 
-    expect(currentStepDisplay(task)).toEqual({ label: `Review ${percent}%`, tone: "idle" });
+    expect(currentStepDisplay(task, screenStepOf(task, undefined))).toEqual({
+      label: `Review ${percent}%`,
+      tone: "idle",
+    });
   });
 
   it("reads a review the backend did not send as no progress", () => {
     const task = implementing({ status: "in_review" });
 
-    expect(currentStepDisplay(task)).toEqual({ label: "Review 0%", tone: "idle" });
+    expect(currentStepDisplay(task, screenStepOf(task, undefined))).toEqual({
+      label: "Review 0%",
+      tone: "idle",
+    });
   });
 
   it.each([
@@ -262,9 +310,12 @@ describe("currentStepDisplay", () => {
     ["paused", "Paused", "paused"],
     ["error", "Error", "idle"],
   ])("reads an implementing step through a %s session", (sessionStatus, label, tone) => {
-    const task = implementing({ status: "implementing" }, { sessionStatus });
+    const task = implementing({
+      status: "implementing",
+      implementer: makeStepImplementer({ sessionStatus }),
+    });
 
-    expect(currentStepDisplay(task)).toEqual({ label, tone });
+    expect(currentStepDisplay(task, screenStepOf(task, undefined))).toEqual({ label, tone });
   });
 
   it.each([
@@ -273,16 +324,45 @@ describe("currentStepDisplay", () => {
   ])("reads a step in %s without the pass or the round", (status, label) => {
     const task = implementing({ status, reviewPass: 2, reviewRound: 1 });
 
-    expect(currentStepDisplay(task)).toEqual({ label, tone: "working" });
+    expect(currentStepDisplay(task, screenStepOf(task, undefined))).toEqual({
+      label,
+      tone: "working",
+    });
   });
 
   it("reads the session of the reviewer during a pass", () => {
-    const task = implementing(
-      { status: "agent_review", reviewer: makeStepReviewer({ sessionStatus: "needs_permission" }) },
-      { sessionStatus: "working" },
-    );
+    const task = implementing({
+      status: "agent_review",
+      reviewer: makeStepReviewer({ sessionStatus: "needs_permission" }),
+      implementer: makeStepImplementer({ sessionStatus: "working" }),
+    });
 
-    expect(currentStepDisplay(task)).toEqual({ label: "Permission", tone: "idle" });
+    expect(currentStepDisplay(task, screenStepOf(task, undefined))).toEqual({
+      label: "Permission",
+      tone: "idle",
+    });
+  });
+
+  it("reads the step on screen, not the other active step", () => {
+    const task = makeTask({
+      stage: "implementation",
+      currentStep: 1,
+      activeSteps: [1, 2],
+      steps: [
+        makeStep({
+          status: "implementing",
+          implementer: makeStepImplementer({ sessionStatus: "working" }),
+        }),
+        makeStep({
+          number: 2,
+          status: "implementing",
+          implementer: makeStepImplementer({ sessionStage: "step:2", sessionStatus: "error" }),
+        }),
+      ],
+    });
+
+    expect(currentStepDisplay(task, screenStepOf(task, 1)).label).toBe("Implementing");
+    expect(currentStepDisplay(task, screenStepOf(task, 2)).label).toBe("Error");
   });
 });
 
@@ -334,14 +414,31 @@ describe("divergenceOf", () => {
     const divergence = makeDivergence({ stage: "step:1", kind: "merge_failed" });
     const task = implementing({ divergence });
 
-    expect(divergenceOf(task)).toEqual(divergence);
+    expect(divergenceOf(task, screenStepOf(task, undefined))).toEqual(divergence);
+  });
+
+  it("is the one of the step on screen, not of the other active step", () => {
+    const divergence = makeDivergence({ stage: "step:2", kind: "conflict_unresolved" });
+    const task = makeTask({
+      stage: "implementation",
+      currentStep: 1,
+      activeSteps: [1, 2],
+      steps: [
+        makeStep({ status: "implementing" }),
+        makeStep({ number: 2, status: "diverged", divergence }),
+      ],
+    });
+
+    expect(divergenceOf(task, screenStepOf(task, 1))).toBeNull();
+    expect(divergenceOf(task, screenStepOf(task, 2))).toEqual(divergence);
   });
 
   it("is the one the task carries in the PR stage", () => {
     const divergence = makeDivergence({ stage: "pr" });
 
-    expect(divergenceOf(makeTask({ stage: "pr", divergence }))).toEqual(divergence);
-    expect(divergenceOf(implementing({}))).toBeNull();
+    expect(divergenceOf(makeTask({ stage: "pr", divergence }), null)).toEqual(divergence);
+    const task = implementing({});
+    expect(divergenceOf(task, screenStepOf(task, undefined))).toBeNull();
   });
 });
 
@@ -351,15 +448,39 @@ describe("the worktree the editor opens", () => {
       { number: 1, worktreePath: "/w/add-login_step-1" },
       { worktreePath: "/w/add-login" },
     );
+    const step = screenStepOf(task, undefined);
 
-    expect(editorStepOf(task)).toBe(1);
-    expect(editorPathOf(task)).toBe("/w/add-login_step-1");
+    expect(editorStepOf(task, step)).toBe(1);
+    expect(editorPathOf(task, step)).toBe("/w/add-login_step-1");
+  });
+
+  it("follows the step the user put on screen among two active steps", () => {
+    const task = makeTask({
+      stage: "implementation",
+      currentStep: 1,
+      activeSteps: [1, 2],
+      worktreePath: "/w/add-login",
+      steps: [
+        makeStep({ status: "implementing", worktreePath: "/w/add-login_step-1" }),
+        makeStep({ number: 2, status: "implementing", worktreePath: "/w/add-login_step-2" }),
+      ],
+    });
+    const second = screenStepOf(task, 2);
+
+    expect(editorStepOf(task, second)).toBe(2);
+    expect(editorPathOf(task, second)).toBe("/w/add-login_step-2");
+  });
+
+  it("is empty while the step on screen has no place yet", () => {
+    const task = implementing({ status: "preparing" });
+
+    expect(editorPathOf(task, screenStepOf(task, undefined))).toBe("");
   });
 
   it("is the worktree of the task in the other stages", () => {
     const task = makeTask({ stage: "pr", worktreePath: "/w/add-login" });
 
-    expect(editorStepOf(task)).toBe(0);
-    expect(editorPathOf(task)).toBe("/w/add-login");
+    expect(editorStepOf(task, null)).toBe(0);
+    expect(editorPathOf(task, null)).toBe("/w/add-login");
   });
 });

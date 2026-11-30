@@ -59,6 +59,7 @@ import {
   useReviewCenter,
   useReviewHistory,
   useReviewsOpen,
+  useScreenStep,
   useSettingsUi,
   useSidebarCollapsed,
   useStartReview,
@@ -917,7 +918,12 @@ describe("question choices", () => {
 
 // A task under the agent review of two steps, each with a reviewer unless told otherwise.
 function withSteps(
-  overrides: { currentStep?: number; reviewer?: boolean; situations?: Situation[] } = {},
+  overrides: {
+    currentStep?: number;
+    activeSteps?: number[];
+    reviewer?: boolean;
+    situations?: Situation[];
+  } = {},
 ) {
   const reviewer = overrides.reviewer === false ? null : makeStepReviewer();
   return withTasks({
@@ -926,6 +932,7 @@ function withSteps(
         ...WEB_TASK,
         stage: "implementation",
         currentStep: overrides.currentStep ?? 1,
+        activeSteps: overrides.activeSteps ?? [overrides.currentStep ?? 1],
         situations: overrides.situations ?? [],
         steps: [
           makeStep({ status: "agent_review", reviewer }),
@@ -935,6 +942,77 @@ function withSteps(
     ],
   });
 }
+
+describe("the step on screen", () => {
+  it("is the step Go points at until the user picks one", () => {
+    const { result } = renderHook(() => useScreenStep(WEB_TASK.id));
+
+    act(() => {
+      useAppStore.getState().applyState(withSteps({ activeSteps: [1, 2], currentStep: 2 }));
+    });
+    expect(result.current?.number).toBe(2);
+
+    act(() => {
+      useAppStore.getState().selectStep(WEB_TASK.id, 1);
+    });
+    expect(result.current?.number).toBe(1);
+  });
+
+  it("falls back on the step Go points at when the one picked is no longer active", () => {
+    const { result } = renderHook(() => useScreenStep(WEB_TASK.id));
+    act(() => {
+      useAppStore.getState().applyState(withSteps({ activeSteps: [1, 2], currentStep: 2 }));
+      useAppStore.getState().selectStep(WEB_TASK.id, 1);
+    });
+    expect(result.current?.number).toBe(1);
+
+    act(() => {
+      useAppStore.getState().applyState(withSteps({ activeSteps: [2], currentStep: 2 }));
+    });
+
+    expect(result.current?.number).toBe(2);
+  });
+
+  it("has none outside the implementation, for a task that is gone or one never opened", () => {
+    const { result } = renderHook(() => useScreenStep(WEB_TASK.id));
+
+    expect(result.current).toBeNull();
+    act(() => {
+      useAppStore.getState().applyState(withTasks());
+    });
+    expect(result.current).toBeNull();
+  });
+
+  it("is kept for each task apart, outside the stack", () => {
+    useAppStore.getState().selectStep("task-1", 3);
+    useAppStore.getState().selectStep("task-2", 5);
+
+    expect(useAppStore.getState().openStep).toEqual({ "task-1": 3, "task-2": 5 });
+  });
+
+  it("gives the tab of the step on screen, not of the one Go points at", () => {
+    const { result } = renderHook(() => useOpenStepTab(WEB_TASK.id));
+    act(() => {
+      useAppStore.getState().applyState(
+        withSteps({
+          activeSteps: [1, 2],
+          currentStep: 1,
+          situations: [
+            makeSituation({ id: "s-im", kind: "permission", place: stepPlace(1) }),
+            makeSituation({ id: "s-rv", kind: "question", place: reviewerPlace(2) }),
+          ],
+        }),
+      );
+    });
+    expect(result.current).toBe("implementer");
+
+    act(() => {
+      useAppStore.getState().selectStep(WEB_TASK.id, 2);
+    });
+
+    expect(result.current).toBe("reviewer");
+  });
+});
 
 describe("step tabs", () => {
   it("opens on the tab of firstTab and keeps the tab the user picks", () => {
@@ -1458,6 +1536,37 @@ describe("open situation", () => {
     expect(result.current).toBe("reviewer");
   });
 
+  it("puts the step of the situation on screen, with its tab", () => {
+    const { result } = renderHook(() => ({
+      step: useScreenStep(WEB_TASK.id),
+      tab: useOpenStepTab(WEB_TASK.id),
+    }));
+    act(() => {
+      useAppStore.getState().applyState(withSteps({ activeSteps: [1, 2], currentStep: 1 }));
+    });
+    expect(result.current.step?.number).toBe(1);
+
+    act(() => {
+      useAppStore.getState().openSituation(WEB_TASK.id, reviewerPlace(2));
+    });
+
+    expect(result.current).toMatchObject({ step: { number: 2 }, tab: "reviewer" });
+    expect(useAppStore.getState().openStep[WEB_TASK.id]).toBe(2);
+  });
+
+  it("leaves the step on screen alone for a situation outside the steps", () => {
+    act(() => {
+      useAppStore.getState().applyState(withSteps({ activeSteps: [1, 2] }));
+      useAppStore.getState().selectStep(WEB_TASK.id, 2);
+    });
+
+    act(() => {
+      useAppStore.getState().openSituation(WEB_TASK.id, PR_PLACE);
+    });
+
+    expect(useAppStore.getState().openStep[WEB_TASK.id]).toBe(2);
+  });
+
   it("opens the implementer tab for a situation of the step", () => {
     const { result } = renderHook(() => useOpenStepTab(WEB_TASK.id));
     act(() => {
@@ -1564,31 +1673,35 @@ describe("situation on screen", () => {
 
   it("is the situation of the step that runs", () => {
     const { result } = renderHook(() => useOnScreenSituationId());
+    const situations = [
+      makeSituation({ id: "s-step", kind: "step_review", form: "review", place: stepPlace(2) }),
+    ];
 
     act(() => {
-      useAppStore.getState().applyState(
-        withTasks({
-          tasks: [
-            {
-              ...WEB_TASK,
-              stage: "implementation",
-              currentStep: 2,
-              situations: [
-                makeSituation({
-                  id: "s-step",
-                  kind: "step_review",
-                  form: "review",
-                  place: stepPlace(2),
-                }),
-              ],
-            },
-          ],
-        }),
-      );
+      useAppStore.getState().applyState(withSteps({ currentStep: 2, situations }));
       useAppStore.getState().openTask(WEB_TASK.id);
     });
 
     expect(result.current).toBe("s-step");
+  });
+
+  it("follows the step the user put on screen among two active steps", () => {
+    const { result } = renderHook(() => useOnScreenSituationId());
+    const situations = [
+      makeSituation({ id: "s-one", kind: "permission", place: stepPlace(1) }),
+      makeSituation({ id: "s-two", kind: "question", place: stepPlace(2) }),
+    ];
+
+    act(() => {
+      useAppStore.getState().applyState(withSteps({ activeSteps: [1, 2], situations }));
+      useAppStore.getState().openTask(WEB_TASK.id);
+    });
+    expect(result.current).toBe("s-one");
+
+    act(() => {
+      useAppStore.getState().selectStep(WEB_TASK.id, 2);
+    });
+    expect(result.current).toBe("s-two");
   });
 
   it("is the situation of the reviewer while its tab is selected", () => {

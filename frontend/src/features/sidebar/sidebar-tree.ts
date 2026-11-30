@@ -504,7 +504,7 @@ function situationText(owner: Owner, situation: Situation): RowText {
     case "divergence": {
       const divergence =
         owner.kind === "task"
-          ? divergenceOf(owner.task)
+          ? divergenceOf(owner.task, stepOf(owner.task, owner.task.currentStep))
           : owner.kind === "review"
             ? owner.review.divergence
             : owner.discussion.divergence;

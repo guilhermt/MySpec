@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { loadingSteps, type PillModel, stepperOf } from "@/features/task/stepper";
 import type { Place, PullRequest, Situation, Step, TaskSummary } from "@/lib/wails";
 import {
+  implementerOf,
   makePRCheck,
   makePRImplementer,
   makePullRequest,
@@ -33,7 +34,7 @@ function inStep(n: number, step: Partial<Step>, task: Partial<TaskSummary> = {})
     stage: "implementation",
     reviewMode: "agent",
     currentStep: n,
-    steps: steps(n, step),
+    steps: steps(n, { implementer: implementerOf(n, task), ...step }),
     ...task,
   });
 }
@@ -44,7 +45,7 @@ function oneShot(step: Partial<Step>, task: Partial<TaskSummary> = {}): TaskSumm
     stage: "implementation",
     reviewMode: "agent",
     currentStep: 1,
-    steps: [makeStep({ reviewMode: "agent", ...step })],
+    steps: [makeStep({ reviewMode: "agent", implementer: implementerOf(1, task), ...step })],
     ...task,
   });
 }
@@ -407,7 +408,11 @@ describe("stepperOf, the pill", () => {
     ],
     [
       "paused in a pass, the reviewer's pause",
-      inStep(3, { status: "agent_review", reviewPass: 2, reviewer: reviewer("paused", PAUSED_AT) }),
+      inStep(
+        3,
+        { status: "agent_review", reviewPass: 2, reviewer: reviewer("paused", PAUSED_AT) },
+        { pausedAt: PAUSED_AT },
+      ),
       pill("Implementation", "paused since 14:52", {
         position: "3/7",
         qualifier: "pass 2",
@@ -553,7 +558,11 @@ describe("stepperOf, the name and the tooltip", () => {
     ],
     [
       "a pause with its time",
-      inStep(3, { status: "agent_review", reviewPass: 2, reviewer: reviewer("paused", PAUSED_AT) }),
+      inStep(
+        3,
+        { status: "agent_review", reviewPass: 2, reviewer: reviewer("paused", PAUSED_AT) },
+        { pausedAt: PAUSED_AT },
+      ),
       "Progress · Implementation 3/7 · pass 2 · paused since 14:52",
       [
         "✓ PRD  ✓ Tech spec  ✓ Plan  ● Implementation 3/7 · pass 2  ○ PR  ○ PR review  ○ Closing",

@@ -14,6 +14,7 @@ import {
   makeReviewSummary,
   makeRunningTask,
   makeStep,
+  makeStepImplementer,
   makeStepReviewer,
   makeTask,
 } from "@/test/wails-mock";
@@ -38,12 +39,19 @@ describe("taskSessions", () => {
   });
 
   it("is the implementer of the step that runs", () => {
-    const task = implementing({ steps: [makeStep({ number: 1, status: "implementing" })] });
+    const task = implementing({
+      steps: [makeStep({ number: 1, status: "implementing", implementer: makeStepImplementer() })],
+    });
     expect(roles(taskSessions(task))).toEqual(["Implementer step:1"]);
   });
 
   it("adds the reviewer of the step when it has one", () => {
-    const step = makeStep({ number: 1, status: "agent_review", reviewer: makeStepReviewer() });
+    const step = makeStep({
+      number: 1,
+      status: "agent_review",
+      implementer: makeStepImplementer(),
+      reviewer: makeStepReviewer(),
+    });
     expect(roles(taskSessions(implementing({ steps: [step] })))).toEqual([
       "Implementer step:1",
       "Reviewer step_review:1",
@@ -173,6 +181,7 @@ describe("the background count of a session", () => {
         makeStep({
           number: 1,
           status: "agent_review",
+          implementer: makeStepImplementer(),
           reviewer: makeStepReviewer({ sessionStage: "step_review:1" }),
         }),
       ],

@@ -5,6 +5,7 @@ import { StopBackgroundDialog } from "@/components/StopBackgroundDialog";
 import { asSessionStatus, type SessionTasks } from "@/lib/wails";
 import { clockTime } from "@/lib/when";
 import { pause, pauseInPlace, resume } from "@/store/actions";
+import { useAppStore } from "@/store/app-store";
 
 /** PausableSession is the part of a session Pause needs: which one it is, its state and since when it is paused. */
 export interface PausableSession {
@@ -27,6 +28,10 @@ export interface ItemPauseProps<S extends PausableSession> {
   /** running is what runs in the conversations of the item; a subagent among it asks before the pause. */
   running: readonly SessionTasks[] | null;
   now: number;
+  /** onPause pauses in place of pause(id, stage): it answers the reason it refused, or null. */
+  onPause?: () => Promise<string | null>;
+  /** onResume resumes in place of resume(id, stage): it answers the reason it refused, or null. */
+  onResume?: () => Promise<string | null>;
 }
 
 /**
@@ -41,7 +46,10 @@ export function ItemPause<S extends PausableSession>({
   refusal,
   running,
   now,
+  onPause,
+  onResume,
 }: ItemPauseProps<S>) {
+  const setError = useAppStore((state) => state.setError);
   const [loading, setLoading] = useState(false);
   const [asking, setAsking] = useState(false);
   if (session === null) {
@@ -55,7 +63,15 @@ export function ItemPause<S extends PausableSession>({
   const act = async () => {
     setLoading(true);
     try {
-      await (paused ? resume(id, session.stage) : pause(id, session.stage));
+      const override = paused ? onResume : onPause;
+      if (override === undefined) {
+        await (paused ? resume(id, session.stage) : pause(id, session.stage));
+      } else {
+        const failure = await override();
+        if (failure !== null) {
+          setError({ label: `Couldn't ${paused ? "resume" : "pause"} ${item}`, detail: failure });
+        }
+      }
     } finally {
       setLoading(false);
     }
@@ -77,7 +93,7 @@ export function ItemPause<S extends PausableSession>({
         verb="pause"
         itemId={id}
         sessions={ended}
-        onConfirm={() => pauseInPlace(id, session.stage)}
+        onConfirm={() => (onPause === undefined ? pauseInPlace(id, session.stage) : onPause())}
       />
     </>
   );

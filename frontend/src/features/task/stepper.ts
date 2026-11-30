@@ -1,6 +1,6 @@
 import type { PillView, StepperGlyph } from "@/components/system/Pill";
 import type { StepperStepView } from "@/components/system/Stepper";
-import { currentStepOf } from "@/features/task/step-status";
+import { screenStepOf } from "@/features/task/step-status";
 import { isPaused, waitingSession } from "@/features/task/task-session";
 import { checkCounts, prChecks } from "@/lib/pull-requests";
 import { MAX_PR_REVIEW_ROUNDS } from "@/lib/review-modes";
@@ -87,7 +87,7 @@ function idle(name: string, extra: Partial<Moment> = {}): Moment {
 // agent is the moment of a stage whose agent may be working: the spinner while its session works,
 // also starting, and idle once it stopped on its own.
 function agent(task: TaskSummary, name: string, extra: Partial<Moment> = {}): Moment {
-  const session = waitingSession(task);
+  const session = waitingSession(task, screenStepOf(task, undefined));
   if (session !== null && asSessionStatus(session.sessionStatus) === "working") {
     return busy(name, `${session.role} working`, extra);
   }
@@ -125,7 +125,7 @@ function implementationMoment(task: TaskSummary): Moment {
   const name = stageLabel("implementation");
   const oneShot = asTaskMode(task.mode) === "one_shot";
   const total = (task.steps ?? []).length;
-  const step = currentStepOf(task);
+  const step = screenStepOf(task, undefined);
   if (step === null) {
     // No current step with a plan behind it means every step is committed.
     return total > 0
@@ -241,7 +241,7 @@ function momentOf(task: TaskSummary, id: LifecycleStage): Moment {
 function pillOf(task: TaskSummary, id: LifecycleStage, now: number): PillModel {
   const { shimmer, glyph, word, state, ...place } = momentOf(task, id);
   if (isPaused(task)) {
-    const pausedAt = waitingSession(task)?.pausedAt ?? "";
+    const pausedAt = waitingSession(task, screenStepOf(task, undefined))?.pausedAt ?? "";
     return {
       ...place,
       glyph: "paused",
@@ -289,7 +289,9 @@ export function stepperOf(task: TaskSummary, now: number): StepperModel {
   const list = steps
     .map((step) => `${MARKS[step.state]} ${step.state === "current" ? pillText(pill) : step.name}`)
     .join("  ");
-  const pausedAt = pill.paused ? (waitingSession(task)?.pausedAt ?? "") : "";
+  const pausedAt = pill.paused
+    ? (waitingSession(task, screenStepOf(task, undefined))?.pausedAt ?? "")
+    : "";
   return {
     steps,
     pill,

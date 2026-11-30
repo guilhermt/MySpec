@@ -322,7 +322,11 @@ export function earlierPlace(task: TaskSummary, stage: string): string {
 }
 
 /** backTarget is the <agora> of Back to …: step 3, the implementation, the PRD, the pull request… */
-export function backTarget(task: TaskSummary, screenStage: string | null): string {
+export function backTarget(
+  task: TaskSummary,
+  screenStage: string | null,
+  step: Step | null,
+): string {
   switch (asTaskStage(task.stage)) {
     case "prd":
       return "the PRD";
@@ -333,9 +337,9 @@ export function backTarget(task: TaskSummary, screenStage: string | null): strin
     case "one_shot":
       return "planning";
     case "implementation":
-      return asTaskMode(task.mode) === "one_shot" || task.currentStep === 0
+      return asTaskMode(task.mode) === "one_shot" || step === null
         ? "the implementation"
-        : `step ${task.currentStep}`;
+        : `step ${step.number}`;
     case "pr":
       switch (screenStage) {
         case "pr_review":

@@ -222,10 +222,34 @@ describe("StepPane, the place without a conversation", () => {
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
-  it("starts the next step once the step is committed", () => {
-    pane({ status: "done" });
+  it("starts the step Go points at when none is active", () => {
+    pane({ status: "not_started" });
 
-    expect(screen.getByRole("status")).toHaveTextContent("Starting the next step…");
+    expect(screen.getByRole("status")).toHaveTextContent("Starting step 1…");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("shows the step the user put on screen among two active ones", () => {
+    const first = makeStep({ number: 1, status: "implementing" });
+    const second = makeStep({
+      number: 2,
+      title: "Wire the API",
+      status: "preparing",
+      phase: "fetching",
+    });
+    const task = makeTask({
+      stage: "implementation",
+      currentStep: 1,
+      activeSteps: [1, 2],
+      steps: [first, second],
+    });
+
+    renderWithStore(<StepPane task={task} />, {
+      state: makeState({ tasks: [task] }),
+      ui: { transcripts: READY, openStep: { "task-1": 2 } },
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent("Fetching origin…");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 

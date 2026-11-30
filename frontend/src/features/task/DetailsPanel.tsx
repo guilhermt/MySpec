@@ -54,6 +54,7 @@ import {
   useModelCatalog,
   useOpenStepTab,
   useRepository,
+  useScreenStep,
 } from "@/store/app-store";
 
 /** MINUTE is how often the times of the panel are read again. */
@@ -84,12 +85,18 @@ export function DetailsPanel({ task }: DetailsPanelProps) {
   const clearPanelDocument = useAppStore((state) => state.clearPanelDocument);
   const repository = useRepository(task.repositoryId);
   const tab = useOpenStepTab(task.id);
+  const screenStep = useScreenStep(task.id);
   const now = useNow(MINUTE, true);
   // The file of the report open, the one a marker of the conversation asked for at first.
   const [openFile, setOpenFile] = useState<string | null>(asked);
   // The last report opened is the row the focus returns to on the way back.
   const [lastReport, setLastReport] = useState<string | null>(asked);
-  const model = detailsOf(task, repository, screenSession(task, tab)?.stage ?? null, tab);
+  const model = detailsOf(
+    task,
+    repository,
+    screenSession(task, tab, screenStep)?.stage ?? null,
+    tab,
+  );
   // A report the task no longer has falls back to the list.
   const open = openFile === null ? null : reportOf(model, openFile);
 

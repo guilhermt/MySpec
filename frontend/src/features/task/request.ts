@@ -9,7 +9,6 @@ import {
 } from "@/features/task/pr-findings";
 import { canCloseTask, closeHint, draftAtHand } from "@/features/task/pr-status";
 import {
-  currentStepOf,
   divergenceOf,
   hasStepSession,
   reviewCountLabel,
@@ -22,6 +21,8 @@ import { hasReviewConversation, prBaseName, troubleLabel } from "@/lib/pull-requ
 import { fallbackReason, prFallbackReason } from "@/lib/review-modes";
 import {
   compactWait,
+  compareSeverity,
+  compareSituations,
   counted,
   isSessionKind,
   lowerFirst,
@@ -29,6 +30,7 @@ import {
   prSituation,
   prTabSituation,
   reviewerSituation,
+  situationLabel,
   spokenWait,
   stageSituation,
   stepSituation,
@@ -38,6 +40,7 @@ import type {
   BlockReason,
   Divergence,
   Entry,
+  Place,
   PRBlockReason,
   PullRequest,
   Repository,
@@ -236,13 +239,14 @@ export const TONES: Record<SituationGroup, "wait" | "error" | "close"> = {
   closing: "close",
 };
 
-function openInEditor(): TaskRequestButton {
+function openInEditor(disabledReason?: string): TaskRequestButton {
   return {
     action: "openInEditor",
     label: "Open in VS Code",
     variant: "secondary",
     shortcut: "Ctrl E",
     loadingLabel: "",
+    ...(disabledReason === undefined ? {} : { disabledReason }),
   };
 }
 
@@ -318,7 +322,10 @@ function stepBar(task: TaskSummary, step: Step, want: Want): Bar {
     label,
     progress: joined(notes),
     status: label,
-    actions: [openInEditor(), approveButton("approveStep", step.review)],
+    actions: [
+      openInEditor(step.worktreePath === "" ? "The worktree doesn't exist yet" : undefined),
+      approveButton("approveStep", step.review),
+    ],
   };
 }
 
@@ -540,6 +547,7 @@ function prBar(
 
 function barOf(
   task: TaskSummary,
+  step: Step | null,
   want: Want,
   repository: Repository | null,
   editedDraft: PrDraft | null,
@@ -547,13 +555,12 @@ function barOf(
   switch (want.kind) {
     case "step_review":
     case "step_empty": {
-      const step = currentStepOf(task);
       return step === null ? null : stepBar(task, step, want);
     }
     case "ready_to_continue":
       return continueBar(task);
     case "divergence": {
-      const divergence = divergenceOf(task);
+      const divergence = divergenceOf(task, step);
       const { pr } = task;
       if (divergence === null) {
         return null;
@@ -644,8 +651,11 @@ function prScreenSituation(task: TaskSummary, tab: StepTab): Situation | null {
 // screenSituation is the situation of the conversation on screen, null when there is none: the one
 // of the step (step_review and step_empty are on both tabs), of the tab on screen, of the stage or
 // of the pull request.
-function screenSituation(task: TaskSummary, tab: StepTab): Situation | null {
-  const step = currentStepOf(task);
+export function screenSituationOf(
+  task: TaskSummary,
+  step: Step | null,
+  tab: StepTab,
+): Situation | null {
   let found: Situation | null = null;
   if (step !== null) {
     const inStep = stepSituation(task, step.number);
@@ -662,14 +672,17 @@ function screenSituation(task: TaskSummary, tab: StepTab): Situation | null {
 }
 
 /** screenSituationKindOf is the kind of the situation of the conversation on screen, null without one. */
-export function screenSituationKindOf(task: TaskSummary, tab: StepTab): SituationKind | null {
-  const situation = screenSituation(task, tab);
+export function screenSituationKindOf(
+  task: TaskSummary,
+  step: Step | null,
+  tab: StepTab,
+): SituationKind | null {
+  const situation = screenSituationOf(task, step, tab);
   return situation === null ? null : asSituationKind(situation.kind);
 }
 
 // pausedWant is what the state of the step or of the pull request asks for while the task is paused.
-function pausedWant(task: TaskSummary): Want | null {
-  const step = currentStepOf(task);
+function pausedWant(task: TaskSummary, step: Step | null): Want | null {
   if (step !== null) {
     switch (asStepStatus(step.status)) {
       case "awaiting_review":
@@ -716,11 +729,12 @@ function pausedWant(task: TaskSummary): Want | null {
 /** pausedRequestOf is the paused half: what the state of the step or the PR asks for, quiet, without a chip. */
 export function pausedRequestOf(
   task: TaskSummary,
+  step: Step | null,
   repository: Repository | null = null,
   editedDraft: PrDraft | null = null,
 ): TaskRequestModel | null {
-  const want = pausedWant(task);
-  const bar = want === null ? null : barOf(task, want, repository, editedDraft);
+  const want = pausedWant(task, step);
+  const bar = want === null ? null : barOf(task, step, want, repository, editedDraft);
   return bar === null ? null : { ...clean(bar), form: "quiet", glyph: "paused", situationId: null };
 }
 
@@ -728,6 +742,7 @@ export function pausedRequestOf(
 function situationRequestOf(
   situation: Situation,
   task: TaskSummary,
+  step: Step | null,
   pending: PendingRequest | null,
   repository: Repository | null,
   editedDraft: PrDraft | null,
@@ -761,6 +776,7 @@ function situationRequestOf(
       const form = formOf(situation);
       const bar = barOf(
         task,
+        step,
         { kind: kind as RequestKind, form: kind === "findings" && form === "" ? "text" : form },
         repository,
         editedDraft,
@@ -777,6 +793,7 @@ function situationRequestOf(
  */
 export function taskRequestOf(
   task: TaskSummary,
+  step: Step | null,
   tab: StepTab,
   now: number,
   repository: Repository | null = null,
@@ -784,13 +801,13 @@ export function taskRequestOf(
   pending: PendingRequest | null = null,
 ): TaskRequestModel | null {
   if (isPaused(task)) {
-    return pausedRequestOf(task, repository, editedDraft);
+    return pausedRequestOf(task, step, repository, editedDraft);
   }
-  const situation = screenSituation(task, tab);
+  const situation = screenSituationOf(task, step, tab);
   const request =
     situation === null
       ? null
-      : situationRequestOf(situation, task, pending, repository, editedDraft);
+      : situationRequestOf(situation, task, step, pending, repository, editedDraft);
   if (situation === null || request === null) {
     return null;
   }
@@ -821,10 +838,9 @@ export function pendingRequestOf(entries: readonly Entry[]): PendingRequest | nu
  * in the implementation, the tab of the review in the PR stage (the pull request's session before
  * the review has a conversation), the stage itself before; "" when the place has none yet.
  */
-export function screenStageOf(task: TaskSummary, tab: StepTab): string {
+export function screenStageOf(task: TaskSummary, step: Step | null, tab: StepTab): string {
   switch (asTaskStage(task.stage)) {
     case "implementation": {
-      const step = currentStepOf(task);
       if (step === null) {
         return "";
       }
@@ -943,7 +959,10 @@ export function situationSession(situation: Situation, task: TaskSummary): Situa
   const { place } = situation;
   switch (asPlaceKind(place.kind)) {
     case "step":
-      return { stage: stepStage(place.step), lastError: task.lastError };
+      return {
+        stage: stepStage(place.step),
+        lastError: stepOf(task, place.step)?.implementer?.lastError ?? "",
+      };
     case "step_review": {
       const reviewer = stepOf(task, place.step)?.reviewer ?? null;
       return {
@@ -1048,7 +1067,7 @@ export function sessionRequestOf<A extends string>(
 export function blockRequestOf(s: Situation, task: TaskSummary): TaskRequestModel {
   switch (asSituationKind(s.kind)) {
     case "step_blocked": {
-      const step = stepOf(task, s.place.step) ?? currentStepOf(task);
+      const step = stepOf(task, s.place.step);
       const reason = asBlockReason(step?.block?.reason ?? "");
       const label =
         asTaskMode(task.mode) === "one_shot"
@@ -1142,10 +1161,10 @@ export function planRequestOf(s: Situation, task: TaskSummary): TaskRequestModel
  */
 export function otherConversationOf(
   task: TaskSummary,
+  step: Step | null,
   tab: StepTab,
   now: number,
 ): OtherConversationModel | null {
-  const step = asTaskStage(task.stage) === "implementation" ? currentStepOf(task) : null;
   const inPR = asTaskStage(task.stage) === "pr" && hasReviewConversation(task);
   let slot: number;
   let onScreen: Situation | null;
@@ -1195,5 +1214,58 @@ export function otherConversationOf(
     status: label,
     situationId: other.id,
     time: { short: compactWait(other.startedAt, now), long: spokenWait(other.startedAt, now) },
+  };
+}
+
+/** OtherStepModel is the note and the way to another step of the task that waits for the user. */
+export interface OtherStepModel {
+  /** failed is the situation of the other step being an error; otherwise it waits. */
+  failed: boolean;
+  /** label is "Step 5 waits · Question", or the label of the situation when it already names the step. */
+  label: string;
+  /** goLabel is "Go to step 5". */
+  goLabel: string;
+  /** place is where the situation is, for openSituation. */
+  place: Place;
+  status: string;
+  situationId: string;
+  time: { short: string; long: string };
+}
+
+/**
+ * otherStepWaitingOf is the other step of the task that asks the user, the most severe and then the
+ * oldest, when the step on screen asks nothing or asks less. Null when no other step asks.
+ */
+export function otherStepWaitingOf(
+  task: TaskSummary,
+  screenStep: Step | null,
+  onScreen: Situation | null,
+  now: number,
+): OtherStepModel | null {
+  const found = (task.situations ?? [])
+    .filter((situation) => {
+      const kind = asPlaceKind(situation.place.kind);
+      return (
+        (kind === "step" || kind === "step_review") &&
+        situation.place.step !== (screenStep?.number ?? 0)
+      );
+    })
+    .sort(compareSituations)[0];
+  if (found === undefined || (onScreen !== null && compareSeverity(found, onScreen) >= 0)) {
+    return null;
+  }
+  const n = found.place.step;
+  const asks = situationLabel(found);
+  const label = asks.toLowerCase().includes(`step ${n}`)
+    ? asks
+    : `Step ${n} ${asSituationGroup(found.group) === "error" ? "·" : "waits ·"} ${asks}`;
+  return {
+    failed: asSituationGroup(found.group) === "error",
+    label,
+    goLabel: `Go to step ${n}`,
+    place: found.place,
+    status: label,
+    situationId: found.id,
+    time: { short: compactWait(found.startedAt, now), long: spokenWait(found.startedAt, now) },
   };
 }

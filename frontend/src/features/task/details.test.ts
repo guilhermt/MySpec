@@ -6,6 +6,7 @@ import {
   earlierPlace,
   reportOf,
 } from "@/features/task/details";
+import { screenStepOf } from "@/features/task/step-status";
 import type { PullRequest, TaskSummary } from "@/lib/wails";
 import type { StepTab } from "@/store/app-store";
 import {
@@ -409,8 +410,8 @@ describe("earlierPlace and backTarget of the implementer of the review", () => {
     const task = makeTask({ stage: "pr" });
 
     expect(earlierPlace(task, "pr_fix")).toBe("PR review · Implementer");
-    expect(backTarget(task, "pr_fix")).toBe("the implementer of the PR review");
-    expect(backTarget(task, "pr_review")).toBe("the PR review");
+    expect(backTarget(task, "pr_fix", null)).toBe("the implementer of the PR review");
+    expect(backTarget(task, "pr_review", null)).toBe("the PR review");
   });
 });
 
@@ -473,7 +474,12 @@ describe("earlierPlace", () => {
 
 describe("backTarget", () => {
   it.each<[string, TaskSummary, string | null, string]>([
-    ["a step", makeTask({ stage: "implementation", currentStep: 3 }), "step:3", "step 3"],
+    [
+      "a step",
+      makeTask({ stage: "implementation", currentStep: 3, steps: [makeStep({ number: 3 })] }),
+      "step:3",
+      "step 3",
+    ],
     [
       "a One-Shot implementation",
       makeTask({ mode: "one_shot", stage: "implementation", currentStep: 1 }),
@@ -488,7 +494,24 @@ describe("backTarget", () => {
     ["the pull request, drafting", makeTask({ stage: "pr" }), "pr", "the pull request"],
     ["the pull request, done", makeTask({ stage: "pr" }), null, "the pull request"],
   ])("goes back to %s", (_, task, screen, target) => {
-    expect(backTarget(task, screen)).toBe(target);
+    expect(backTarget(task, screen, screenStepOf(task, undefined))).toBe(target);
+  });
+});
+
+describe("backTarget of two active steps", () => {
+  it("names the step on screen", () => {
+    const task = makeTask({
+      stage: "implementation",
+      currentStep: 3,
+      activeSteps: [3, 4],
+      steps: [
+        makeStep({ number: 3, status: "implementing" }),
+        makeStep({ number: 4, status: "implementing" }),
+      ],
+    });
+
+    expect(backTarget(task, null, screenStepOf(task, 4))).toBe("step 4");
+    expect(backTarget(task, null, screenStepOf(task, undefined))).toBe("step 3");
   });
 });
 

@@ -175,6 +175,11 @@ export function summaryLabel(situations: readonly Situation[]): string | null {
 // group's place.
 const GROUP_RANK: Record<SituationGroup, number> = { error: 0, waiting: 1, closing: 2 };
 
+/** compareSeverity orders two situations by their group alone, the most urgent first; 0 when they tie. */
+export function compareSeverity(a: Situation, b: Situation): number {
+  return GROUP_RANK[asSituationGroup(a.group)] - GROUP_RANK[asSituationGroup(b.group)];
+}
+
 /**
  * compareSituations orders situations from the most urgent: by group, then the
  * one that started first. It is the order the Go side gives the situations of a
@@ -195,11 +200,14 @@ export function reviewName(review: Pick<ReviewSummary, "repository" | "number">)
 }
 
 /**
- * nextWaiting is the item Ctrl+J opens: the one whose most severe situation is
- * the most severe of all, then the one that has waited the longest, leaving out
- * the item on screen. The repository filter plays no part. null when nothing waits.
+ * nextWaiting is the situation Ctrl+J opens: the most severe of all, then the one that has waited
+ * the longest, leaving out only the situation on screen (by id). Another situation of the item
+ * on screen counts. The repository filter plays no part. null when nothing waits.
  */
-export function nextWaiting(app: State | null, openItemId: string | null): WaitingEntry | null {
+export function nextWaiting(
+  app: State | null,
+  onScreenSituationId: string | null,
+): WaitingEntry | null {
   const items = [
     ...(app?.tasks ?? []).map((task) => ({ id: task.id, name: task.name, all: task.situations })),
     ...(app?.reviews ?? []).map((review) => ({
@@ -215,18 +223,19 @@ export function nextWaiting(app: State | null, openItemId: string | null): Waiti
   ];
   let next: WaitingEntry | null = null;
   for (const item of items) {
-    const [situation] = [...(item.all ?? [])].sort(compareSituations);
-    if (item.id === openItemId || situation === undefined) {
-      continue;
-    }
-    const entry = { itemId: item.id, name: item.name, situation };
-    if (
-      next === null ||
-      (compareSituations(situation, next.situation) ||
-        item.name.localeCompare(next.name) ||
-        item.id.localeCompare(next.itemId)) < 0
-    ) {
-      next = entry;
+    for (const situation of item.all ?? []) {
+      if (situation.id === onScreenSituationId) {
+        continue;
+      }
+      const entry = { itemId: item.id, name: item.name, situation };
+      if (
+        next === null ||
+        (compareSituations(situation, next.situation) ||
+          item.name.localeCompare(next.name) ||
+          item.id.localeCompare(next.itemId)) < 0
+      ) {
+        next = entry;
+      }
     }
   }
   return next;

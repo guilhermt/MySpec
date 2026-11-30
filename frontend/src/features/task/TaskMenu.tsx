@@ -17,7 +17,7 @@ import { ModelsPopover } from "@/features/task/ModelsPopover";
 import { ReviewModePopover } from "@/features/task/ReviewModePopover";
 import { StageActionDialog } from "@/features/task/StageActionDialog";
 import type { StageAction } from "@/features/task/stage-actions";
-import { currentStepOf, editorStepOf } from "@/features/task/step-status";
+import { editorStepOf } from "@/features/task/step-status";
 import { type TaskMenuAction, taskMenuOf } from "@/features/task/task-menu";
 import type { TaskStage, TaskSummary } from "@/lib/wails";
 import {
@@ -29,6 +29,7 @@ import {
   reviewPRMyself,
   reviewStepMyself,
 } from "@/store/actions";
+import { useScreenStep } from "@/store/app-store";
 
 /** Opened is what an item of the ⋯ left open: a dialog or a popover. */
 type Opened =
@@ -51,8 +52,8 @@ export function TaskMenu({ task }: TaskMenuProps) {
   // The item hands the focus to the dialog it opens; the menu doesn't take it back.
   const handsFocus = useRef(false);
   const [opened, setOpened] = useState<Opened | null>(null);
-  const groups = taskMenuOf(task, useNow(MINUTE, true));
-  const step = currentStepOf(task);
+  const step = useScreenStep(task.id);
+  const groups = taskMenuOf(task, step, useNow(MINUTE, true));
 
   const run = (action: TaskMenuAction) => {
     switch (action.kind) {
@@ -60,7 +61,7 @@ export function TaskMenu({ task }: TaskMenuProps) {
         void reviewStepMyself(task.id, step?.number ?? 0);
         break;
       case "openInEditor":
-        void openInEditor(task.id, editorStepOf(task));
+        void openInEditor(task.id, editorStepOf(task, step));
         break;
       case "discardDraft":
         void discardDraft(task.id);

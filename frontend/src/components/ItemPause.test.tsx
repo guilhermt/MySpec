@@ -2,6 +2,7 @@ import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ItemPause, type PausableSession } from "@/components/ItemPause";
 import { api, type SessionTasks } from "@/lib/wails";
+import { useAppStore } from "@/store/app-store";
 import { renderWithStore } from "@/test/render";
 import { makeRunningTask, makeState, makeTask } from "@/test/wails-mock";
 
@@ -146,5 +147,99 @@ describe("ItemPause", () => {
     await user.click(screen.getByRole("button", { name: "Pause" }));
 
     expect(api.pause).toHaveBeenCalledWith("review-1", "review");
+  });
+
+  describe("with the pause of its own", () => {
+    function taskPause(
+      session: Partial<PausableSession>,
+      running: SessionTasks[] = [],
+      onPause = vi.fn<() => Promise<string | null>>(() => Promise.resolve(null)),
+      onResume = vi.fn<() => Promise<string | null>>(() => Promise.resolve(null)),
+    ) {
+      return {
+        onPause,
+        onResume,
+        ...renderWithStore(
+          <ItemPause
+            id="task-1"
+            item="the task"
+            session={{ stage: "steps", sessionStatus: "working", pausedAt: "", ...session }}
+            refusal={() => null}
+            running={running}
+            now={NOW}
+            onPause={onPause}
+            onResume={onResume}
+          />,
+          { state: makeState({ tasks: [makeTask({ id: "task-1" })] }) },
+        ),
+      };
+    }
+
+    it("calls it in place of pausing a session of the stage", async () => {
+      const { user, onPause } = taskPause({});
+
+      await user.click(screen.getByRole("button", { name: "Pause" }));
+
+      expect(onPause).toHaveBeenCalledTimes(1);
+      expect(api.pause).not.toHaveBeenCalled();
+    });
+
+    it("calls the resume of its own, saying since when", async () => {
+      const at = new Date(NOW);
+      const { user, onResume } = taskPause({
+        sessionStatus: "paused",
+        pausedAt: at.toISOString(),
+      });
+
+      expect(screen.getByRole("button", { name: "Resume" })).toHaveAccessibleDescription(
+        `Resume the task · paused since ${clock(at)}`,
+      );
+      await user.click(screen.getByRole("button", { name: "Resume" }));
+
+      expect(onResume).toHaveBeenCalledTimes(1);
+      expect(api.resume).not.toHaveBeenCalled();
+    });
+
+    it("raises the notice with the reason it refused", async () => {
+      const { user } = taskPause(
+        {},
+        [],
+        vi.fn(() => Promise.resolve("a step is committing")),
+      );
+
+      await user.click(screen.getByRole("button", { name: "Pause" }));
+
+      await vi.waitFor(() =>
+        expect(useAppStore.getState().error).toMatchObject({
+          label: "Couldn't pause the task",
+          detail: "a step is committing",
+        }),
+      );
+    });
+
+    it("asks first when a subagent runs in a conversation of any step, then pauses in place", async () => {
+      const { user, onPause } = taskPause({}, [
+        { stage: "step:1", tasks: [] },
+        { stage: "step_review:2", tasks: [makeRunningTask({ taskId: "a" })] },
+      ]);
+
+      await user.click(screen.getByRole("button", { name: "Pause" }));
+
+      expect(onPause).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Stop and pause" }));
+
+      expect(api.stopTasks).toHaveBeenCalledWith("task-1", "step_review:2", ["a"]);
+      expect(onPause).toHaveBeenCalledTimes(1);
+    });
+
+    it("pauses at once when the subagent runs in the pull request", async () => {
+      const { user, onPause } = taskPause({}, [
+        { stage: "pr", tasks: [makeRunningTask({ taskId: "a" })] },
+      ]);
+
+      await user.click(screen.getByRole("button", { name: "Pause" }));
+
+      expect(onPause).toHaveBeenCalledTimes(1);
+    });
   });
 });
