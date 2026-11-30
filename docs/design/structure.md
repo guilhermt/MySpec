@@ -68,7 +68,7 @@ Duas linhas, e uma terceira enquanto o agente trabalha ou algo roda em segundo p
 
 **Por tipo de item**, a posição é:
 
-- task: a etapa como o stepper a nomeia (`PRD`, `Tech spec`, `Plan`, `Planning`, `PR`, `PR review`, `Closing`); na implementação, `Step N/M`, com o laço quando há (`Reviewer · pass 2`, `Addressing review · round 1`); na PR, `PR review`, com o laço quando há (`Reviewer · pass 2`, `Implementer · round 1`);
+- task: a etapa como o stepper a nomeia (`PRD`, `Tech spec`, `Plan`, `Planning`, `PR`, `PR review`, `Closing`); na implementação, `Step N/M`, com o laço quando há (`Reviewer · pass 2`, `Addressing review · round 1`), e, com dois steps ou mais ativos, o progresso do plano e a contagem (`Step 3/7 · 2 active`, `3/7 · 2 active` na forma curta); na PR, `PR review`, com o laço quando há (`Reviewer · pass 2`, `Implementer · round 1`);
 - review de PR: a passada (`Pass 1`), com o progresso de decisão ou a espera (`Pass 1 · checks 4/6`);
 - discussão: `Discussing` até os primeiros rascunhos, depois a rodada (`Round 1`).
 
@@ -90,7 +90,7 @@ A task One-Shot tem uma marca própria no glifo de tipo, em qualquer largura.
 
 - **Os dois relógios.** O chip é o relógio do usuário: há quanto tempo o item espera por ele, da situação mais grave e, entre as de mesma gravidade, da mais antiga. O texto na borda direita da linha em que o agente trabalha é o relógio do agente: há quanto tempo ele está no turno atual. O spinner fica só no início da segunda linha. Formas diferentes, e o nome acessível diz `waiting for you` ou `agent working`.
 - **Destaque.** Uma linha que espera pelo usuário tem o nome em negrito.
-- **O que se lê em voz.** O nome acessível da linha é a frase inteira: tipo (`One-Shot task`), nome, cada situação com lugar e tempo, a posição, e, com o agente rodando, quem trabalha, a ação e o contexto; o meta; e, na linha que `Ctrl+J` abriria, `Ctrl+J opens this next.` Quem trabalha é `Implementer` ou `Reviewer` num step e no review da pull request de uma task, `<Etapa> agent` numa etapa (`PRD agent`, `Plan agent`, `PR agent`), `Reviewer` num review e `Discussion agent` numa discussão.
+- **O que se lê em voz.** O nome acessível da linha é a frase inteira: tipo (`One-Shot task`), nome, cada situação com lugar e tempo, a posição, e, com o agente rodando, quem trabalha, a ação e o contexto; o meta; e, na linha que `Ctrl+J` abriria, `Ctrl+J opens this next.` Com vários steps ativos, ela diz também quantas situações a mais há (`· and 2 more`, `+2` na forma curta), e a linha leva a situação mais grave de todos os steps e, entre iguais, a mais antiga. Quem trabalha é `Implementer` ou `Reviewer` num step e no review da pull request de uma task, `<Etapa> agent` numa etapa (`PRD agent`, `Plan agent`, `PR agent`), `Reviewer` num review e `Discussion agent` numa discussão.
 - **Linha selecionada.** Meta e ação sobem de `--ink-4` para `--ink-3`, pelo contraste sobre o fundo selecionado.
 
 #### A linha 2 com situação
@@ -219,11 +219,11 @@ Todo o resto fica fechado, nos painéis ou no menu `⋯`. Um painel aberto fica 
 - o grupo dos painéis do item;
 - `⋯`.
 
-**O progresso.** Na task, o **stepper**: as etapas nomeadas, a feita com o visto, a atual como pílula com a posição (`Implementation 3/7 · pass 2`) e o glifo do estado, a futura com o círculo, sem trilha inteira nem tempos. No review e na discussão, a **pílula** sozinha: `Pass 1`, `Discussing`, `Round N`. O progresso não tem ação.
+**O progresso.** Na task, o **stepper**: as etapas nomeadas, a feita com o visto, a atual como pílula com a posição (`Implementation 3/7 · pass 2`; com dois steps ativos ou mais, `Implementation 3/7 · 2 active`) e o glifo do estado, o da situação mais grave de todos os steps ativos, a futura com o círculo, sem trilha inteira nem tempos. No review e na discussão, a **pílula** sozinha: `Pass 1`, `Discussing`, `Round N`. O progresso não tem ação.
 
 **Largura.** O topo cede pela largura da área principal, em limites fixos: primeiro o que fica em volta do progresso (o breadcrumb dobra, os painéis ficam só com o ícone, **Pause** só com o ícone), depois as etapas feitas, depois o laço e a palavra da pílula, por último os nomes das futuras; o nome da etapa atual nunca sai. O título cede depois de tudo. Os limites estão em [components.md](./components.md), Cabeçalho do lugar. Na metade do monitor, o stepper ainda nomeia a atual e as futuras.
 
-**O `⋯`** tem as ferramentas do item e as ações raras e destrutivas, agrupadas por assunto, com o destrutivo por último, em vermelho: na task, as do step (**Review myself**, **Open in VS Code**, **Discard step N…**), as da PR (**Open PR**, **Refresh PR**, **Review again**, que na task pede a passada sem diálogo, e **Review myself**, que só existe quando o agente revisa a PR), as do planejamento e da task (**Review mode ›**, com os modos dos steps e da PR ao lado, **Models ›**, **Back to <etapa>…**, **Discard and restart the <etapa>…**, **Delete task…**); no review, **Open PR**, **Refresh PR**, **Open in VS Code**, **Review again…** e **Delete review…**; na discussão, **Open <board>**, **Group drafts into an epic…**, **Archive…** e **Delete discussion…**. Cada destrutiva diz antes o que será perdido. Um item desabilitado diz por quê ao lado.
+**O `⋯`** tem as ferramentas do item e as ações raras e destrutivas, agrupadas por assunto, com o destrutivo por último, em vermelho: na task, as do step que está na tela (**Review myself**, **Open in VS Code**, **Discard step N…**), com **Pause** e **Resume** no cabeçalho, da task inteira, as da PR (**Open PR**, **Refresh PR**, **Review again**, que na task pede a passada sem diálogo, e **Review myself**, que só existe quando o agente revisa a PR), as do planejamento e da task (**Review mode ›**, com os modos dos steps e da PR ao lado, **Models ›**, **Back to <etapa>…**, **Discard and restart the <etapa>…**, **Delete task…**); no review, **Open PR**, **Refresh PR**, **Open in VS Code**, **Review again…** e **Delete review…**; na discussão, **Open <board>**, **Group drafts into an epic…**, **Archive…** e **Delete discussion…**. Cada destrutiva diz antes o que será perdido. Um item desabilitado diz por quê ao lado.
 
 ### A situação é dita uma vez
 
@@ -289,7 +289,7 @@ Tem quatro formas: **quieta**, quando um cartão na conversa tem o conteúdo e a
 - **Ferramenta do item disponível a qualquer momento que também resolve uma situação.** **Discard step N…**, **Discard draft**, **Delete task…**, **Review again** (na task; **Review again…** no review) e **Archive…** ficam no `⋯`, porque existem fora de qualquer situação. Quando uma delas é a saída de uma situação (`step_empty`, `draft`, `pr_closed`, `new_commits`, pronta para arquivar), a barra do pedido a repete, porque é para lá que o olho do usuário vai.
 - **Pausar e retomar.** **Pause** e **Resume** ficam só no cabeçalho. Um item pausado não espera por ninguém: não tem situação, não notifica e fica fora do `Ctrl+J`. A barra do pedido continua com o que o estado do item pede e com a ação (aprovar, abrir a PR, encerrar; continuar uma etapa revisitada espera o **Resume**), na forma quieta, com as duas barras no lugar do glifo e sem o chip de tempo, porque a espera não conta; a ação retoma a sessão. A pílula diz `paused`, o marco `Paused by you` diz desde quando, e o compositor diz que enviar retoma.
 
-**Mais de uma situação.** A barra fala da conversa em tela. A outra está na aba dela. Se só a outra conversa espera, a barra diz isso e leva até lá (**Go to reviewer**, **Go to implementer**), num step e no review da pull request.
+**Mais de uma situação.** A barra fala da conversa em tela. A outra está na aba dela. Se só a outra conversa espera, a barra diz isso e leva até lá (**Go to reviewer**, **Go to implementer**), num step e no review da pull request. Numa task com vários steps ativos, a barra de um step faz o mesmo com outro step da task que espera pelo usuário quando o step na tela não espera, ou espera por uma situação menos grave: diz o step e a situação (`Step 5 waits · Question`) e leva até lá com **Go to step 5**, que abre a conversa e a aba da situação.
 
 **Botões desabilitados.** Um botão desabilitado, na barra ou em qualquer lugar, tem borda tracejada, também o fantasma, que em repouso não tem borda. A razão fica ao lado, e `aria-describedby` aponta para ela.
 
@@ -321,7 +321,7 @@ Embaixo da conversa, na mesma medida. Existe sempre que a conversa na tela tem u
 O que cada um mostra:
 
 - **`Details`** mostra os fatos do item e o que ficou para trás:
-  - task: os steps (commitados com o SHA, as conversas e os relatórios de cada um; o atual; os não iniciados com os seletores de modo e de modelo), as conversas do planejamento, a PR (o modo do review com a rodada, as conversas do rascunho, do revisor e do implementador, o número, a base, os checks pelo nome, a última leitura), e os fatos da task (repositório com o clone, card, épico, modo, **Review mode** e **Models**, branch, base, worktree, início);
+  - task: os steps (commitados com o SHA, as conversas e os relatórios de cada um; cada ativo, com o estado, o modo e os relatórios, e `now` no que está na tela; os não iniciados com os seletores de modo e de modelo), as conversas do planejamento, a PR (o modo do review com a rodada, as conversas do rascunho, do revisor e do implementador, o número, a base, os checks pelo nome, a última leitura), e os fatos da task (repositório com o clone, card, épico, modo, **Review mode** e **Models**, branch, base, worktree, início);
   - review: a PR, os checks lidos antes de cada passada, as passadas com o estado, e o modo, o modelo e a worktree;
   - discussão: o board, os cards de entrada, os repositórios lidos, as rodadas e o contexto.
 
