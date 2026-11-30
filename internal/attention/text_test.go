@@ -251,6 +251,9 @@ func TestDivergenceBody(t *testing.T) {
 		{"pull request not opened", divergence.Divergence{Kind: divergence.KindPRNotOpened}, 0, "The draft was approved and GitHub has no pull request yet."},
 		{"push rejected", divergence.Divergence{Kind: divergence.KindPushRejected, Facts: divergence.Facts{Branch: "153-robustez"}}, 0, "MySpec couldn't push 153-robustez: origin has commits it doesn't."},
 		{"drafts unreadable", divergence.Divergence{Kind: divergence.KindDraftsUnreadable, Facts: divergence.Facts{Reason: "no drafts found"}}, 0, "drafts.md still can't be read: no drafts found."},
+		{"conflict unresolved", divergence.Divergence{Kind: divergence.KindConflictUnresolved, Facts: divergence.Facts{Conflicts: []string{"a.go", "b.go"}}}, 2, "Step 2: the conflict is still there in 2 files."},
+		{"conflict unresolved in one file", divergence.Divergence{Kind: divergence.KindConflictUnresolved, Facts: divergence.Facts{Conflicts: []string{"a.go"}}}, 2, "Step 2: the conflict is still there in 1 file."},
+		{"merge failed", divergence.Divergence{Kind: divergence.KindMergeFailed, Facts: divergence.Facts{Reason: "not possible to fast-forward"}}, 4, "Step 4: its commit couldn't go onto the branch of the task: not possible to fast-forward."},
 		{"a pull request the facts don't hold", divergence.Divergence{Kind: divergence.KindPRWrongBase, Facts: divergence.Facts{Base: "dev"}}, 0, "The pull request goes into , not dev."},
 		{"a kind it doesn't know", divergence.Divergence{Kind: "from_the_future"}, 0, "The work isn't as MySpec expected."},
 	}

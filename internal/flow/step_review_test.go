@@ -615,7 +615,7 @@ func TestAReportThatCannotBeReadIsADivergenceOfTheStep(t *testing.T) {
 	f.service.Check("task-1")
 	f.waitStep(t, "task-1", 1, flow.StepDiverged)
 
-	d, _ := f.divergences.Get("task-1")
+	d, _ := f.openDivergence()
 	if d.Kind != divergence.KindReportUnreadable || d.Stage != session.StepReviewStage(1) || d.Facts.Pass != 1 ||
 		d.Facts.Path != "step-reviews/1-review-1.md" || !strings.Contains(d.Facts.Reason, "neither clean nor changes") {
 		t.Errorf("divergence = %+v, want the unreadable report of pass 1", d)

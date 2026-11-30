@@ -1971,35 +1971,40 @@ func newReviews() *memReviews {
 	return &memReviews{tracked: map[string]bool{}}
 }
 
-func (m *memReviews) Track(taskID string, wt worktree.Worktree, active bool) {
+func (m *memReviews) Track(key review.Key, wt worktree.Worktree, active bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.calls = append(m.calls, "track:"+taskID+":"+filepath.Base(wt.Path)+":"+strconv.FormatBool(active))
-	m.tracked[taskID] = active
+	m.calls = append(m.calls, "track:"+key.Item+":"+filepath.Base(wt.Path)+":"+strconv.FormatBool(active))
+	m.tracked[key.Item] = active
 }
 
-func (m *memReviews) Refresh(taskID string) (review.Snapshot, bool) {
+func (m *memReviews) Refresh(key review.Key) (review.Snapshot, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.calls = append(m.calls, "refresh:"+taskID)
+	m.calls = append(m.calls, "refresh:"+key.Item)
 	return m.snap, m.has
 }
 
-func (m *memReviews) Snapshot(string) (review.Snapshot, bool) {
+func (m *memReviews) Snapshot(review.Key) (review.Snapshot, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	return m.snap, m.has
 }
 
-func (m *memReviews) Forget(taskID string) {
+func (m *memReviews) Forget(key review.Key) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.calls = append(m.calls, "forget:"+taskID)
-	delete(m.tracked, taskID)
+	m.calls = append(m.calls, "forget:"+key.Item)
+	delete(m.tracked, key.Item)
+}
+
+// ForgetItem forgets every worktree of an item, as Forget of its own does.
+func (m *memReviews) ForgetItem(itemID string) {
+	m.Forget(review.ItemKey(itemID))
 }
 
 // activeOf says whether the worktree of a task is watched, and whether its
@@ -2046,15 +2051,27 @@ func (m *memDivergenceStore) PutDivergence(_ context.Context, row divergence.Row
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.rows[row.ItemID] = row
+	m.rows[row.ItemID+"|"+row.Stage] = row
 	return nil
 }
 
-func (m *memDivergenceStore) DeleteDivergence(_ context.Context, itemID string) error {
+func (m *memDivergenceStore) DeleteDivergence(_ context.Context, itemID, stage string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	delete(m.rows, itemID)
+	delete(m.rows, itemID+"|"+stage)
+	return nil
+}
+
+func (m *memDivergenceStore) DeleteDivergences(_ context.Context, itemID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for key, row := range m.rows {
+		if row.ItemID == itemID {
+			delete(m.rows, key)
+		}
+	}
 	return nil
 }
 
@@ -2556,11 +2573,20 @@ func (f *fixture) diverge(t *testing.T, tk task.Task, stage string, kind diverge
 	}
 }
 
+// openDivergence is the oldest divergence task-1 has open.
+func (f *fixture) openDivergence() (divergence.Divergence, bool) {
+	list := f.divergences.List("task-1")
+	if len(list) == 0 {
+		return divergence.Divergence{}, false
+	}
+	return list[0], true
+}
+
 // wantDivergence fails the test unless task-1 has this divergence open.
 func (f *fixture) wantDivergence(t *testing.T, stage string, kind divergence.Kind, facts divergence.Facts) {
 	t.Helper()
 
-	d, ok := f.divergences.Get("task-1")
+	d, ok := f.openDivergence()
 	if !ok {
 		t.Fatalf("divergence = none, want %s in %s", kind, stage)
 	}
@@ -2576,7 +2602,7 @@ func (f *fixture) wantDivergence(t *testing.T, stage string, kind divergence.Kin
 func (f *fixture) wantNoDivergence(t *testing.T) {
 	t.Helper()
 
-	if d, ok := f.divergences.Get("task-1"); ok {
+	if d, ok := f.openDivergence(); ok {
 		t.Errorf("divergence = %s in %s, want none", d.Kind, d.Stage)
 	}
 }

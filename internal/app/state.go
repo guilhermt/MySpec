@@ -37,7 +37,7 @@ func (a *App) snapshot() bindings.State {
 		}
 		found = append(found, attention.Derive(attention.Input{
 			Task: t, Artifacts: artifacts[t.ID], Steps: steps[t.ID], PR: pr, Sessions: summaries,
-			Divergence: a.divergenceOf(t.ID),
+			Divergences: a.divergences.List(t.ID),
 		})...)
 	}
 	reviews, reviewFound := a.reviewStates()
@@ -110,15 +110,15 @@ func (a *App) snapshot() bindings.State {
 	}
 	for i := range state.Tasks {
 		state.Tasks[i].Running = bindings.RunningOf(state.Tasks[i].ID, summaries)
-		state.Tasks[i].Divergence = bindings.FromDivergence(a.divergences.Get(state.Tasks[i].ID))
+		state.Tasks[i].Divergence = bindings.FromDivergence(taskDivergence(a.divergences.List(state.Tasks[i].ID)))
 	}
 	for i := range state.Reviews {
 		state.Reviews[i].Running = bindings.RunningOf(state.Reviews[i].ID, summaries)
-		state.Reviews[i].Divergence = bindings.FromDivergence(a.divergences.Get(state.Reviews[i].ID))
+		state.Reviews[i].Divergence = bindings.FromDivergence(a.divergences.Get(state.Reviews[i].ID, session.ReviewStage))
 	}
 	for i := range state.Discussions {
 		state.Discussions[i].Running = bindings.RunningOf(state.Discussions[i].ID, summaries)
-		state.Discussions[i].Divergence = bindings.FromDivergence(a.divergences.Get(state.Discussions[i].ID))
+		state.Discussions[i].Divergence = bindings.FromDivergence(a.divergences.Get(state.Discussions[i].ID, session.DiscussionStage))
 	}
 	if a.quitAskedNow() {
 		state.Quit = bindings.FromQuit(a.sessions.RunningTasks())
@@ -189,7 +189,7 @@ func reviewTitle(fullName string, stored prreview.Review) string {
 // reviewStates is what the app knows about every active review, with the
 // situations each one waits on the user for.
 func (a *App) reviewStates() ([]reviewflow.State, []attention.Found) {
-	return reviewStatesOf(a.prReviews.List(), a.reviewFlow.State, a.repositories.Get, a.divergenceOf)
+	return reviewStatesOf(a.prReviews.List(), a.reviewFlow.State, a.repositories.Get, a.reviewDivergence)
 }
 
 // reviewStatesOf are the states of the reviews of list the flow knows, with
@@ -232,19 +232,35 @@ func (a *App) discussionStates() ([]discussionflow.State, []attention.Found) {
 		}
 		states = append(states, state)
 		found = append(found, attention.DeriveDiscussion(attention.DiscussionInput{
-			State: state, Title: stored.Title, Divergence: a.divergenceOf(stored.ID),
+			State: state, Title: stored.Title, Divergence: a.divergenceAt(stored.ID, session.DiscussionStage),
 		})...)
 	}
 	return states, found
 }
 
-// divergenceOf is the divergence an item has open; nil for none.
-func (a *App) divergenceOf(id string) *divergence.Divergence {
-	d, ok := a.divergences.Get(id)
+// divergenceAt is the divergence the conversation of an item has open; nil for
+// none.
+func (a *App) divergenceAt(id, stage string) *divergence.Divergence {
+	d, ok := a.divergences.Get(id, stage)
 	if !ok {
 		return nil
 	}
 	return &d
+}
+
+// reviewDivergence is the divergence the review of a pull request has open.
+func (a *App) reviewDivergence(id string) *divergence.Divergence {
+	return a.divergenceAt(id, session.ReviewStage)
+}
+
+// taskDivergence is the divergence of a task that the task list carries: the
+// oldest it has open, which is the only one while the task runs one step at a
+// time.
+func taskDivergence(list []divergence.Divergence) (divergence.Divergence, bool) {
+	if len(list) == 0 {
+		return divergence.Divergence{}, false
+	}
+	return list[0], true
 }
 
 // state is the snapshot the frontend asks for. It takes the lock a publish

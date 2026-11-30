@@ -53,10 +53,10 @@ func TestTheStateOfATaskInImplementationTellsTheStepsAndTheDivergence(t *testing
 			sessionOf("t1", "step_review:2", session.StatusWaiting),
 			sessionOf("other", "step:1", session.StatusWorking),
 		),
-		Divergence: &divergence.Divergence{
+		Divergences: []divergence.Divergence{{
 			ItemID: "t1", Stage: "step:3", Kind: divergence.KindCommitMissing, StartedAt: openedAt,
 			Facts: divergence.Facts{Branch: "feature/login", Commit: "abc1234", Files: 4},
-		},
+		}},
 		Now: readAt,
 	})
 

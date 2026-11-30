@@ -119,10 +119,6 @@ func (s *Service) Steps(id string) []StepState {
 	a, _ := s.tasks.Artifacts(id)
 	runs := s.tasks.StepRuns(id)
 	phase := s.phaseOf(id)
-	// A divergence belongs to the step the user is on, the one that runs or runs
-	// next; every other step is either done or still to come.
-	current, _ := currentStep(a.Plan, runs)
-	d, diverged := s.divergences.Get(id)
 
 	states := make([]StepState, 0, len(a.Plan.Steps))
 	for _, step := range a.Plan.Steps {
@@ -133,7 +129,7 @@ func (s *Service) Steps(id string) []StepState {
 		if reviewer, open := s.sessions.Summary(stepReviewKey(id, step.Number)); open {
 			state.ReviewerStage, state.Reviewer = session.StepReviewStage(step.Number), reviewer
 		}
-		snap, read := s.review.Snapshot(id)
+		snap, read := s.review.Snapshot(review.ItemKey(id))
 		if index := indexOfRun(runs, step.Number); index >= 0 {
 			run := runs[index]
 			state.Fallback = run.Fallback
@@ -165,10 +161,12 @@ func (s *Service) Steps(id string) []StepState {
 			case task.StepDone:
 				state.Status = StepDone
 				state.CommitSHA, state.CommitSubject, state.CommittedAt = run.CommitSHA, run.CommitSubject, run.CommittedAt
+			case task.StepConflicted:
+				// Nothing records a conflict yet: the commit of a step goes onto
+				// the branch of the task without one.
 			}
 		}
-		if diverged && step.Number == current.Number &&
-			(d.Stage == session.StepStage(step.Number) || d.Stage == session.StepReviewStage(step.Number)) {
+		if d, diverged := s.divergenceOfSlot(id, stepSlot(step.Number)); diverged {
 			state.Divergence = &d
 			// The divergence shows once the implementer rests: a session that
 			// works still has the floor.
@@ -231,10 +229,27 @@ func (s *Service) WorktreePath(id string) string {
 	return wt.Path
 }
 
-// currentStep is the step of a plan that runs or runs next, as task.NextStep
-// picks it from the steps committed so far.
+// firstReady is the index of the first step not done whose dependencies are
+// all done. Steps that are left and all wait on one another, which only an
+// invalid plan has, give the lowest-numbered one not done, so that a plan
+// never passes for finished while a step is left. It is -1 when every step is
+// done.
+func firstReady(steps []task.Step, done func(number int) bool) int {
+	if ready := task.ReadySteps(steps, done); len(ready) > 0 {
+		return ready[0]
+	}
+	for i, step := range steps {
+		if !done(step.Number) {
+			return i
+		}
+	}
+	return -1
+}
+
+// currentStep is the step of a plan that runs or runs next: the first of the
+// steps task.ReadySteps finds from the steps committed so far.
 func currentStep(plan task.Plan, runs []task.StepRun) (task.Step, bool) {
-	index := task.NextStep(plan.Steps, func(number int) bool {
+	index := firstReady(plan.Steps, func(number int) bool {
 		i := indexOfRun(runs, number)
 		return i >= 0 && runs[i].CommitSHA != ""
 	})
@@ -245,14 +260,14 @@ func currentStep(plan task.Plan, runs []task.StepRun) (task.Step, bool) {
 }
 
 // CurrentIndex is the index of the step that runs or runs next among the
-// states of a plan, by the rule of task.NextStep over the steps that are
+// states of a plan, by the rule of firstReady over the steps that are
 // done; -1 when every step is done or there are none.
 func CurrentIndex(states []StepState) int {
 	steps := make([]task.Step, len(states))
 	for i, state := range states {
 		steps[i] = state.Step
 	}
-	return task.NextStep(steps, func(number int) bool {
+	return firstReady(steps, func(number int) bool {
 		return slices.ContainsFunc(states, func(state StepState) bool {
 			return state.Step.Number == number && state.Status == StepDone
 		})
@@ -505,7 +520,7 @@ func (s *Service) resumeSteps(ctx context.Context, t task.Task) {
 	case task.StepPreparing:
 		// A half-created worktree comes back as "path already exists".
 		s.spawnPrepare(t.ID, prepareOptions{})
-	case task.StepBlocked:
+	case task.StepBlocked, task.StepConflicted:
 	case task.StepStarted, task.StepCommitting:
 		// A step left committing reopens like a started one; what to do about
 		// the commit is for the evaluation that follows.
@@ -548,7 +563,7 @@ func (s *Service) evaluateStep(ctx context.Context, t task.Task) {
 	step, ok := currentStep(a.Plan, runs)
 	if !ok {
 		// Every step is committed: nothing left to watch.
-		s.review.Forget(t.ID)
+		s.review.Forget(review.ItemKey(t.ID))
 		return
 	}
 	index := indexOfRun(runs, step.Number)
@@ -559,7 +574,7 @@ func (s *Service) evaluateStep(ctx context.Context, t task.Task) {
 	run := runs[index]
 	if run.Status != task.StepStarted && run.Status != task.StepCommitting {
 		// Preparing or blocked: the worktree is not the user's to review.
-		s.review.Forget(t.ID)
+		s.review.Forget(review.ItemKey(t.ID))
 		return
 	}
 	wt, ok := s.worktrees.Get(t.ID)
@@ -570,16 +585,16 @@ func (s *Service) evaluateStep(ctx context.Context, t task.Task) {
 	sum, open := s.sessions.Summary(stepKey(t.ID, step.Number))
 	idle := open && sum.Idle
 	committing := run.Status == task.StepCommitting
-	s.review.Track(t.ID, wt, idle || committing)
+	s.review.Track(review.ItemKey(t.ID), wt, idle || committing)
 	if !idle && !committing {
 		return
 	}
 
-	snap, read := s.review.Snapshot(t.ID)
+	snap, read := s.review.Snapshot(review.ItemKey(t.ID))
 	if committing && idle {
 		// The commit turn is over: decide on a reading newer than it, not on
 		// one the debounce still owes.
-		snap, read = s.review.Refresh(t.ID)
+		snap, read = s.review.Refresh(review.ItemKey(t.ID))
 	}
 	if !read || snap.Err != "" {
 		return
@@ -627,7 +642,7 @@ func (s *Service) commitMissed(
 func (s *Service) completeStep(
 	ctx context.Context, t task.Task, plan task.Plan, step task.Step, wt worktree.Worktree, head string,
 ) {
-	if err := s.divergences.Clear(ctx, t.ID); err != nil {
+	if err := s.clearSlot(ctx, t.ID, stepSlot(step.Number)); err != nil {
 		s.log.Error("clear divergence failed", "task", t.ID, "step", step.Number, "error", err)
 		return
 	}
@@ -642,7 +657,7 @@ func (s *Service) completeStep(
 		return
 	}
 	s.sessions.MarkCommitted(ctx, stepKey(t.ID, step.Number), task.ShortSHA(commit.SHA), commit.Subject, false, 0)
-	s.review.Forget(t.ID)
+	s.review.Forget(review.ItemKey(t.ID))
 	if err := s.sessions.Close(ctx, stepKey(t.ID, step.Number)); err != nil {
 		s.log.Error("close step session failed", "task", t.ID, "step", step.Number, "error", err)
 	}
@@ -761,7 +776,7 @@ func (s *Service) ApproveStep(ctx context.Context, id string) error {
 	if agentReviewed(t, step.Number, *run) {
 		return fmt.Errorf("approve step %d of task %s: %w", step.Number, id, ErrAgentReviewing)
 	}
-	snap, read := s.review.Snapshot(id)
+	snap, read := s.review.Snapshot(review.ItemKey(id))
 	if !read || snap.Err != "" || !snap.Ready() {
 		return fmt.Errorf("approve step %d of task %s: %w", step.Number, id, ErrStepNotReady)
 	}
@@ -810,8 +825,8 @@ func (s *Service) commitStep(
 	if _, err := s.tasks.SetStepRun(ctx, id, step.Number, task.StepCommitting, nil); err != nil {
 		return err
 	}
-	previous, hadPrevious := s.divergences.Get(id)
-	if err := s.divergences.Clear(ctx, id, divergence.KindCommitMissing); err != nil {
+	previous, hadPrevious := s.divergenceOfSlot(id, stepSlot(step.Number))
+	if err := s.clearSlot(ctx, id, stepSlot(step.Number), divergence.KindCommitMissing); err != nil {
 		s.giveBackStep(ctx, id, step.Number)
 		return err
 	}
@@ -854,7 +869,7 @@ func (s *Service) askStepCommitAgain(ctx context.Context, d divergence.Divergenc
 	}
 	files := d.Facts.Files
 	if !d.Facts.All {
-		snap, read := s.review.Snapshot(d.ItemID)
+		snap, read := s.review.Snapshot(review.ItemKey(d.ItemID))
 		if !read || snap.Err != "" || !snap.Ready() {
 			return fmt.Errorf("ask again about step %d of task %s: %w", step.Number, d.ItemID, ErrStepNotReady)
 		}
@@ -946,7 +961,7 @@ func (s *Service) DiscardStep(ctx context.Context, id string, cleanWorktree bool
 	if err := s.tasks.ClearStepReview(ctx, id, step.Number); err != nil {
 		return err
 	}
-	if err := s.divergences.Clear(ctx, id); err != nil {
+	if err := s.clearSlot(ctx, id, stepSlot(step.Number)); err != nil {
 		return err
 	}
 	if _, err := s.tasks.SetStepRun(ctx, id, step.Number, task.StepPreparing, nil); err != nil {
@@ -987,7 +1002,7 @@ func (s *Service) tearDownSteps(ctx context.Context, t task.Task) error {
 	if len(runs) == 0 {
 		return nil
 	}
-	s.review.Forget(t.ID)
+	s.review.Forget(review.ItemKey(t.ID))
 
 	// The sessions of a step are stopped before the worktree they run in goes
 	// away.
@@ -1020,7 +1035,7 @@ func (s *Service) tearDownSteps(ctx context.Context, t task.Task) error {
 	if err := s.tasks.ClearStepRuns(ctx, t.ID); err != nil {
 		return err
 	}
-	if err := s.divergences.Clear(ctx, t.ID); err != nil {
+	if err := s.divergences.ClearItem(ctx, t.ID); err != nil {
 		return err
 	}
 	s.log.Info("steps torn down", "task", t.ID, "steps", len(runs))
@@ -1090,7 +1105,7 @@ func (s *Service) Delete(ctx context.Context, id string) (DeleteResult, error) {
 		if err := s.sessions.CloseTask(ctx, id); err != nil {
 			return DeleteResult{}, err
 		}
-		s.review.Forget(id)
+		s.review.Forget(review.ItemKey(id))
 		if left, kept := s.worktrees.Purge(ctx, id); kept {
 			result.Leftover = &left
 		}

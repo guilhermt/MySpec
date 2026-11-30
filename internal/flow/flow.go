@@ -117,10 +117,11 @@ type Repositories interface {
 
 // Reviews is what the flow needs from internal/review.
 type Reviews interface {
-	Track(taskID string, wt worktree.Worktree, active bool)
-	Refresh(taskID string) (review.Snapshot, bool)
-	Snapshot(taskID string) (review.Snapshot, bool)
-	Forget(taskID string)
+	Track(key review.Key, wt worktree.Worktree, active bool)
+	Refresh(key review.Key) (review.Snapshot, bool)
+	Snapshot(key review.Key) (review.Snapshot, bool)
+	Forget(key review.Key)
+	ForgetItem(itemID string)
 }
 
 // GH is what the flow needs from internal/gh: the readings that say whether a

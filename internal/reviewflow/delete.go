@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/guilhermt/myspec/internal/review"
+
 	"github.com/guilhermt/myspec/internal/prreview"
 )
 
@@ -36,7 +38,7 @@ func (s *Service) Delete(ctx context.Context, id string) (Leftover, error) {
 	if err := s.sessions.DiscardTask(ctx, id); err != nil {
 		return Leftover{}, fmt.Errorf("delete review %s: %w", id, err)
 	}
-	s.watch.Forget(id)
+	s.watch.Forget(review.ItemKey(id))
 
 	var left Leftover
 	if wt, found := s.worktrees.Get(id); found {

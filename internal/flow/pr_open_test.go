@@ -55,7 +55,7 @@ func (f *fixture) waitDivergence(t *testing.T, kind divergence.Kind) divergence.
 
 	var found divergence.Divergence
 	waitFor(t, "the divergence "+string(kind), func() bool {
-		d, ok := f.divergences.Get("task-1")
+		d, ok := f.openDivergence()
 		found = d
 		return ok && d.Kind == kind
 	})
@@ -302,7 +302,7 @@ func TestAPullRequestThatWentAwayEndsItsDivergence(t *testing.T) {
 		t.Fatalf("CheckAgain() = %v, want nil", err)
 	}
 	waitFor(t, "the divergence to end", func() bool {
-		_, ok := f.divergences.Get("task-1")
+		_, ok := f.openDivergence()
 		return !ok
 	})
 }
@@ -417,7 +417,7 @@ func TestADraftThatCantBeReadIsADivergenceAndAReadableOneEndsIt(t *testing.T) {
 	}
 	f.service.Check("task-1")
 	waitFor(t, "the divergence to end", func() bool {
-		_, ok := f.divergences.Get("task-1")
+		_, ok := f.openDivergence()
 		return !ok
 	})
 }
@@ -630,7 +630,7 @@ func TestAnAdoptionWhoseReadingFailsKeepsTheDivergence(t *testing.T) {
 	waitFor(t, "the reading of the pull request", func() bool {
 		return slices.ContainsFunc(f.gh.ghCalls(), func(c string) bool { return strings.HasPrefix(c, "view:") })
 	})
-	if d, ok := f.divergences.Get("task-1"); !ok || d.Kind != divergence.KindPRWrongBase {
+	if d, ok := f.openDivergence(); !ok || d.Kind != divergence.KindPRWrongBase {
 		t.Errorf("divergence = %+v, want pr_wrong_base kept", d)
 	}
 	if run, _ := f.tasks.prRun("task-1"); run.PR.Number != 0 {

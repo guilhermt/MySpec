@@ -196,3 +196,30 @@ func TestStepsRejectAnUnknownTask(t *testing.T) {
 		t.Error("UpsertStepRun() = nil, want error")
 	}
 }
+
+func TestStepsCarryTheConflictOfTheStep(t *testing.T) {
+	t.Parallel()
+	s := newStoreWithRepositories(t)
+
+	taskID := seedTask(t, s)
+	run := newStepRun(taskID, 2, task.StepConflicted)
+	run.ConflictCommit, run.ConflictBase = "aaaa", "bbbb"
+	run.ConflictFiles = []string{"a.go", "dir/b.go"}
+	run.ConflictAsked, run.ResolutionReview, run.ConflictPasses = true, true, 2
+	if err := s.Tasks.UpsertStepRun(t.Context(), run); err != nil {
+		t.Fatalf("UpsertStepRun() = %v, want nil", err)
+	}
+	if diff := cmp.Diff([]task.StepRun{run}, listStepRuns(t, s, taskID)); diff != "" {
+		t.Errorf("ListStepRuns() mismatch (-want +got):\n%s", diff)
+	}
+
+	// A step with no path in conflict reads back with none, whether it was
+	// written empty or never had any.
+	run.ConflictFiles = nil
+	if err := s.Tasks.UpsertStepRun(t.Context(), run); err != nil {
+		t.Fatalf("UpsertStepRun(no files) = %v, want nil", err)
+	}
+	if got := listStepRuns(t, s, taskID); len(got) != 1 || got[0].ConflictFiles != nil {
+		t.Errorf("ListStepRuns() = %+v, want no conflict files", got)
+	}
+}

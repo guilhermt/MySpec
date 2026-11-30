@@ -1,4 +1,4 @@
-// Package divergence keeps, per item, the divergence it has open: what the app
+// Package divergence keeps, per conversation of an item, the divergence it has open: what the app
 // expected after its one instruction to the agent, and found otherwise. It only
 // keeps: the flows decide when one opens and when it ends.
 package divergence
@@ -27,6 +27,12 @@ const (
 	KindPRNotOpened      Kind = "pr_not_opened"     // the draft was approved and GitHub has no pull request
 	KindPushRejected     Kind = "push_rejected"     // origin has commits the branch does not
 	KindDraftsUnreadable Kind = "drafts_unreadable" // drafts.md still can't be read after the one correction
+	// KindConflictUnresolved: the turn that resolves the conflict of a step
+	// ended with files still in conflict.
+	KindConflictUnresolved Kind = "conflict_unresolved"
+	// KindMergeFailed: git refused to bring the commit of a step onto the
+	// branch of the task.
+	KindMergeFailed Kind = "merge_failed"
 )
 
 // kinds are the kinds this version knows.
@@ -44,6 +50,9 @@ var kinds = map[Kind]bool{
 	KindPRNotOpened:      true,
 	KindPushRejected:     true,
 	KindDraftsUnreadable: true,
+
+	KindConflictUnresolved: true,
+	KindMergeFailed:        true,
 }
 
 // PR is a pull request a divergence names.
@@ -67,9 +76,10 @@ type Facts struct {
 	Reason     string   `json:"reason,omitempty"`     // why a file can't be read, or what git said
 	Candidates []string `json:"candidates,omitempty"` // reports_ambiguous: the files, relative to the artifacts folder, sorted
 	PRs        []PR     `json:"prs,omitempty"`        // the pull requests found
+	Conflicts  []string `json:"conflicts,omitempty"`  // conflict_unresolved: the paths still in conflict
 }
 
-// Divergence is the divergence an item has open.
+// Divergence is the divergence a conversation of an item has open.
 type Divergence struct {
 	ItemID    string
 	Stage     string // the conversation it belongs to, as session.Key.Stage
@@ -97,7 +107,8 @@ type Row struct {
 type Store interface {
 	Divergences(ctx context.Context) ([]Row, error)
 	PutDivergence(ctx context.Context, row Row) error
-	DeleteDivergence(ctx context.Context, itemID string) error
+	DeleteDivergence(ctx context.Context, itemID, stage string) error
+	DeleteDivergences(ctx context.Context, itemID string) error // every one of the item
 }
 
 // Deps are what a Service reaches outside itself with.

@@ -38,9 +38,10 @@ type Sessions interface {
 
 // Divergences is what the discussions need from internal/divergence.
 type Divergences interface {
-	Get(itemID string) (divergence.Divergence, bool)
+	Get(itemID, stage string) (divergence.Divergence, bool)
 	Open(ctx context.Context, d divergence.Divergence) (bool, error)
-	Clear(ctx context.Context, itemID string, kinds ...divergence.Kind) error
+	Clear(ctx context.Context, itemID, stage string, kinds ...divergence.Kind) error
+	ClearItem(ctx context.Context, itemID string) error
 	Forget(itemID string)
 }
 

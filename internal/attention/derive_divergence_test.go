@@ -16,6 +16,14 @@ import (
 )
 
 // diverged is a divergence of the task in a conversation.
+// divergencesOf is the list of divergences a task has open when it has d.
+func divergencesOf(d *divergence.Divergence) []divergence.Divergence {
+	if d == nil {
+		return nil
+	}
+	return []divergence.Divergence{*d}
+}
+
 func diverged(stage string, kind divergence.Kind, facts divergence.Facts) *divergence.Divergence {
 	return &divergence.Divergence{ItemID: taskID, Stage: stage, Kind: kind, Facts: facts}
 }
@@ -28,7 +36,7 @@ func TestDeriveADivergenceInTheCurrentStep(t *testing.T) {
 	reportMissing := diverged(session.StepReviewStage(2), divergence.KindReportMissing, divergence.Facts{Pass: 2})
 
 	withDivergence := func(in attention.Input, d *divergence.Divergence) attention.Input {
-		in.Divergence = d
+		in.Divergences = divergencesOf(d)
 		return in
 	}
 	reviewed := flow.StepState{
@@ -141,7 +149,7 @@ func TestDeriveADivergenceInThePullRequest(t *testing.T) {
 			t.Parallel()
 			in := prInput(tc.pr)
 			in.Task.Stage = task.StagePR
-			in.Divergence = tc.d
+			in.Divergences = divergencesOf(tc.d)
 			if diff := cmp.Diff(tc.want, attention.Derive(in)); diff != "" {
 				t.Errorf("Derive() mismatch (-want +got):\n%s", diff)
 			}

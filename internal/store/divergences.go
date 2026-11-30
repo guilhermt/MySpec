@@ -11,10 +11,10 @@ import (
 // order.
 const divergenceColumns = `item_id, stage, kind, facts, started_at`
 
-// Divergences returns the divergence every item has open. It implements
+// Divergences returns the divergence every conversation of every item has open. It implements
 // divergence.Store.
 func (s *Store) Divergences(ctx context.Context) ([]divergence.Row, error) {
-	const query = `SELECT ` + divergenceColumns + ` FROM divergences ORDER BY item_id`
+	const query = `SELECT ` + divergenceColumns + ` FROM divergences ORDER BY item_id, stage`
 
 	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
@@ -42,11 +42,11 @@ func (s *Store) Divergences(ctx context.Context) ([]divergence.Row, error) {
 	return list, nil
 }
 
-// PutDivergence stores the divergence of an item, replacing the one it had.
+// PutDivergence stores the divergence of a conversation of an item, replacing
+// the one it had.
 func (s *Store) PutDivergence(ctx context.Context, row divergence.Row) error {
 	const stmt = `INSERT INTO divergences (` + divergenceColumns + `) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT (item_id) DO UPDATE SET
-			stage = excluded.stage,
+		ON CONFLICT (item_id, stage) DO UPDATE SET
 			kind = excluded.kind,
 			facts = excluded.facts,
 			started_at = excluded.started_at`
@@ -58,13 +58,24 @@ func (s *Store) PutDivergence(ctx context.Context, row divergence.Row) error {
 	return nil
 }
 
-// DeleteDivergence removes the divergence of an item. A missing row is not an
-// error.
-func (s *Store) DeleteDivergence(ctx context.Context, itemID string) error {
+// DeleteDivergence removes the divergence of a conversation of an item. A
+// missing row is not an error.
+func (s *Store) DeleteDivergence(ctx context.Context, itemID, stage string) error {
+	const stmt = `DELETE FROM divergences WHERE item_id = ? AND stage = ?`
+
+	if _, err := s.db.ExecContext(ctx, stmt, itemID, stage); err != nil {
+		return fmt.Errorf("delete divergence of %s at %s: %w", itemID, stage, err)
+	}
+	return nil
+}
+
+// DeleteDivergences removes every divergence of an item. A missing row is not
+// an error.
+func (s *Store) DeleteDivergences(ctx context.Context, itemID string) error {
 	const stmt = `DELETE FROM divergences WHERE item_id = ?`
 
 	if _, err := s.db.ExecContext(ctx, stmt, itemID); err != nil {
-		return fmt.Errorf("delete divergence of %s: %w", itemID, err)
+		return fmt.Errorf("delete divergences of %s: %w", itemID, err)
 	}
 	return nil
 }

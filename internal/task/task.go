@@ -64,12 +64,16 @@ type Task struct {
 	ReviewModes     ReviewModes // who reviews its steps
 	Card            *Card       // the card it was created from; nil for a task without one
 	ArchivedAt      time.Time   // zero while the task is active
+	PausedAt        time.Time   // implementation: when the user paused the task, which holds every step; zero when it is not paused
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 }
 
 // Archived reports whether the task left the list for the history.
 func (t Task) Archived() bool { return !t.ArchivedAt.IsZero() }
+
+// Paused reports whether the user paused the task in implementation.
+func (t Task) Paused() bool { return !t.PausedAt.IsZero() }
 
 // The names of the artifacts inside the task folder.
 const (

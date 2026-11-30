@@ -366,7 +366,7 @@ func (s *Service) pushed(ctx context.Context, wt worktree.Worktree, ref string) 
 // not push one the remote refused until the user asks for it to be checked
 // again; letting it push spends that request.
 func (s *Service) pushAllowed(ctx context.Context, id string, wt worktree.Worktree) bool {
-	d, ok := s.divergences.Get(id)
+	d, ok := s.divergenceOfSlot(id, prSlot)
 	if !ok || d.Kind != divergence.KindPushRejected || d.Facts.Commit != task.ShortSHA(s.headOf(ctx, wt)) {
 		return true
 	}

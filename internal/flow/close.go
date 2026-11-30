@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/guilhermt/myspec/internal/review"
+
 	"github.com/guilhermt/myspec/internal/session"
 	"github.com/guilhermt/myspec/internal/task"
 	"github.com/guilhermt/myspec/internal/worktree"
@@ -82,7 +84,7 @@ func (s *Service) closeWork(ctx context.Context, id string) {
 		s.log.Error("record closed task failed", "task", id, "error", err)
 		return
 	}
-	s.review.Forget(id)
+	s.review.Forget(review.ItemKey(id))
 	s.log.Info("task closed", "task", id,
 		"worktree", string(result.Worktree.Outcome),
 		"branch", string(result.Branch.Outcome),
@@ -124,12 +126,12 @@ func closeResultWithoutWorktree(at time.Time) task.CloseResult {
 // The caller holds the lock of the task.
 func (s *Service) archive(ctx context.Context, t task.Task) {
 	s.abortPRWork(t.ID)
-	s.review.Forget(t.ID)
+	s.review.Forget(review.ItemKey(t.ID))
 	if err := s.sessions.DiscardTask(ctx, t.ID); err != nil {
 		s.log.Error("discard sessions failed", "task", t.ID, "error", err)
 		return
 	}
-	if err := s.divergences.Clear(ctx, t.ID); err != nil {
+	if err := s.divergences.ClearItem(ctx, t.ID); err != nil {
 		s.log.Error("clear divergence failed", "task", t.ID, "error", err)
 		return
 	}

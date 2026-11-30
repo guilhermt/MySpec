@@ -48,12 +48,12 @@ func (m *memStore) Insert(_ context.Context, wt worktree.Worktree) error {
 	return nil
 }
 
-func (m *memStore) Delete(_ context.Context, taskID string) error {
+func (m *memStore) Delete(_ context.Context, taskID string, step int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	m.items = slices.DeleteFunc(m.items, func(wt worktree.Worktree) bool {
-		return wt.TaskID == taskID
+		return wt.TaskID == taskID && wt.Step == step
 	})
 	return nil
 }

@@ -18,8 +18,8 @@ type Input struct {
 	Steps     []flow.StepState
 	PR        *flow.PullRequest // nil outside the PR stage
 	Sessions  map[session.Key]session.Summary
-	// Divergence is the one the task has open; nil for none.
-	Divergence *divergence.Divergence
+	// Divergences are the ones the task has open, one per conversation at most.
+	Divergences []divergence.Divergence
 }
 
 // Derive lists the situations of one task: one per place at most, the most
@@ -34,7 +34,7 @@ func Derive(in Input) []Found {
 		return stepSituations(in)
 	case task.StagePR:
 		if in.PR != nil {
-			return prSituations(in.Task, *in.PR, in.Divergence)
+			return prSituations(in.Task, *in.PR, divergenceWhere(in.Divergences, isPRStage))
 		}
 	}
 	return nil
@@ -103,6 +103,22 @@ func stageSituation(in Input) (Found, bool) {
 	return newFound(t, place, KindReply, sessionBody(KindReply, placeName(place, false))), true
 }
 
+// isPRStage says whether a conversation belongs to the PR stage.
+func isPRStage(stage string) bool {
+	return stage == session.PRStage || stage == session.PRReviewStage || stage == session.PRFixStage
+}
+
+// divergenceWhere is the first divergence whose conversation is one the match
+// accepts; nil for none.
+func divergenceWhere(list []divergence.Divergence, match func(stage string) bool) *divergence.Divergence {
+	for i := range list {
+		if match(list[i].Stage) {
+			return &list[i]
+		}
+	}
+	return nil
+}
+
 // stepSituations are the situations of a task in implementation, the ones of
 // its current step, the one that runs or runs next: the step and its reviewer
 // are places of their own, each with one situation at most.
@@ -113,10 +129,13 @@ func stepSituations(in Input) []Found {
 	}
 	step := in.Steps[index]
 	var situations []Found
-	if found, ok := stepSituation(in.Task, step, in.Sessions, in.Divergence); ok {
+	n := step.Step.Number
+	if found, ok := stepSituation(in.Task, step, in.Sessions,
+		divergenceWhere(in.Divergences, func(stage string) bool { return stage == session.StepStage(n) })); ok {
 		situations = append(situations, found)
 	}
-	if found, ok := reviewerSituation(in.Task, step, in.Divergence); ok {
+	if found, ok := reviewerSituation(in.Task, step,
+		divergenceWhere(in.Divergences, func(stage string) bool { return stage == session.StepReviewStage(n) })); ok {
 		situations = append(situations, found)
 	}
 	return situations

@@ -46,7 +46,7 @@ Uma task, um review de pull request e uma discussão são itens. A tabela `items
 
 ### Divergências
 
-`divergences` guarda a divergência aberta de um item, uma linha por item no máximo: `item_id` (a chave, que aponta para `items` com `ON DELETE CASCADE`), `stage` (a conversa a que pertence, como `session.Key.Stage`), `kind` (`divergence.Kind`), `facts` (os fatos concretos, em JSON: branch, sha, base, número, passada, caminho, razão e candidatos) e quando começou. A linha dura até o estado real do item voltar a bater com o que o app esperava, e trocar os fatos de uma divergência do mesmo tipo e da mesma conversa não muda quando ela começou. O `internal/divergence` mantém um cache em memória, lido ao abrir o app; uma linha de um tipo que esta versão não conhece é descartada com um aviso.
+`divergences` guarda a divergência aberta de cada conversa de um item, uma linha por conversa no máximo: `item_id` (que aponta para `items` com `ON DELETE CASCADE`) e `stage` (a conversa a que pertence, como `session.Key.Stage`), que juntos são a chave, e `kind` (`divergence.Kind`), `facts` (os fatos concretos, em JSON: branch, sha, base, número, passada, caminho, razão e candidatos) e quando começou. A linha dura até o estado real do item voltar a bater com o que o app esperava, e trocar os fatos de uma divergência do mesmo tipo na mesma conversa não muda quando ela começou. O fluxo mantém no máximo uma por parte da task: um step, com a conversa do implementador e a do revisor juntas, ou a etapa de PR, com as suas três. O `internal/divergence` mantém um cache em memória, por item e conversa, lido ao abrir o app; uma linha de um tipo que esta versão não conhece é descartada com um aviso.
 
 ### Reviews de pull request
 

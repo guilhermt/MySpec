@@ -24,8 +24,9 @@ type TaskInput struct {
 	Worktree   *worktree.Worktree // nil before the worktree exists
 	PR         *flow.PullRequest  // nil before the PR stage
 	Sessions   map[session.Key]session.Summary
-	Divergence *divergence.Divergence // nil for none
-	Now        time.Time
+	// Divergences are the ones the task has open, one per conversation at most.
+	Divergences []divergence.Divergence
+	Now         time.Time
 }
 
 // Task is the state of a task for one of its sessions.
@@ -49,7 +50,40 @@ func Task(in TaskInput) string {
 		lines = append(lines, prLine(*in.PR))
 	}
 	lines = append(lines, conversationsLine(in.Task.ID, in.Stage, in.Sessions))
-	return block(append(lines, divergenceLines(in.Divergence)...))
+	return block(append(lines, divergenceLines(shownDivergence(in.Divergences, in.Stage))...))
+}
+
+// shownDivergence is the one divergence the block of a conversation tells: the
+// one of the part of the task the conversation belongs to, else the oldest of
+// the task. The list comes by when each started.
+func shownDivergence(list []divergence.Divergence, stage string) *divergence.Divergence {
+	for i := range list {
+		if sameSlot(list[i].Stage, stage) {
+			return &list[i]
+		}
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	return &list[0]
+}
+
+// sameSlot says whether two conversations share a divergence: the implementer
+// and the reviewer of a step, or the three conversations of the PR stage.
+func sameSlot(a, b string) bool {
+	return slotOf(a) == slotOf(b)
+}
+
+// slotOf names the part of the task a conversation belongs to.
+func slotOf(stage string) string {
+	if n, ok := session.ParseStepReviewStage(stage); ok {
+		return session.StepStage(n)
+	}
+	switch stage {
+	case session.PRStage, session.PRReviewStage, session.PRFixStage:
+		return session.PRStage
+	}
+	return stage
 }
 
 // currentStep is the step the task is on, the one that runs or runs next; nil

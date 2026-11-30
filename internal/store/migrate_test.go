@@ -53,7 +53,8 @@ const (
 	savedStatusesVersion   = 25
 	prReviewFixesVersion   = 26
 	documentMarkersVersion = 32
-	latestVersion          = 33
+	parallelStepsVersion   = 34
+	latestVersion          = 34
 )
 
 // upgradeTime is the instant the repositories of the fake upgrades are stamped
@@ -1388,5 +1389,47 @@ func TestTheRoundsMigrationPutsEveryDraftInTheFirstRound(t *testing.T) {
 		if got := readOne(t, db, query); got != "1|0|0" {
 			t.Errorf("round|revised_reading|approval_cleared of %s = %q, want %q", d.id, got, "1|0|0")
 		}
+	}
+}
+
+func TestTheParallelStepsMigrationKeepsTheWorktreeAndTheDivergenceOfAnItem(t *testing.T) {
+	t.Parallel()
+
+	db := openAt(t, parallelStepsVersion-1)
+	for _, stmt := range []string{
+		`INSERT INTO repositories (id, owner, name, path, created_at)
+			VALUES ('repo-1', 'acme', 'api', '/code/api', '2026-09-06T10:00:00Z')`,
+		`INSERT INTO tasks
+			(id, repository_id, name, initial_context, stage, artifacts_dir, created_at, updated_at)
+			VALUES ('t-1', 'repo-1', 'task', 'context', 'prd', '/data/x',
+				'2026-09-06T10:00:00Z', '2026-09-06T10:00:00Z')`,
+		`INSERT INTO worktrees (item_id, repo_path, path, branch, base, created_at)
+			VALUES ('t-1', '/code/api', '/data/wt/task', 'task', 'origin/main', '2026-09-06T11:00:00Z')`,
+		`INSERT INTO divergences (item_id, stage, kind, facts, started_at)
+			VALUES ('t-1', 'step:2', 'commit_missing', '{"branch":"task"}', '2026-09-06T12:00:00Z')`,
+	} {
+		if _, err := db.ExecContext(t.Context(), stmt); err != nil {
+			t.Fatalf("seed %q: %v", stmt, err)
+		}
+	}
+
+	if err := migrate(t.Context(), db, slog.New(slog.DiscardHandler), carryOver(t)); err != nil {
+		t.Fatalf("migrate() = %v, want nil", err)
+	}
+
+	const worktreeQuery = `SELECT step || '|' || repo_path || '|' || path || '|' || branch || '|' || base || '|' || created_at
+		FROM worktrees WHERE item_id = 't-1'`
+	if got, want := readOne(t, db, worktreeQuery),
+		"0|/code/api|/data/wt/task|task|origin/main|2026-09-06T11:00:00Z"; got != want {
+		t.Errorf("worktree = %q, want %q", got, want)
+	}
+	const divergenceQuery = `SELECT stage || '|' || kind || '|' || facts || '|' || started_at
+		FROM divergences WHERE item_id = 't-1'`
+	if got, want := readOne(t, db, divergenceQuery),
+		`step:2|commit_missing|{"branch":"task"}|2026-09-06T12:00:00Z`; got != want {
+		t.Errorf("divergence = %q, want %q", got, want)
+	}
+	if got := readOne(t, db, `SELECT paused_at FROM tasks WHERE id = 't-1'`); got != "" {
+		t.Errorf("paused_at = %q, want empty", got)
 	}
 }

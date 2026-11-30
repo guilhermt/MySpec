@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 
 	"github.com/guilhermt/myspec/internal/task"
@@ -10,7 +11,8 @@ import (
 
 // stepColumns is the column list every step query selects, in scan order.
 const stepColumns = `task_id, number, status, block_reason, block_detail, block_files,
-	created_at, updated_at, start_commit, commit_sha, commit_subject, review_pass, reported_pass, review_fallback, committed_at`
+	created_at, updated_at, start_commit, commit_sha, commit_subject, review_pass, reported_pass, review_fallback, committed_at,
+	conflict_commit, conflict_base, conflict_files, conflict_asked, resolution_review, conflict_passes`
 
 // ListStepRuns returns what the app recorded about the steps of a task, by
 // number.
@@ -39,7 +41,7 @@ func (r *TasksRepo) ListStepRuns(ctx context.Context, taskID string) ([]task.Ste
 
 // UpsertStepRun stores the state of a step, rewriting what was there.
 func (r *TasksRepo) UpsertStepRun(ctx context.Context, run task.StepRun) error {
-	const stmt = `INSERT INTO steps (` + stepColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	const stmt = `INSERT INTO steps (` + stepColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (task_id, number) DO UPDATE SET
 			status = excluded.status,
 			block_reason = excluded.block_reason,
@@ -52,17 +54,28 @@ func (r *TasksRepo) UpsertStepRun(ctx context.Context, run task.StepRun) error {
 			review_pass = excluded.review_pass,
 			reported_pass = excluded.reported_pass,
 			review_fallback = excluded.review_fallback,
-			committed_at = excluded.committed_at`
+			committed_at = excluded.committed_at,
+			conflict_commit = excluded.conflict_commit,
+			conflict_base = excluded.conflict_base,
+			conflict_files = excluded.conflict_files,
+			conflict_asked = excluded.conflict_asked,
+			resolution_review = excluded.resolution_review,
+			conflict_passes = excluded.conflict_passes`
 
 	var block task.StepBlock
 	if run.Block != nil {
 		block = *run.Block
 	}
-	_, err := r.db.ExecContext(ctx, stmt, run.TaskID, run.Number, string(run.Status),
+	files, err := encodeConflictFiles(run.ConflictFiles)
+	if err != nil {
+		return fmt.Errorf("upsert step %d of task %s: %w", run.Number, run.TaskID, err)
+	}
+	_, err = r.db.ExecContext(ctx, stmt, run.TaskID, run.Number, string(run.Status),
 		nullString(string(block.Reason)), nullString(block.Detail), block.Files,
 		formatTime(run.CreatedAt), formatTime(run.UpdatedAt),
 		run.StartCommit, run.CommitSHA, run.CommitSubject,
-		run.ReviewPass, run.ReportedPass, string(run.Fallback), formatTimeOrEmpty(run.CommittedAt))
+		run.ReviewPass, run.ReportedPass, string(run.Fallback), formatTimeOrEmpty(run.CommittedAt),
+		run.ConflictCommit, run.ConflictBase, files, run.ConflictAsked, run.ResolutionReview, run.ConflictPasses)
 	if err != nil {
 		return fmt.Errorf("upsert step %d of task %s: %w", run.Number, run.TaskID, err)
 	}
@@ -88,10 +101,13 @@ func scanStepRun(row scanner) (task.StepRun, error) {
 		createdAt, updatedAt string
 		fallback             string
 		committedAt          string
+		conflictFiles        string
 	)
 	err := row.Scan(&run.TaskID, &run.Number, &status, &reason, &detail, &files, &createdAt, &updatedAt,
 		&run.StartCommit, &run.CommitSHA, &run.CommitSubject,
-		&run.ReviewPass, &run.ReportedPass, &fallback, &committedAt)
+		&run.ReviewPass, &run.ReportedPass, &fallback, &committedAt,
+		&run.ConflictCommit, &run.ConflictBase, &conflictFiles, &run.ConflictAsked, &run.ResolutionReview,
+		&run.ConflictPasses)
 	if err != nil {
 		return task.StepRun{}, fmt.Errorf("scan step: %w", err)
 	}
@@ -119,5 +135,36 @@ func scanStepRun(row scanner) (task.StepRun, error) {
 	if run.CommittedAt, err = parseTimeOrEmpty(committedAt, subject); err != nil {
 		return task.StepRun{}, err
 	}
+	if run.ConflictFiles, err = decodeConflictFiles(conflictFiles); err != nil {
+		return task.StepRun{}, fmt.Errorf("read %s: %w", subject, err)
+	}
 	return run, nil
+}
+
+// encodeConflictFiles writes the paths in conflict as a JSON array, [] when
+// there are none.
+func encodeConflictFiles(files []string) (string, error) {
+	if files == nil {
+		files = []string{}
+	}
+	encoded, err := json.Marshal(files)
+	if err != nil {
+		return "", fmt.Errorf("encode conflict files: %w", err)
+	}
+	return string(encoded), nil
+}
+
+// decodeConflictFiles reads the JSON back; ” and [] are no paths at all.
+func decodeConflictFiles(value string) ([]string, error) {
+	if value == "" {
+		return nil, nil
+	}
+	var files []string
+	if err := json.Unmarshal([]byte(value), &files); err != nil {
+		return nil, fmt.Errorf("decode conflict files: %w", err)
+	}
+	if len(files) == 0 {
+		return nil, nil
+	}
+	return files, nil
 }

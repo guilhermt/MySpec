@@ -146,7 +146,7 @@ func (s *Service) evaluateAgentReview(
 		s.evaluateStepReport(ctx, t, step, run.ReviewPass)
 		return
 	}
-	if _, diverged := s.divergences.Get(t.ID); diverged {
+	if s.slotDiverged(t.ID, stepSlot(step.Number)) {
 		return
 	}
 	if snap.Total == 0 {
@@ -177,11 +177,11 @@ func (s *Service) evaluateStepReport(ctx context.Context, t task.Task, step task
 	facts := divergence.Facts{Pass: pass, Path: stepReportName(step.Number, pass)}
 	switch res.Resolution {
 	case prreport.ResolutionFound:
-		if err := s.divergences.Clear(ctx, t.ID, reportKinds...); err != nil {
+		if err := s.clearSlot(ctx, t.ID, stepSlot(step.Number), reportKinds...); err != nil {
 			s.log.Error("clear divergence failed", "task", t.ID, "step", step.Number, "error", err)
 			return
 		}
-		if _, diverged := s.divergences.Get(t.ID); diverged {
+		if s.slotDiverged(t.ID, stepSlot(step.Number)) {
 			return
 		}
 		s.actOnStepReport(ctx, t, step, res.Report)
@@ -230,7 +230,7 @@ func (s *Service) askStepReportAgain(ctx context.Context, d divergence.Divergenc
 	if _, err := s.tasks.SetStepPass(ctx, d.ItemID, step.Number, pass); err != nil {
 		return err
 	}
-	if err := s.divergences.Clear(ctx, d.ItemID, reportKinds...); err != nil {
+	if err := s.clearSlot(ctx, d.ItemID, stepSlot(step.Number), reportKinds...); err != nil {
 		return err
 	}
 	message := session.AppMessage{
@@ -401,7 +401,7 @@ func (s *Service) ReviewStepMyself(ctx context.Context, id string) error {
 		return err
 	}
 	// The pass under way is cut short: no report is owed any more.
-	if err := s.divergences.Clear(ctx, id, reportKinds...); err != nil {
+	if err := s.clearSlot(ctx, id, stepSlot(step.Number), reportKinds...); err != nil {
 		return err
 	}
 	key := stepReviewKey(id, step.Number)

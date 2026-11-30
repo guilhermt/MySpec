@@ -377,6 +377,11 @@ func (m *memSessions) info(id string) (session.TaskInfo, bool) {
 	return t, ok
 }
 
+// ForgetItem forgets every worktree of an item, as Forget of its own does.
+func (m *memWatch) ForgetItem(itemID string) {
+	m.Forget(review.ItemKey(itemID))
+}
+
 // recorded returns the calls the fake took, in order.
 func (m *memSessions) recorded() []string {
 	m.mu.Lock()
@@ -747,15 +752,27 @@ func (m *memDivergenceStore) PutDivergence(_ context.Context, row divergence.Row
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.rows[row.ItemID] = row
+	m.rows[row.ItemID+"|"+row.Stage] = row
 	return nil
 }
 
-func (m *memDivergenceStore) DeleteDivergence(_ context.Context, itemID string) error {
+func (m *memDivergenceStore) DeleteDivergence(_ context.Context, itemID, stage string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	delete(m.rows, itemID)
+	delete(m.rows, itemID+"|"+stage)
+	return nil
+}
+
+func (m *memDivergenceStore) DeleteDivergences(_ context.Context, itemID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for key, row := range m.rows {
+		if row.ItemID == itemID {
+			delete(m.rows, key)
+		}
+	}
 	return nil
 }
 
@@ -800,35 +817,35 @@ type memWatch struct {
 
 func newWatch() *memWatch { return &memWatch{tracked: map[string]bool{}} }
 
-func (m *memWatch) Track(itemID string, wt worktree.Worktree, active bool) {
+func (m *memWatch) Track(key review.Key, wt worktree.Worktree, active bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.calls = append(m.calls, "track:"+itemID+":"+filepath.Base(wt.Path)+":"+strconv.FormatBool(active))
-	m.tracked[itemID] = active
+	m.calls = append(m.calls, "track:"+key.Item+":"+filepath.Base(wt.Path)+":"+strconv.FormatBool(active))
+	m.tracked[key.Item] = active
 }
 
-func (m *memWatch) Refresh(itemID string) (review.Snapshot, bool) {
+func (m *memWatch) Refresh(key review.Key) (review.Snapshot, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.calls = append(m.calls, "refresh:"+itemID)
+	m.calls = append(m.calls, "refresh:"+key.Item)
 	return m.snap, m.has
 }
 
-func (m *memWatch) Snapshot(string) (review.Snapshot, bool) {
+func (m *memWatch) Snapshot(review.Key) (review.Snapshot, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	return m.snap, m.has
 }
 
-func (m *memWatch) Forget(itemID string) {
+func (m *memWatch) Forget(key review.Key) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.calls = append(m.calls, "forget:"+itemID)
-	delete(m.tracked, itemID)
+	m.calls = append(m.calls, "forget:"+key.Item)
+	delete(m.tracked, key.Item)
 }
 
 // recorded returns the calls the fake took, in order.

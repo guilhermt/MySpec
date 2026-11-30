@@ -41,6 +41,7 @@ type Store interface {
 	UpdateStage(ctx context.Context, id, stage string, revisiting bool, updatedAt time.Time) error
 	UpdateArtifactVersion(ctx context.Context, id string, version int, updatedAt time.Time) error
 	UpdateArchived(ctx context.Context, id string, archivedAt, updatedAt time.Time) error
+	UpdatePaused(ctx context.Context, id string, pausedAt, updatedAt time.Time) error
 	UpdateModels(ctx context.Context, id string, m Models, updatedAt time.Time) error
 	UpdateReviewModes(ctx context.Context, id string, m ReviewModes, updatedAt time.Time) error
 	UpdateCard(ctx context.Context, taskID string, c Card) error
@@ -494,6 +495,34 @@ func (s *Service) Archive(ctx context.Context, id string) (Task, error) {
 	return t, nil
 }
 
+// SetPaused records when the user paused a task in implementation, which holds
+// every step of it. The zero time clears the pause.
+func (s *Service) SetPaused(ctx context.Context, id string, at time.Time) (Task, error) {
+	t, ok := s.Get(id)
+	if !ok {
+		return Task{}, fmt.Errorf("set paused of task %s: %w", id, ErrNotFound)
+	}
+
+	if !at.IsZero() {
+		at = at.UTC()
+	}
+	t.PausedAt = at
+	t.UpdatedAt = s.now().UTC()
+	if err := s.repo.UpdatePaused(ctx, t.ID, t.PausedAt, t.UpdatedAt); err != nil {
+		return Task{}, err
+	}
+
+	s.mu.Lock()
+	if index := indexOf(s.tasks, id); index >= 0 {
+		s.tasks[index] = t
+	}
+	s.mu.Unlock()
+
+	s.log.Info("task paused set", "task", id, "paused", !at.IsZero())
+	s.changed()
+	return t, nil
+}
+
 // Delete unwatches, removes the artifact folder and the row, of an active task
 // or of one in the history. The caller stops the session of the task first.
 func (s *Service) Delete(ctx context.Context, id string) error {
@@ -817,6 +846,7 @@ func (s *Service) SetStepCommitted(
 	run, err := s.updateStepRun(ctx, id, number, func(run *StepRun) {
 		run.Status = StepDone
 		run.CommitSHA, run.CommitSubject, run.CommittedAt = sha, subject, committedAt
+		run.clearConflict()
 	})
 	if err != nil {
 		return StepRun{}, err
@@ -830,6 +860,72 @@ func (s *Service) SetStepCommitted(
 func (s *Service) SetStepPass(ctx context.Context, id string, number, pass int) (StepRun, error) {
 	return s.updateStepRun(ctx, id, number, func(run *StepRun) {
 		run.ReviewPass = pass
+	})
+}
+
+// StepConflict is what the app records when the commit of a step does not go
+// onto the branch of the task.
+type StepConflict struct {
+	Commit string // the commit of the step that conflicted
+	Base   string // the commit the step had started on
+	Start  string // the tip of the branch of the task, which becomes the new start of the step
+}
+
+// SetStepConflict records that the commit of a step conflicts with the branch
+// of the task: the step goes back to the tip of the branch and its work is
+// applied again, for the implementer to resolve.
+func (s *Service) SetStepConflict(ctx context.Context, id string, number int, c StepConflict) (StepRun, error) {
+	return s.updateStepRun(ctx, id, number, func(run *StepRun) {
+		run.Status = StepConflicted
+		run.ConflictCommit, run.ConflictBase, run.StartCommit = c.Commit, c.Base, c.Start
+		run.ConflictFiles = nil
+		run.ConflictAsked = false
+		run.ResolutionReview = false
+	})
+}
+
+// SetStepConflictFiles records the paths in conflict of a conflicted step.
+func (s *Service) SetStepConflictFiles(ctx context.Context, id string, number int, files []string) (StepRun, error) {
+	return s.updateStepRun(ctx, id, number, func(run *StepRun) {
+		run.ConflictFiles = slices.Clone(files)
+	})
+}
+
+// SetStepConflictAsked records whether the app asked the implementer of a
+// conflicted step to resolve the conflict.
+func (s *Service) SetStepConflictAsked(ctx context.Context, id string, number int, asked bool) (StepRun, error) {
+	return s.updateStepRun(ctx, id, number, func(run *StepRun) {
+		run.ConflictAsked = asked
+	})
+}
+
+// SetStepResolved records that the conflict of a step is resolved: the step
+// goes back to the review. agent says the review is the agent's, whose next
+// pass reviews the resolution. The paths that conflicted stay for that pass.
+func (s *Service) SetStepResolved(ctx context.Context, id string, number int, agent bool) (StepRun, error) {
+	return s.updateStepRun(ctx, id, number, func(run *StepRun) {
+		run.Status = StepStarted
+		run.ConflictCommit, run.ConflictBase = "", ""
+		run.ConflictAsked = false
+		run.ResolutionReview = agent
+	})
+}
+
+// SetStepResolutionAsked records that the pass over a resolution was asked
+// for: it is no longer waiting, and it counts as no round of the review.
+func (s *Service) SetStepResolutionAsked(ctx context.Context, id string, number int) (StepRun, error) {
+	return s.updateStepRun(ctx, id, number, func(run *StepRun) {
+		run.ResolutionReview = false
+		run.ConflictPasses++
+	})
+}
+
+// SetStepResolutionUnasked undoes SetStepResolutionAsked, for a pass whose
+// request did not reach the reviewer.
+func (s *Service) SetStepResolutionUnasked(ctx context.Context, id string, number int) (StepRun, error) {
+	return s.updateStepRun(ctx, id, number, func(run *StepRun) {
+		run.ResolutionReview = true
+		run.ConflictPasses = max(run.ConflictPasses-1, 0)
 	})
 }
 
@@ -869,6 +965,8 @@ func (s *Service) ClearStepReview(ctx context.Context, id string, number int) er
 	if recorded {
 		if _, err := s.updateStepRun(ctx, id, number, func(run *StepRun) {
 			run.ReviewPass, run.ReportedPass, run.Fallback = 0, 0, ""
+			run.clearConflict()
+			run.ConflictPasses = 0
 		}); err != nil {
 			return err
 		}
@@ -1370,6 +1468,7 @@ func cloneStepRuns(runs []StepRun) []StepRun {
 			block := *run.Block
 			run.Block = &block
 		}
+		run.ConflictFiles = slices.Clone(run.ConflictFiles)
 		out[i] = run
 	}
 	return out

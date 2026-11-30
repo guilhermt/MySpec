@@ -738,7 +738,7 @@ func TestReadPlanOrdersACycleAfterTheNumberingProblems(t *testing.T) {
 	}
 }
 
-func TestNextStep(t *testing.T) {
+func TestReadySteps(t *testing.T) {
 	t.Parallel()
 
 	chain := []task.Step{{Number: 1}, {Number: 2, DependsOn: []int{1}}}
@@ -758,20 +758,20 @@ func TestNextStep(t *testing.T) {
 	tests := map[string]struct {
 		steps []task.Step
 		done  []int
-		want  int
+		want  []int
 	}{
-		"a chain with nothing done":      {steps: chain, want: 0},
-		"a chain with the first done":    {steps: chain, done: []int{1}, want: 1},
-		"a graph with nothing done":      {steps: graph, want: 0},
-		"a graph with 1 done":            {steps: graph, done: []int{1}, want: 1},
-		"a graph with 1 and 2 done":      {steps: graph, done: []int{1, 2}, want: 2},
-		"a graph with 1, 2 and 3 done":   {steps: graph, done: []int{1, 2, 3}, want: 3},
-		"a dependency on a later step":   {steps: forward, want: 1},
-		"every step done":                {steps: graph, done: []int{1, 2, 3, 4}, want: -1},
-		"no steps":                       {want: -1},
-		"a cycle among the ones left":    {steps: cycle, done: []int{1}, want: 1},
-		"a step ready beyond a cycle":    {steps: append(slices.Clone(cycle), task.Step{Number: 4}), done: []int{1}, want: 3},
-		"a step ready before the others": {steps: graph, done: []int{2}, want: 0},
+		"a chain with nothing done":      {steps: chain, want: []int{0}},
+		"a chain with the first done":    {steps: chain, done: []int{1}, want: []int{1}},
+		"a graph with nothing done":      {steps: graph, want: []int{0, 1}},
+		"a graph with 1 done":            {steps: graph, done: []int{1}, want: []int{1, 3}},
+		"a graph with 1 and 2 done":      {steps: graph, done: []int{1, 2}, want: []int{2, 3}},
+		"a graph with 1, 2 and 3 done":   {steps: graph, done: []int{1, 2, 3}, want: []int{3}},
+		"a dependency on a later step":   {steps: forward, want: []int{1}},
+		"every step done":                {steps: graph, done: []int{1, 2, 3, 4}},
+		"no steps":                       {},
+		"a cycle among the ones left":    {steps: cycle, done: []int{1}},
+		"a step ready beyond a cycle":    {steps: append(slices.Clone(cycle), task.Step{Number: 4}), done: []int{1}, want: []int{3}},
+		"a step ready before the others": {steps: graph, done: []int{2}, want: []int{0}},
 	}
 
 	for name, tc := range tests {
@@ -779,8 +779,8 @@ func TestNextStep(t *testing.T) {
 			t.Parallel()
 
 			done := func(number int) bool { return slices.Contains(tc.done, number) }
-			if got := task.NextStep(tc.steps, done); got != tc.want {
-				t.Errorf("NextStep() = %d, want %d", got, tc.want)
+			if got := task.ReadySteps(tc.steps, done); !slices.Equal(got, tc.want) {
+				t.Errorf("ReadySteps() = %v, want %v", got, tc.want)
 			}
 		})
 	}

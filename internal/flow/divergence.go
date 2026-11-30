@@ -10,16 +10,87 @@ import (
 
 	"github.com/guilhermt/myspec/internal/divergence"
 	"github.com/guilhermt/myspec/internal/prompts"
+	"github.com/guilhermt/myspec/internal/review"
 	"github.com/guilhermt/myspec/internal/session"
 	"github.com/guilhermt/myspec/internal/task"
 )
 
 // Divergences is what the flow needs from internal/divergence.
 type Divergences interface {
-	Get(itemID string) (divergence.Divergence, bool)
+	Get(itemID, stage string) (divergence.Divergence, bool)
+	List(itemID string) []divergence.Divergence
 	Open(ctx context.Context, d divergence.Divergence) (bool, error)
-	Clear(ctx context.Context, itemID string, kinds ...divergence.Kind) error
+	Clear(ctx context.Context, itemID, stage string, kinds ...divergence.Kind) error
+	ClearItem(ctx context.Context, itemID string) error
 	Forget(itemID string)
+}
+
+// prSlot is the slot of the PR stage: its three conversations together.
+const prSlot = session.PRStage
+
+// slotOf is the part of the task a divergence belongs to: one step, its
+// implementer and its reviewer together, or the PR stage, with its three
+// conversations. A slot has one divergence open at most.
+func slotOf(stage string) string {
+	if number, ok := session.ParseStepReviewStage(stage); ok {
+		return stepSlot(number)
+	}
+	if isPRStage(stage) {
+		return prSlot
+	}
+	return stage
+}
+
+// stepSlot is the slot of a step.
+func stepSlot(number int) string { return session.StepStage(number) }
+
+// slotStages are the conversations that share a slot.
+func slotStages(slot string) []string {
+	if slot == prSlot {
+		return []string{session.PRStage, session.PRReviewStage, session.PRFixStage}
+	}
+	if number, ok := session.ParseStepStage(slot); ok {
+		return []string{session.StepStage(number), session.StepReviewStage(number)}
+	}
+	return []string{slot}
+}
+
+// divergenceOfSlot is the divergence open in a slot, whichever of its
+// conversations it belongs to.
+func (s *Service) divergenceOfSlot(id, slot string) (divergence.Divergence, bool) {
+	for _, d := range s.divergences.List(id) {
+		if slotOf(d.Stage) == slot {
+			return d, true
+		}
+	}
+	return divergence.Divergence{}, false
+}
+
+// slotDiverged says whether a slot has a divergence open.
+func (s *Service) slotDiverged(id, slot string) bool {
+	_, ok := s.divergenceOfSlot(id, slot)
+	return ok
+}
+
+// clearSlot ends the divergence of a slot, of whichever of its conversations
+// it is; with kinds, only when it is one of them.
+func (s *Service) clearSlot(ctx context.Context, id, slot string, kinds ...divergence.Kind) error {
+	for _, stage := range slotStages(slot) {
+		if err := s.divergences.Clear(ctx, id, stage, kinds...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// taskDivergence is the divergence the user acts on: the oldest the task has
+// open.
+func (s *Service) taskDivergence(id string) (divergence.Divergence, bool) {
+	list := s.divergences.List(id)
+	if len(list) == 0 {
+		return divergence.Divergence{}, false
+	}
+	return list[0], true
 }
 
 // The ways the flow refuses to act on a divergence.
@@ -43,11 +114,19 @@ const reportUnreadablePrefix = "The report can't be read: "
 const draftUnreadablePrefix = "The draft can't be read: "
 
 // diverge opens the divergence of a task in the conversation stage and, when it
-// is new, marks it there. A task has one divergence at most: this one replaces
-// the one it had.
+// is new, marks it there. A slot has one divergence at most: this one replaces
+// the one the other conversations of its slot had.
 func (s *Service) diverge(
 	ctx context.Context, t task.Task, stage string, kind divergence.Kind, facts divergence.Facts,
 ) {
+	for _, other := range slotStages(slotOf(stage)) {
+		if other == stage {
+			continue
+		}
+		if err := s.divergences.Clear(ctx, t.ID, other); err != nil {
+			s.log.Error("clear divergence failed", "task", t.ID, "stage", other, "error", err)
+		}
+	}
 	d := divergence.Divergence{ItemID: t.ID, Stage: stage, Kind: kind, Facts: facts}
 	opened, err := s.divergences.Open(ctx, d)
 	if err != nil {
@@ -73,12 +152,12 @@ func (s *Service) reopen(ctx context.Context, d divergence.Divergence) {
 // what the user asks for after sorting a divergence out by hand. It returns at
 // once.
 func (s *Service) CheckAgain(ctx context.Context, id string) error {
-	d, ok := s.divergences.Get(id)
+	d, ok := s.taskDivergence(id)
 	if !ok {
 		return fmt.Errorf("check task %s again: %w", id, ErrNoDivergence)
 	}
 	if _, ok := s.worktrees.Get(id); ok {
-		s.review.Refresh(id)
+		s.review.Refresh(review.ItemKey(id))
 	}
 	if t, ok := s.tasks.Get(id); ok && t.Stage == task.StagePR {
 		if d.Kind == divergence.KindPushRejected && d.Stage == session.PRReviewStage {
@@ -127,7 +206,7 @@ func (s *Service) AskAgain(ctx context.Context, id string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	d, ok := s.divergences.Get(id)
+	d, ok := s.taskDivergence(id)
 	if !ok {
 		return fmt.Errorf("ask again in task %s: %w", id, ErrNoDivergence)
 	}
@@ -159,7 +238,7 @@ func (s *Service) Adopt(ctx context.Context, id, choice string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	d, ok := s.divergences.Get(id)
+	d, ok := s.taskDivergence(id)
 	if !ok {
 		return fmt.Errorf("adopt in task %s: %w", id, ErrNoDivergence)
 	}
@@ -189,7 +268,7 @@ func (s *Service) askDraftAgain(ctx context.Context, d divergence.Divergence) er
 	if _, err := s.readySession(ctx, key); err != nil {
 		return fmt.Errorf("ask again about the draft of task %s: %w", d.ItemID, err)
 	}
-	if err := s.divergences.Clear(ctx, d.ItemID, prDraftKinds...); err != nil {
+	if err := s.clearSlot(ctx, d.ItemID, prSlot, prDraftKinds...); err != nil {
 		return err
 	}
 	message := session.AppMessage{Kind: session.AppAgain, Text: draftAgainMessage(t.DraftPath(), d.Facts.Reason)}
@@ -274,7 +353,7 @@ func (s *Service) askPRCommitAgain(ctx context.Context, d divergence.Divergence)
 	}
 	files := d.Facts.Files
 	if !d.Facts.All {
-		snap, read := s.review.Snapshot(d.ItemID)
+		snap, read := s.review.Snapshot(review.ItemKey(d.ItemID))
 		if !read || snap.Err != "" || !snap.Ready() {
 			return fmt.Errorf("ask again about the commit of task %s: %w", d.ItemID, ErrStepNotReady)
 		}
@@ -292,7 +371,7 @@ func (s *Service) askPRCommitAgain(ctx context.Context, d divergence.Divergence)
 	if _, err := s.tasks.SetPRRun(ctx, d.ItemID, task.PRCommitting, nil); err != nil {
 		return err
 	}
-	if err := s.divergences.Clear(ctx, d.ItemID, divergence.KindCommitMissing); err != nil {
+	if err := s.clearSlot(ctx, d.ItemID, prSlot, divergence.KindCommitMissing); err != nil {
 		s.backToReview(ctx, d.ItemID)
 		return err
 	}

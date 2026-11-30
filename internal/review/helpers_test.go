@@ -117,8 +117,8 @@ func (f *fixture) otherTask(t *testing.T, name string) (string, worktree.Worktre
 func (f *fixture) track(t *testing.T) {
 	t.Helper()
 
-	f.svc.Track(taskID, f.wt, true)
-	if _, ok := f.svc.Snapshot(taskID); !ok {
+	f.svc.Track(review.ItemKey(taskID), f.wt, true)
+	if _, ok := f.svc.Snapshot(review.ItemKey(taskID)); !ok {
 		t.Fatal("Snapshot() found nothing, want the reading Track does at once")
 	}
 	f.drain()
@@ -138,9 +138,18 @@ func (f *fixture) waitForTask(
 ) review.Snapshot {
 	t.Helper()
 
+	return f.waitForKey(t, review.ItemKey(id), what, ok)
+}
+
+// waitForKey is waitFor over any worktree the fixture tracks.
+func (f *fixture) waitForKey(
+	t *testing.T, key review.Key, what string, ok func(review.Snapshot) bool,
+) review.Snapshot {
+	t.Helper()
+
 	deadline := time.Now().Add(waitTimeout)
 	for {
-		snap, found := f.svc.Snapshot(id)
+		snap, found := f.svc.Snapshot(key)
 		if found && ok(snap) {
 			return snap
 		}
@@ -165,11 +174,11 @@ func (f *fixture) waitChange(t *testing.T, what string, ok func(review.Snapshot)
 		case id := <-f.changes:
 			// The reading behind a report is stored before it, so the snapshot
 			// is at least as new as the change just received.
-			if snap, found := f.svc.Snapshot(taskID); id == taskID && found && ok(snap) {
+			if snap, found := f.svc.Snapshot(review.ItemKey(taskID)); id == taskID && found && ok(snap) {
 				return snap
 			}
 		case <-deadline:
-			snap, _ := f.svc.Snapshot(taskID)
+			snap, _ := f.svc.Snapshot(review.ItemKey(taskID))
 			t.Fatalf("no change was reported with a reading that %s, it is %+v", what, snap)
 		}
 	}

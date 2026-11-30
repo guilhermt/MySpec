@@ -360,7 +360,7 @@ func TestAskingForTheCommitAgainNeedsTheStepReadyWhenTheUserReviewsIt(t *testing
 	// The user unstaged a file in the meantime.
 	f.reviews.setSnapshot(staged(2, 3))
 	wantErrIs(t, f.service.AskAgain(t.Context(), "task-1"), flow.ErrStepNotReady)
-	if _, ok := f.divergences.Get("task-1"); !ok {
+	if _, ok := f.openDivergence(); !ok {
 		t.Error("the divergence ended, want it kept for a refused request")
 	}
 }
@@ -379,7 +379,7 @@ func TestAFailedAskAgainForTheCommitKeepsTheDivergence(t *testing.T) {
 
 	f.sessions.failWith(errStart)
 	wantErrIs(t, f.service.AskAgain(t.Context(), "task-1"), errStart)
-	if _, ok := f.divergences.Get("task-1"); !ok {
+	if _, ok := f.openDivergence(); !ok {
 		t.Error("the divergence ended, want it back after the failed send")
 	}
 	f.waitStep(t, "task-1", 1, flow.StepDiverged)

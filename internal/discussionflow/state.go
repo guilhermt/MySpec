@@ -115,7 +115,7 @@ func (s *Service) State(id string) (State, bool) {
 	}
 	running := maps.Clone(l.running)
 	s.mu.Unlock()
-	if d, has := s.divergences.Get(id); has {
+	if d, has := s.divergences.Get(id, session.DiscussionStage); has {
 		state.Divergence = &d
 	}
 

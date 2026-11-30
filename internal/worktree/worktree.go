@@ -28,12 +28,13 @@ const (
 // Worktree is a worktree the app created.
 type Worktree struct {
 	TaskID string
+	Step   int // 0 for the worktree of the item; n for the place of step n of a task
 	// RepoPath is the clone git runs in for it: where it was added, or where
 	// the repository was moved since.
 	RepoPath  string
 	Path      string // absolute
-	Branch    string // the task name; "" for a worktree on a detached HEAD
-	Base      string // the ref the branch was created from, e.g. origin/dev
+	Branch    string // the task name, or StepDirName for a step; "" for a worktree on a detached HEAD
+	Base      string // the ref the branch was created from, e.g. origin/dev, or the branch of the task for a step
 	CreatedAt time.Time
 }
 
@@ -41,7 +42,7 @@ type Worktree struct {
 type Store interface {
 	ListByTasks(ctx context.Context, itemIDs []string) ([]Worktree, error)
 	Insert(ctx context.Context, wt Worktree) error
-	Delete(ctx context.Context, taskID string) error
+	Delete(ctx context.Context, itemID string, step int) error
 }
 
 // Phase is what Ensure is doing, for the interface to show while it runs.
@@ -93,7 +94,20 @@ var (
 	ErrBranchExists = errors.New("worktree: branch already exists")
 	ErrNoHeadBranch = errors.New("worktree: the head branch does not exist on origin")
 	ErrDirty        = errors.New("worktree: the worktree has changes")
+	// ErrNoTaskWorktree: the place of a step is made from the branch of the
+	// task, which has no worktree yet.
+	ErrNoTaskWorktree = errors.New("worktree: the task has no worktree yet")
+	// ErrConflict: the commit of a step conflicts with the branch of the task.
+	ErrConflict = errors.New("worktree: the commit of the step conflicts with the branch of the task")
 )
+
+// StepDirName is the folder and the branch of the place of a step, the
+// worktree it runs in. A task name never holds an underscore (task.namePattern),
+// so it never collides with the folder or the branch of another task, and
+// ReviewDirName, "pr_" and a number, is never a StepDirName.
+func StepDirName(taskName string, number int) string {
+	return taskName + "_step-" + strconv.Itoa(number)
+}
 
 // ReviewDirName is the folder the worktree of the review of a pull request
 // lives in. A task name never holds an underscore, so it never collides with

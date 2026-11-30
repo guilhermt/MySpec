@@ -235,7 +235,7 @@ func TestADivergenceEndsWithTheReview(t *testing.T) {
 	if _, err := f.service.Delete(t.Context(), id); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
-	if _, ok := f.divergences.Get(id); ok {
+	if _, ok := f.divergences.Get(id, session.ReviewStage); ok {
 		t.Error("the divergence outlived the review")
 	}
 }

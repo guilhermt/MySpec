@@ -22,7 +22,7 @@ func (a *App) itemState(k session.Key) (string, error) {
 	if t, ok := a.tasks.Get(k.TaskID); ok {
 		in := selfcontext.TaskInput{
 			Task: t, Stage: k.Stage, Artifacts: a.taskArtifacts(t.ID), Steps: a.flow.Steps(t.ID),
-			Sessions: summaries, Divergence: a.divergenceOf(t.ID), Now: now,
+			Sessions: summaries, Divergences: a.divergences.List(t.ID), Now: now,
 		}
 		if repo, registered := a.repositories.Get(t.RepositoryID); registered {
 			in.Repository = repo.FullName()

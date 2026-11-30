@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/guilhermt/myspec/internal/review"
+
 	"github.com/guilhermt/myspec/internal/gh"
 	"github.com/guilhermt/myspec/internal/models"
 	"github.com/guilhermt/myspec/internal/prompts"
@@ -80,13 +82,13 @@ func (s *Service) leaveFixes(
 	if err := s.setPhase(ctx, stored.ID, prreview.PhaseNone); err != nil {
 		return err
 	}
-	s.watch.Forget(stored.ID)
+	s.watch.Forget(review.ItemKey(stored.ID))
 	stored.Phase = prreview.PhaseNone
 	if _, err := s.requestPass(ctx, stored, repo, wt, detail, instructions, false); err != nil {
 		if backErr := s.setPhase(ctx, stored.ID, prreview.PhaseApplying); backErr != nil {
 			s.log.Error("record review phase failed", "review", stored.ID, "error", backErr)
 		}
-		s.watch.Track(stored.ID, wt, true)
+		s.watch.Track(review.ItemKey(stored.ID), wt, true)
 		return err
 	}
 	return nil

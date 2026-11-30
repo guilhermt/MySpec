@@ -37,7 +37,7 @@ func (s *Service) diverge(ctx context.Context, id string, kind divergence.Kind, 
 // clearDivergence ends the divergence of a discussion, only when it is one of
 // kinds if any are given.
 func (s *Service) clearDivergence(ctx context.Context, id string, kinds ...divergence.Kind) {
-	if err := s.divergences.Clear(ctx, id, kinds...); err != nil {
+	if err := s.divergences.Clear(ctx, id, session.DiscussionStage, kinds...); err != nil {
 		s.log.Error("clear divergence failed", "discussion", id, "error", err)
 	}
 }
@@ -45,7 +45,7 @@ func (s *Service) clearDivergence(ctx context.Context, id string, kinds ...diver
 // CheckAgain reads the drafts of a discussion again, which is what the user
 // asks for after fixing them by hand. It returns at once.
 func (s *Service) CheckAgain(_ context.Context, id string) error {
-	if _, ok := s.divergences.Get(id); !ok {
+	if _, ok := s.divergences.Get(id, session.DiscussionStage); !ok {
 		return fmt.Errorf("check discussion %s again: %w", id, ErrNoDivergence)
 	}
 	s.Check(id)
@@ -60,7 +60,7 @@ func (s *Service) AskAgain(ctx context.Context, id string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	d, ok := s.divergences.Get(id)
+	d, ok := s.divergences.Get(id, session.DiscussionStage)
 	if !ok {
 		return fmt.Errorf("ask discussion %s again: %w", id, ErrNoDivergence)
 	}
@@ -71,7 +71,7 @@ func (s *Service) AskAgain(ctx context.Context, id string) error {
 	if !ok {
 		return fmt.Errorf("ask discussion %s again: %w", id, discussion.ErrNotFound)
 	}
-	if err := s.divergences.Clear(ctx, id, divergence.KindDraftsUnreadable); err != nil {
+	if err := s.divergences.Clear(ctx, id, session.DiscussionStage, divergence.KindDraftsUnreadable); err != nil {
 		return err
 	}
 	message := session.AppMessage{

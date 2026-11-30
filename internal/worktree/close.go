@@ -27,7 +27,7 @@ func (s *Service) Close(ctx context.Context, wt Worktree, base string, policy Br
 	result.Branch = s.closeBranch(ctx, wt, base, policy)
 	result.Base, result.BaseCommits = s.closeBase(ctx, wt.RepoPath, base)
 
-	if err := s.store.Delete(ctx, wt.TaskID); err != nil {
+	if err := s.store.Delete(ctx, wt.TaskID, wt.Step); err != nil {
 		s.log.Error("delete worktree record failed", "task", wt.TaskID, "path", wt.Path, "error", err)
 	}
 	s.forget(wt)
@@ -259,7 +259,7 @@ func (s *Service) purge(ctx context.Context, wt Worktree) (Leftover, bool) {
 
 	// The record goes whatever git managed to do: the task is going away, and a
 	// record of a worktree nobody owns would only be in the way.
-	if err := s.store.Delete(ctx, wt.TaskID); err != nil {
+	if err := s.store.Delete(ctx, wt.TaskID, wt.Step); err != nil {
 		s.log.Error("delete worktree record failed", "task", wt.TaskID, "path", wt.Path, "error", err)
 	}
 	s.forget(wt)

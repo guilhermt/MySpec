@@ -1,11 +1,13 @@
 package worktree
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -30,6 +32,13 @@ type Deps struct {
 	Now     func() time.Time // defaults to time.Now
 }
 
+// key is what a worktree is registered by: its item and its step, 0 for the
+// worktree of the item itself.
+type key struct {
+	item string
+	step int
+}
+
 // Service is the registry of the worktrees of the items and the policy of
 // their life cycle. Git runs one command at a time per repository.
 type Service struct {
@@ -40,7 +49,7 @@ type Service struct {
 	now     func() time.Time
 
 	mu     sync.Mutex
-	items  map[string]Worktree    // by item id
+	items  map[key]Worktree       // by item id and step
 	repoMu map[string]*sync.Mutex // by repository path
 }
 
@@ -60,7 +69,7 @@ func New(deps Deps) *Service {
 		dataDir: deps.DataDir,
 		log:     log,
 		now:     now,
-		items:   map[string]Worktree{},
+		items:   map[key]Worktree{},
 		repoMu:  map[string]*sync.Mutex{},
 	}
 }
@@ -73,9 +82,9 @@ func (s *Service) Sync(ctx context.Context, itemIDs []string) error {
 		return fmt.Errorf("list worktrees: %w", err)
 	}
 
-	items := make(map[string]Worktree, len(itemIDs))
+	items := make(map[key]Worktree, len(list))
 	for _, wt := range list {
-		items[wt.TaskID] = wt
+		items[key{wt.TaskID, wt.Step}] = wt
 	}
 
 	s.mu.Lock()
@@ -89,8 +98,32 @@ func (s *Service) Get(itemID string) (Worktree, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	wt, ok := s.items[itemID]
+	wt, ok := s.items[key{item: itemID}]
 	return wt, ok
+}
+
+// GetStep is the registered place of step number of a task, number from 1.
+func (s *Service) GetStep(itemID string, number int) (Worktree, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	wt, ok := s.items[key{itemID, number}]
+	return wt, ok
+}
+
+// Steps are the registered places of the steps of an item, by step.
+func (s *Service) Steps(itemID string) []Worktree {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var list []Worktree
+	for k, wt := range s.items {
+		if k.item == itemID && k.step > 0 {
+			list = append(list, wt)
+		}
+	}
+	slices.SortFunc(list, func(a, b Worktree) int { return cmp.Compare(a.Step, b.Step) })
+	return list
 }
 
 // Ensure returns the worktree of a task, creating it when the task has none.
@@ -491,7 +524,7 @@ func (s *Service) discard(ctx context.Context, wt Worktree) error {
 		}
 	}
 
-	if err := s.store.Delete(ctx, wt.TaskID); err != nil {
+	if err := s.store.Delete(ctx, wt.TaskID, wt.Step); err != nil {
 		return fmt.Errorf("delete worktree %s: %w", wt.Path, err)
 	}
 	s.forget(wt)
@@ -531,14 +564,14 @@ func (s *Service) base(ctx context.Context, repoPath string) (string, error) {
 func (s *Service) remember(wt Worktree) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.items[wt.TaskID] = wt
+	s.items[key{wt.TaskID, wt.Step}] = wt
 }
 
 // forget takes a worktree out of the cache.
 func (s *Service) forget(wt Worktree) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.items, wt.TaskID)
+	delete(s.items, key{wt.TaskID, wt.Step})
 }
 
 // lockRepo holds the mutex of a repository, so that two tasks never run git in

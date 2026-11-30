@@ -15,7 +15,7 @@ type WorktreesRepo struct{ db *sql.DB }
 
 // worktreeColumns is the column list every worktree query selects, in scan
 // order.
-const worktreeColumns = `item_id, repo_path, path, branch, base, created_at`
+const worktreeColumns = `item_id, step, repo_path, path, branch, base, created_at`
 
 // ListByTasks returns the worktrees registered for the given tasks. An empty
 // list of tasks asks the database nothing.
@@ -32,7 +32,7 @@ func (r *WorktreesRepo) ListByTasks(ctx context.Context, taskIDs []string) ([]wo
 	// ids themselves travel as arguments.
 	//nolint:gosec // G202: the concatenated text is a placeholder list, not data
 	query := `SELECT ` + worktreeColumns + ` FROM worktrees WHERE item_id IN (?` +
-		strings.Repeat(", ?", len(taskIDs)-1) + `) ORDER BY item_id`
+		strings.Repeat(", ?", len(taskIDs)-1) + `) ORDER BY item_id, step`
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -56,9 +56,9 @@ func (r *WorktreesRepo) ListByTasks(ctx context.Context, taskIDs []string) ([]wo
 
 // Insert stores a new worktree.
 func (r *WorktreesRepo) Insert(ctx context.Context, wt worktree.Worktree) error {
-	const stmt = `INSERT INTO worktrees (` + worktreeColumns + `) VALUES (?, ?, ?, ?, ?, ?)`
+	const stmt = `INSERT INTO worktrees (` + worktreeColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?)`
 
-	_, err := r.db.ExecContext(ctx, stmt, wt.TaskID, wt.RepoPath, wt.Path, wt.Branch, wt.Base,
+	_, err := r.db.ExecContext(ctx, stmt, wt.TaskID, wt.Step, wt.RepoPath, wt.Path, wt.Branch, wt.Base,
 		formatTime(wt.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("insert worktree %s: %w", wt.Path, err)
@@ -66,12 +66,13 @@ func (r *WorktreesRepo) Insert(ctx context.Context, wt worktree.Worktree) error 
 	return nil
 }
 
-// Delete removes the worktree of a task. A missing row is not an error.
-func (r *WorktreesRepo) Delete(ctx context.Context, taskID string) error {
-	const stmt = `DELETE FROM worktrees WHERE item_id = ?`
+// Delete removes the worktree of an item, or the place of one of its steps. A
+// missing row is not an error.
+func (r *WorktreesRepo) Delete(ctx context.Context, itemID string, step int) error {
+	const stmt = `DELETE FROM worktrees WHERE item_id = ? AND step = ?`
 
-	if _, err := r.db.ExecContext(ctx, stmt, taskID); err != nil {
-		return fmt.Errorf("delete worktree of task %s: %w", taskID, err)
+	if _, err := r.db.ExecContext(ctx, stmt, itemID, step); err != nil {
+		return fmt.Errorf("delete worktree of %s step %d: %w", itemID, step, err)
 	}
 	return nil
 }
@@ -81,7 +82,7 @@ func scanWorktree(row scanner) (worktree.Worktree, error) {
 		wt        worktree.Worktree
 		createdAt string
 	)
-	if err := row.Scan(&wt.TaskID, &wt.RepoPath, &wt.Path, &wt.Branch, &wt.Base, &createdAt); err != nil {
+	if err := row.Scan(&wt.TaskID, &wt.Step, &wt.RepoPath, &wt.Path, &wt.Branch, &wt.Base, &createdAt); err != nil {
 		return worktree.Worktree{}, fmt.Errorf("scan worktree: %w", err)
 	}
 

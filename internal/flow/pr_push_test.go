@@ -134,7 +134,7 @@ func TestCheckingAgainAfterARefusedPushTriesItOnce(t *testing.T) {
 
 	waitFor(t, "the push", func() bool { return len(f.worktrees.pushed()) == 1 })
 	waitFor(t, "the divergence to end", func() bool {
-		_, ok := f.divergences.Get("task-1")
+		_, ok := f.openDivergence()
 		return !ok
 	})
 }

@@ -17,6 +17,17 @@ const reviewDebounce = 200 * time.Millisecond
 // readTimeout bounds one reading, which runs on the watcher's goroutine.
 const readTimeout = 30 * time.Second
 
+// Key is what a worktree under review is known by: its item and its step, 0
+// for the worktree of the item itself.
+type Key struct {
+	Item string
+	Step int
+}
+
+// ItemKey is the key of the worktree of an item, the one that is not the place
+// of a step.
+func ItemKey(id string) Key { return Key{Item: id} }
+
 // File is one changed path of a worktree under review.
 type File struct {
 	Path    string

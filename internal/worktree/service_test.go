@@ -767,3 +767,77 @@ func TestRemoveOfADetachedWorktreeLeavesEveryBranchWhereItIs(t *testing.T) {
 		t.Errorf("registry has %d worktrees, want none", len(got))
 	}
 }
+
+func TestTheRegistryKeepsTheWorktreeOfATaskApartFromThePlacesOfItsSteps(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, true)
+
+	item := f.ensure(t)
+	places := []worktree.Worktree{
+		{TaskID: f.task.ID, Step: 3, Path: "/data/step-3", Branch: worktree.StepDirName(f.task.Name, 3), Base: item.Branch},
+		{TaskID: f.task.ID, Step: 2, Path: "/data/step-2", Branch: worktree.StepDirName(f.task.Name, 2), Base: item.Branch},
+		{TaskID: "task-2", Step: 1, Path: "/data/other-step-1"},
+	}
+	for _, place := range places {
+		if err := f.store.Insert(t.Context(), place); err != nil {
+			t.Fatalf("Insert(%s) = %v, want nil", place.Path, err)
+		}
+	}
+	if err := f.svc.Sync(t.Context(), []string{f.task.ID, "task-2"}); err != nil {
+		t.Fatalf("Sync() = %v, want nil", err)
+	}
+
+	if got, ok := f.svc.Get(f.task.ID); !ok || got.Step != 0 || got.Path != item.Path {
+		t.Errorf("Get() = %+v, %v, want the worktree of the task", got, ok)
+	}
+	if got, ok := f.svc.GetStep(f.task.ID, 2); !ok || got.Path != "/data/step-2" {
+		t.Errorf("GetStep(2) = %+v, %v, want the place of step 2", got, ok)
+	}
+	if _, ok := f.svc.GetStep(f.task.ID, 1); ok {
+		t.Error("GetStep(1) = true, want no place for a step that has none")
+	}
+	if _, ok := f.svc.Get("task-2"); ok {
+		t.Error("Get(task-2) = true, want a task with places only to have no worktree of its own")
+	}
+
+	steps := f.svc.Steps(f.task.ID)
+	paths := make([]string, 0, len(steps))
+	for _, place := range steps {
+		paths = append(paths, place.Path)
+	}
+	if diff := cmp.Diff([]string{"/data/step-2", "/data/step-3"}, paths); diff != "" {
+		t.Errorf("Steps() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestRemovingTheWorktreeOfATaskLeavesTheRowOfAStepAlone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, true)
+
+	item := f.ensure(t)
+	place := worktree.Worktree{TaskID: f.task.ID, Step: 1, Path: "/data/step-1"}
+	if err := f.store.Insert(t.Context(), place); err != nil {
+		t.Fatalf("Insert() = %v, want nil", err)
+	}
+
+	if err := f.svc.Remove(t.Context(), f.task.ID); err != nil {
+		t.Fatalf("Remove() = %v, want nil", err)
+	}
+	if got := f.store.all(); len(got) != 1 || got[0].Step != 1 {
+		t.Errorf("registry = %+v, want only the row of step 1 to be left", got)
+	}
+	if _, ok := f.svc.Get(item.TaskID); ok {
+		t.Error("Get() = true after Remove, want the worktree of the task gone")
+	}
+}
+
+func TestStepDirNameNeverCollidesWithAReviewOrATask(t *testing.T) {
+	t.Parallel()
+
+	if got, want := worktree.StepDirName("login-screen", 3), "login-screen_step-3"; got != want {
+		t.Errorf("StepDirName() = %q, want %q", got, want)
+	}
+	if worktree.StepDirName("pr", 12) == worktree.ReviewDirName(12) {
+		t.Error("StepDirName() is a ReviewDirName, want them apart")
+	}
+}

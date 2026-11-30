@@ -108,7 +108,7 @@ func (s *Service) State(id string) (State, bool) {
 	}
 	s.mu.Unlock()
 
-	if d, has := s.divergences.Get(id); has {
+	if d, has := s.divergences.Get(id, session.ReviewStage); has {
 		state.Divergence = &d
 	}
 	if wt, found := s.worktrees.Get(id); found {
@@ -117,7 +117,7 @@ func (s *Service) State(id string) (State, bool) {
 	last := lastPass(passes)
 	snap, watched := review.Snapshot{}, false
 	if stored.Mode == prreview.ModeApply {
-		if read, has := s.watch.Snapshot(id); has {
+		if read, has := s.watch.Snapshot(review.ItemKey(id)); has {
 			snap, watched = read, true
 			state.Watch = &read
 		}
