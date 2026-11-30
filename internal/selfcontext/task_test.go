@@ -1,6 +1,7 @@
 package selfcontext_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -65,12 +66,12 @@ func TestTheStateOfATaskInImplementationTellsTheStepsAndTheDivergence(t *testing
 		"Task: login · Structured",
 		"Repository: acme/app",
 		"This conversation: Reviewer of step 2 (step_review:2) · its step is done",
-		"Stage: Implementation · step 3 of 4",
+		"Stage: Implementation · 2 of 4 steps committed · 1 active (step 3)",
 		"Documents: PRD /tasks/t1/PRD.md; Tech spec /tasks/t1/tech-spec.md; Plan /tasks/t1/steps (4 steps)",
 		"Steps:",
 		"- 1 · Models · Done · abc1234 Add the models",
 		"- 2 · Service · Done · bcd2345 Add the service",
-		"- 3 · Wiring · Implementing · current · review Agent",
+		"- 3 · Wiring · Implementing · active · review Agent",
 		"- 4 · Docs · Not started",
 		"Worktree: /wt/login · branch feature/login · base origin/main",
 		"Conversations: Reviewer of step 2 · idle · this conversation; Implementer of step 3 · working",
@@ -185,7 +186,7 @@ func TestTheRelationOfAConversationToTheTaskFollowsItsStage(t *testing.T) {
 	}
 }
 
-func TestTheStateMarksAsCurrentTheStepTheDependencyGraphRunsNext(t *testing.T) {
+func TestTheStateMarksAsActiveTheStepTheDependencyGraphRunsNext(t *testing.T) {
 	t.Parallel()
 
 	got := selfcontext.Task(selfcontext.TaskInput{
@@ -205,16 +206,76 @@ func TestTheStateMarksAsCurrentTheStepTheDependencyGraphRunsNext(t *testing.T) {
 	want := stateOf(
 		headerOf("task"),
 		"Task: login · Structured",
-		"This conversation: Implementer of step 2 (step:2) · its step is the current one",
-		"Stage: Implementation · step 2 of 2",
+		"This conversation: Implementer of step 2 (step:2) · its step is active",
+		"Stage: Implementation · 0 of 2 steps committed · 1 active (step 2)",
 		"Documents: Plan /tasks/t1/steps (2 steps)",
 		"Steps:",
 		"- 1 · Wiring · Not started",
-		"- 2 · Models · Implementing · current · review Agent",
+		"- 2 · Models · Implementing · active · review Agent",
 		"Conversations: Implementer of step 2 · working · this conversation",
 		"Divergence: none",
 	)
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("state mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestTheStateOfATaskWithTwoActiveStepsTellsThePlaceOfTheConversation(t *testing.T) {
+	t.Parallel()
+
+	steps := []flow.StepState{
+		{Step: task.Step{Number: 1, Title: "Models"}, Status: flow.StepDone, CommitSHA: "abc1234def", CommitSubject: "Add the models"},
+		{
+			Step: task.Step{Number: 2, Title: "Service"}, Status: flow.StepImplementing, ReviewMode: reviewmode.Agent,
+			WorktreePath: "/wt/login-step-2", Branch: "login-step-2",
+		},
+		{
+			Step: task.Step{Number: 3, Title: "Wiring"}, Status: flow.StepResolvingConflict, ReviewMode: reviewmode.Manual,
+			WorktreePath: "/wt/login-step-3", Branch: "login-step-3", Conflicts: []string{"a.go", "b.go"},
+		},
+		{Step: task.Step{Number: 4, Title: "Docs"}, Status: flow.StepNotStarted, ReviewMode: reviewmode.Manual},
+	}
+	in := selfcontext.TaskInput{
+		Task:       task.Task{ID: "t1", Name: "login", Mode: task.ModeStructured, Stage: task.StageImplementation, ArtifactsDir: "/tasks/t1"},
+		Repository: "acme/app",
+		Stage:      "step:3",
+		Artifacts:  task.Artifacts{Plan: task.Plan{Present: true, Steps: []task.Step{{Number: 1}, {Number: 2}, {Number: 3}, {Number: 4}}}},
+		Steps:      steps,
+		Worktree:   &worktree.Worktree{Path: "/wt/login", Branch: "login", Base: "origin/main"},
+		Sessions: sessionsOf(
+			sessionOf("t1", "step:2", session.StatusWorking),
+			sessionOf("t1", "step:3", session.StatusWorking),
+		),
+		Divergences: []divergence.Divergence{
+			{ItemID: "t1", Stage: "step:2", Kind: divergence.KindCommitMissing, StartedAt: openedAt, Facts: divergence.Facts{Branch: "login-step-2", Commit: "abc1234"}},
+			{ItemID: "t1", Stage: "step:3", Kind: divergence.KindMergeFailed, StartedAt: openedAt, Facts: divergence.Facts{Branch: "login", Reason: "locked"}},
+		},
+		Now: readAt,
+	}
+	got := selfcontext.Task(in)
+
+	for _, want := range []string{
+		"This conversation: Implementer of step 3 (step:3) · its step is active",
+		"Stage: Implementation · 1 of 4 steps committed · 2 active (steps 2, 3)",
+		"- 2 · Service · Implementing · active · review Agent",
+		"- 3 · Wiring · Resolving conflict · active · review Manual · resolving a conflict in 2 files",
+		"Worktree: /wt/login-step-3 · branch login-step-3, made from the branch of the task login",
+		"- Expected: the commit of step 3 on the branch login",
+	} {
+		if !containsLine(got, want) {
+			t.Errorf("state = %q, want the line %q", got, want)
+		}
+	}
+	if containsLine(got, "step 2 on the branch") || strings.Count(got, "Divergence:") != 1 {
+		t.Errorf("state = %q, want one divergence only, the one of step 3", got)
+	}
+
+	in.Stage = "step_review:2"
+	if got := selfcontext.Task(in); !containsLine(got, "Worktree: /wt/login-step-2 · branch login-step-2, made from the branch of the task login") {
+		t.Errorf("state of the reviewer of step 2 = %q, want the place of step 2", got)
+	}
+	in.Stage = "prd"
+	if got := selfcontext.Task(in); !containsLine(got, "Worktree: /wt/login · branch login · base origin/main") {
+		t.Errorf("state of another conversation = %q, want the worktree of the task", got)
 	}
 }

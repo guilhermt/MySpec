@@ -128,7 +128,7 @@ func stepSituations(in Input) []Found {
 	for _, n := range flow.ActiveNumbers(in.Steps) {
 		index := slices.IndexFunc(in.Steps, func(st flow.StepState) bool { return st.Step.Number == n })
 		step := in.Steps[index]
-		if found, ok := stepSituation(in.Task, step, in.Sessions,
+		if found, ok := stepSituation(in.Task, step,
 			divergenceWhere(in.Divergences, func(stage string) bool { return stage == session.StepStage(n) })); ok {
 			situations = append(situations, found)
 		}
@@ -141,9 +141,10 @@ func stepSituations(in Input) []Found {
 }
 
 // stepSituation is the situation of an active step of a task in
-// implementation, in the conversation that implements it.
+// implementation, in the conversation that implements it. A step resolving a
+// conflict has none: the agent works.
 func stepSituation(
-	t task.Task, step flow.StepState, sessions map[session.Key]session.Summary, d *divergence.Divergence,
+	t task.Task, step flow.StepState, d *divergence.Divergence,
 ) (Found, bool) {
 	n := step.Step.Number
 	place := Place{Kind: PlaceStep, Step: n}
@@ -155,8 +156,8 @@ func stepSituation(
 		}
 		return newFound(t, place, KindStepBlocked, stepBlockedBody(n, reason)), true
 	}
-	if sum, open := sessions[session.Key{TaskID: t.ID, Stage: session.StepStage(n)}]; open {
-		if kind, decided := sessionKind(sum); decided {
+	if step.ImplementerStage != "" {
+		if kind, decided := sessionKind(step.Implementer); decided {
 			if kind == "" {
 				return Found{}, false
 			}

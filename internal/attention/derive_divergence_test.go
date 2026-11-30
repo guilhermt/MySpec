@@ -1,6 +1,7 @@
 package attention_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -86,6 +87,42 @@ func TestDeriveADivergenceInTheCurrentStep(t *testing.T) {
 				t.Errorf("Derive() mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestDeriveADivergenceInEachOfTwoActiveSteps(t *testing.T) {
+	t.Parallel()
+
+	waiting := summary(session.StatusWaiting, true)
+	in := attention.Input{
+		Task: task.Task{ID: taskID, Name: taskName, Stage: task.StageImplementation},
+		Steps: []flow.StepState{
+			{
+				Step: task.Step{Number: 1, File: "1-a.md", Title: "A"}, Status: flow.StepImplementing,
+				ImplementerStage: session.StepStage(1), Implementer: waiting,
+			},
+			{
+				Step: task.Step{Number: 2, File: "2-b.md", Title: "B"}, Status: flow.StepImplementing,
+				ImplementerStage: session.StepStage(2), Implementer: waiting,
+			},
+		},
+		Divergences: []divergence.Divergence{
+			*diverged(session.StepStage(2), divergence.KindConflictUnresolved, divergence.Facts{Conflicts: []string{"a.go"}}),
+			*diverged(session.StepStage(1), divergence.KindMergeFailed, divergence.Facts{Branch: "task", Reason: "locked"}),
+		},
+	}
+
+	got := attention.Derive(in)
+	if len(got) != 2 {
+		t.Fatalf("Derive() = %d situations, want 2: %v", len(got), got)
+	}
+	for i, step := range []int{1, 2} {
+		if got[i].Place != (attention.Place{Kind: attention.PlaceStep, Step: step}) || got[i].Kind != attention.KindDivergence {
+			t.Errorf("situation %d = %+v, want a divergence of step %d", i, got[i], step)
+		}
+	}
+	if !strings.HasPrefix(got[0].Body, "Step 1: ") || !strings.HasPrefix(got[1].Body, "Step 2: ") {
+		t.Errorf("bodies = %q, %q, want each to open with its step", got[0].Body, got[1].Body)
 	}
 }
 

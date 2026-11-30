@@ -1,7 +1,9 @@
 package selfcontext
 
 import (
+	"cmp"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,7 +33,6 @@ type TaskInput struct {
 
 // Task is the state of a task for one of its sessions.
 func Task(in TaskInput) string {
-	current := currentStep(in.Steps)
 	lines := []string{
 		header("task", in.Now),
 		fmt.Sprintf("Task: %s · %s", in.Task.Name, labelOf(modeLabels, in.Task.Mode)),
@@ -40,12 +41,12 @@ func Task(in TaskInput) string {
 		lines = append(lines, "Repository: "+in.Repository)
 	}
 	lines = append(lines,
-		fmt.Sprintf("This conversation: %s (%s) · %s", conversationName(in.Stage), in.Stage, relation(in, current)),
-		stageLine(in, current),
+		fmt.Sprintf("This conversation: %s (%s) · %s", conversationName(in.Stage), in.Stage, relation(in)),
+		stageLine(in),
 		documentsLine(in),
 	)
-	lines = append(lines, stepLines(in.Steps, current)...)
-	lines = append(lines, worktreeLine(in.Worktree))
+	lines = append(lines, stepLines(in.Steps)...)
+	lines = append(lines, worktreeLine(in))
 	if in.PR != nil {
 		lines = append(lines, prLine(*in.PR))
 	}
@@ -86,30 +87,11 @@ func slotOf(stage string) string {
 	return stage
 }
 
-// currentStep is the step the task is on: the active step with the lowest
-// number, else the first one not done; nil when every step is done or there are
-// none.
-func currentStep(steps []flow.StepState) *flow.StepState {
-	if active := flow.ActiveNumbers(steps); len(active) > 0 {
-		for i := range steps {
-			if steps[i].Step.Number == active[0] {
-				return &steps[i]
-			}
-		}
-	}
-	for i := range steps {
-		if steps[i].Status != flow.StepDone {
-			return &steps[i]
-		}
-	}
-	return nil
-}
-
 // relation says how the stage of the conversation stands to the task.
-func relation(in TaskInput, current *flow.StepState) string {
+func relation(in TaskInput) string {
 	t := in.Task
 	if n, ok := stepNumber(in.Stage); ok {
-		return stepRelation(t, n, in.Steps, current)
+		return stepRelation(t, n, in.Steps)
 	}
 	switch in.Stage {
 	case session.PRStage, session.PRReviewStage, session.PRFixStage:
@@ -129,7 +111,7 @@ func relation(in TaskInput, current *flow.StepState) string {
 }
 
 // stepRelation says how the step n of a conversation stands to the task.
-func stepRelation(t task.Task, n int, steps []flow.StepState, current *flow.StepState) string {
+func stepRelation(t task.Task, n int, steps []flow.StepState) string {
 	switch {
 	case t.Stage == task.StagePR:
 		return "its step is done"
@@ -137,23 +119,41 @@ func stepRelation(t task.Task, n int, steps []flow.StepState, current *flow.Step
 		return "its step has not started"
 	}
 	for _, st := range steps {
-		if st.Step.Number == n && st.Status == flow.StepDone {
-			return "its step is done"
+		if st.Step.Number != n {
+			continue
 		}
-	}
-	if current != nil && current.Step.Number == n {
-		return "its step is the current one"
+		switch st.Status {
+		case flow.StepDone:
+			return "its step is done"
+		case flow.StepNotStarted:
+			return "its step has not started"
+		default:
+			return "its step is active"
+		}
 	}
 	return "its step has not started"
 }
 
-// stageLine is the stage of the task, with the step or the pull request it is
-// on.
-func stageLine(in TaskInput, current *flow.StepState) string {
+// stageLine is the stage of the task, with the steps committed and the ones
+// active, or the pull request it is on.
+func stageLine(in TaskInput) string {
 	line := "Stage: " + labelOf(stageLabels, in.Task.Stage)
 	switch {
-	case in.Task.Stage == task.StageImplementation && current != nil:
-		line += fmt.Sprintf(" · step %d of %d", current.Step.Number, len(in.Steps))
+	case in.Task.Stage == task.StageImplementation && len(in.Steps) > 0:
+		done := 0
+		for _, st := range in.Steps {
+			if st.Status == flow.StepDone {
+				done++
+			}
+		}
+		line += fmt.Sprintf(" · %d of %d steps committed", done, len(in.Steps))
+		if active := flow.ActiveNumbers(in.Steps); len(active) > 0 {
+			numbers := make([]string, len(active))
+			for i, n := range active {
+				numbers[i] = strconv.Itoa(n)
+			}
+			line += fmt.Sprintf(" · %d active (%s %s)", len(active), plural(len(active), "step", "steps"), strings.Join(numbers, ", "))
+		}
 	case in.Task.Stage == task.StagePR && in.PR != nil:
 		line += " · " + prStatusLabel(*in.PR)
 	}
@@ -190,28 +190,30 @@ func documentsLine(in TaskInput) string {
 }
 
 // stepLines list the steps, one per line, under a title; none without steps.
-func stepLines(steps []flow.StepState, current *flow.StepState) []string {
+func stepLines(steps []flow.StepState) []string {
 	if len(steps) == 0 {
 		return nil
 	}
 	lines := []string{"Steps:"}
 	for i := range steps {
-		lines = append(lines, stepLine(steps[i], &steps[i] == current))
+		lines = append(lines, stepLine(steps[i]))
 	}
 	return lines
 }
 
 // stepLine is one step: where it stands and what is worth knowing of it.
-func stepLine(st flow.StepState, isCurrent bool) string {
+func stepLine(st flow.StepState) string {
 	line := fmt.Sprintf("- %d · %s · %s", st.Step.Number, st.Step.Title, labelOf(stepStatusLabels, st.Status))
-	if isCurrent {
-		line += " · current · review " + labelOf(reviewModeLabels, st.ReviewMode)
+	if st.Status != flow.StepNotStarted && st.Status != flow.StepDone {
+		line += " · active · review " + labelOf(reviewModeLabels, st.ReviewMode)
 	}
 	switch st.Status {
 	case flow.StepAgentReview:
 		line += fmt.Sprintf(" · pass %d", st.ReviewPass)
 	case flow.StepAddressingReview:
 		line += fmt.Sprintf(" · round %d", st.ReviewRound)
+	case flow.StepResolvingConflict:
+		line += fmt.Sprintf(" · resolving a conflict in %d %s", len(st.Conflicts), plural(len(st.Conflicts), "file", "files"))
 	case flow.StepBlocked:
 		if st.Block != nil {
 			line += " · " + strings.ReplaceAll(string(st.Block.Reason), "_", " ")
@@ -231,10 +233,21 @@ func shortSHA(sha string) string {
 	return sha
 }
 
-// worktreeLine is where the task works; "" before the worktree exists.
-func worktreeLine(wt *worktree.Worktree) string {
+// worktreeLine is where the conversation works: the place of its own in a
+// conversation of a step that has one, else the worktree of the task; "" before
+// the worktree exists.
+func worktreeLine(in TaskInput) string {
+	wt := in.Worktree
 	if wt == nil {
 		return ""
+	}
+	if n, ok := stepNumber(in.Stage); ok {
+		for _, st := range in.Steps {
+			if st.Step.Number == n && st.WorktreePath != "" && st.WorktreePath != wt.Path {
+				return fmt.Sprintf("Worktree: %s · branch %s, made from the branch of the task %s",
+					st.WorktreePath, cmp.Or(st.Branch, "of its own"), cmp.Or(wt.Branch, "(detached HEAD)"))
+			}
+		}
 	}
 	branch := "detached HEAD"
 	if wt.Branch != "" {
