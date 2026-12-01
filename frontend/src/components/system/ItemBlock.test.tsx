@@ -9,7 +9,7 @@ function block(props: Partial<ItemBlockProps> = {}) {
     <ItemBlock
       kind="task"
       name="Add the audit log"
-      line2={{ tone: "wait", text: "Question · Reviewer · Step 3/7" }}
+      line2={{ tone: "wait", text: "Question · Reviewer · Step 3 · 1/7" }}
       clock={{ kind: "chip", tone: "wait", time: "18m", longTime: "18 minutes" }}
       openLabel="Open the task"
       onOpen={onOpen}
@@ -23,7 +23,7 @@ describe("ItemBlock", () => {
   it("says the name, what the item is doing and its clock", () => {
     block();
     expect(screen.getByText("Add the audit log")).toBeInTheDocument();
-    expect(screen.getByText("Question · Reviewer · Step 3/7")).toBeInTheDocument();
+    expect(screen.getByText("Question · Reviewer · Step 3 · 1/7")).toBeInTheDocument();
     expect(screen.getByText("waiting for you, 18 minutes", { exact: false })).toBeInTheDocument();
   });
 

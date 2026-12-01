@@ -100,7 +100,7 @@ describe("stepNodeOf, the state of the node", () => {
     });
   });
 
-  it("3: a step that has not started waits for the dependencies not committed", () => {
+  it("3: a step that has not started says so, and its pending dependencies are in needs", () => {
     const task = taskOf([
       DONE(1),
       makeStep({ number: 2, status: "implementing" }),
@@ -108,8 +108,28 @@ describe("stepNodeOf, the state of the node", () => {
       makeStep({ number: 4, dependsOn: [1, 2, 3] }),
       makeStep({ number: 5, dependsOn: [2] }),
     ]);
-    expect(nodeOf(task, 4)).toMatchObject({ tone: "todo", glyph: "todo", word: "Waits for 2, 3" });
-    expect(nodeOf(task, 5).word).toBe("Waits for 2");
+    expect(nodeOf(task, 4)).toMatchObject({ tone: "todo", glyph: "todo", word: "Not started" });
+    expect(nodeOf(task, 4).needs).toEqual([
+      { number: 1, done: true },
+      { number: 2, done: false },
+      { number: 3, done: false },
+    ]);
+    expect(nodeOf(task, 5).needs).toEqual([{ number: 2, done: false }]);
+    expect(nodeOf(task, 1).needs).toEqual([]);
+  });
+
+  it("says the commit subject of a committed step only, and running only while an agent works", () => {
+    const task = taskOf([
+      DONE(1, { commitSubject: "Add the page" }),
+      makeStep({ number: 2, status: "implementing", dependsOn: [1] }),
+    ]);
+    expect(nodeOf(task, 1)).toMatchObject({ subject: "Add the page", running: false });
+    expect(nodeOf(task, 2)).toMatchObject({ subject: "", running: false });
+    const working = taskOf([
+      makeStep({ number: 1, status: "preparing" }),
+      makeStep({ number: 2, status: "implementing", implementer: makeStepImplementer() }),
+    ]);
+    expect(nodeOf(working, 1).running).toBe(true);
   });
 
   it("4: ready but paused says Paused, ready to start", () => {
@@ -353,47 +373,29 @@ describe("stepNodeOf, where it leads", () => {
     makeTaskConversation({ stage: "step_review:1" }),
   ];
 
-  it("a committed step leads to its earlier conversations when they exist", () => {
-    const node = nodeOf(taskOf([DONE(1)], { conversations }), 1);
-    expect(node.open).toEqual({ kind: "earlier", stage: "step:1" });
-    expect(node.implementer).toEqual({ kind: "earlier", stage: "step:1" });
-    expect(node.reviewer).toEqual({ kind: "earlier", stage: "step_review:1" });
-    const bare = nodeOf(taskOf([DONE(1)]), 1);
-    expect(bare).toMatchObject({ open: { kind: "none" }, implementer: null, reviewer: null });
+  it("a committed step leads to its earlier conversation when it exists", () => {
+    expect(nodeOf(taskOf([DONE(1)], { conversations }), 1).open).toEqual({
+      kind: "earlier",
+      stage: "step:1",
+    });
+    expect(nodeOf(taskOf([DONE(1)]), 1).open).toEqual({ kind: "none" });
   });
 
   it("a step that has not started leads nowhere", () => {
-    expect(nodeOf(taskOf([makeStep({ number: 1 })]), 1)).toMatchObject({
-      open: { kind: "none" },
-      implementer: null,
-      reviewer: null,
-    });
+    expect(nodeOf(taskOf([makeStep({ number: 1 })]), 1).open).toEqual({ kind: "none" });
   });
 
-  it("an active step opens its conversation, and the links need the sessions", () => {
+  it("an active step opens its conversation, and the node has no links of its own", () => {
     const some = nodeOf(
       taskOf([makeStep({ number: 1, status: "implementing", implementer: makeStepImplementer() })]),
       1,
     );
-    expect(some).toMatchObject({
-      open: { kind: "conversation" },
-      implementer: { kind: "conversation" },
-      reviewer: null,
+    expect(some.open).toEqual({ kind: "conversation" });
+    expect(some).not.toHaveProperty("implementer");
+    expect(some).not.toHaveProperty("reviewer");
+    expect(nodeOf(taskOf([makeStep({ number: 1, status: "preparing" })]), 1).open).toEqual({
+      kind: "conversation",
     });
-    const preparing = nodeOf(taskOf([makeStep({ number: 1, status: "preparing" })]), 1);
-    expect(preparing).toMatchObject({ open: { kind: "conversation" }, implementer: null });
-    const reviewing = nodeOf(
-      taskOf([
-        makeStep({
-          number: 1,
-          status: "agent_review",
-          implementer: makeStepImplementer(),
-          reviewer: makeStepReviewer(),
-        }),
-      ]),
-      1,
-    );
-    expect(reviewing.reviewer).toEqual({ kind: "conversation" });
   });
 
   it("names the file of the artifact", () => {
@@ -445,52 +447,89 @@ describe("stepNodeOf, the accessible name", () => {
       "Step 1, Step 1 title. Committed, a1b2c3d. Depends on no step. Steps 2 and 3 depend on it.",
     );
     expect(nodeOf(taskOf(plan), 3).label).toBe(
-      "Step 3, Add the page. Waits for 2. Depends on steps 1 and 2; waits for step 2.",
+      "Step 3, Add the page. Not started. Depends on steps 1 and 2; waits for step 2.",
     );
   });
 });
 
 describe("graphSummaryOf", () => {
-  it("counts committed, running and waiting", () => {
+  it("counts committed, running and not started", () => {
     const task = taskOf([
       DONE(1),
       DONE(2),
       DONE(3),
       makeStep({ number: 4, status: "implementing" }),
-      makeStep({ number: 5, status: "awaiting_review" }),
+      makeStep({ number: 5, status: "implementing" }),
       makeStep({ number: 6, dependsOn: [4] }),
       makeStep({ number: 7, dependsOn: [5] }),
     ]);
     expect(graphSummaryOf(task)).toEqual({
-      text: "3 of 7 committed · 2 running · 2 waiting",
+      title: "3 of 7 committed",
       body: "",
-      segments: { committed: 3, running: 2, waiting: 2 },
+      counts: { running: 2, forYou: 0, errors: 0, notStarted: 2, paused: false },
+      segments: { committed: 3, active: 2, notStarted: 2 },
     });
   });
 
-  it("leaves out what is zero", () => {
-    const task = taskOf([DONE(1), makeStep({ number: 2, status: "implementing" })]);
-    expect(graphSummaryOf(task).text).toBe("1 of 2 committed · 1 running");
+  it("counts a step by its most severe situation: for you or error, and not as running", () => {
+    const task = taskOf(
+      [
+        makeStep({ number: 1, status: "implementing" }),
+        makeStep({ number: 2, status: "implementing" }),
+        makeStep({ number: 3, status: "implementing" }),
+      ],
+      {
+        situations: [
+          stepSituation("question", "waiting", STEP_2, { id: "q" }),
+          stepSituation(
+            "session_error",
+            "error",
+            { kind: "step", stage: "", step: 3 },
+            { id: "e" },
+          ),
+        ],
+      },
+    );
+    const { counts, segments } = graphSummaryOf(task);
+    expect(counts).toMatchObject({ running: 1, forYou: 1, errors: 1, notStarted: 0 });
+    expect(segments).toEqual({ committed: 0, active: 3, notStarted: 0 });
+  });
+
+  it("does not count a situation of the closing group as waiting for you", () => {
+    const task = taskOf([makeStep({ number: 2, status: "implementing" })], {
+      situations: [stepSituation("question", "closing", STEP_2, { id: "c" })],
+    });
+    expect(graphSummaryOf(task).counts).toMatchObject({ running: 0, forYou: 0, errors: 0 });
+  });
+
+  it("says the pause", () => {
+    const task = taskOf([DONE(1), makeStep({ number: 2, status: "implementing" })], {
+      pausedAt: AT(1),
+    });
+    expect(graphSummaryOf(task).counts?.paused).toBe(true);
   });
 
   it("every step committed, in the implementation and in the PR stage", () => {
     const steps = [DONE(1), DONE(2)];
     expect(graphSummaryOf(taskOf(steps))).toEqual({
-      text: "Every step is committed",
+      title: "Every step is committed",
       body: "2 steps in dev/web. The pull request stage starts next.",
+      counts: null,
       segments: null,
     });
     expect(graphSummaryOf(taskOf(steps, { stage: "pr" }))).toEqual({
-      text: "Every step is committed",
+      title: "Every step is committed",
       body: "2 steps in dev/web.",
+      counts: null,
       segments: null,
     });
   });
 
   it("a plan without steps", () => {
     expect(graphSummaryOf(taskOf([]))).toEqual({
-      text: "No steps were found",
+      title: "No steps were found",
       body: "The plan has no step files.",
+      counts: null,
       segments: null,
     });
   });

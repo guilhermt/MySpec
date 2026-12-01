@@ -24,7 +24,7 @@ Estados comuns a todo componente interativo, salvo quando a seção diz outra co
 | Variantes | Erro: losango cheio (raio `--radius-glyph`). Espera: disco cheio com contorno. Encerramento: anel de 2 px. Trabalhando: anel com arco, girando. GitHub: círculo tracejado. Pausado: duas barras. Ocioso: círculo de 1 px. Bloqueio sem situação: losango contornado `◇`. Não iniciado: círculo em `--line-deco` |
 | Estados | Só o spinner se move |
 | Cor da espera | Todo preenchimento que diz espera (o disco, um ponto, um véu tingido) usa `--state-wait-glyph`; todo texto que diz espera usa `--state-wait` |
-| Tokens | `--state-error`, `--state-wait`, `--state-wait-glyph`, `--state-wait-ring`, `--state-close`, `--state-work`, `--state-work-track`, `--state-github`, `--state-paused`, `--state-idle`, `--state-notice`, `--glyph`, `--glyph-sm`, `--glyph-diamond`, `--glyph-bar`, `--duration-spin` |
+| Tokens | `--state-error`, `--state-wait`, `--state-wait-glyph`, `--state-wait-ring`, `--state-close`, `--state-close-veil`, `--state-close-line`, `--state-run`, `--state-run-veil`, `--state-run-line`, `--state-work`, `--state-work-track`, `--state-github`, `--state-paused`, `--state-idle`, `--state-notice`, `--glyph`, `--glyph-sm`, `--glyph-diamond`, `--glyph-bar`, `--duration-spin` |
 | Acessibilidade | `role="img"` com o nome do estado e o tempo, ou `aria-hidden` quando o texto ao lado já diz tudo |
 | Faça | Use sempre com uma palavra ao lado ou no nome acessível |
 | Não faça | Não use a identidade num glifo. Não anime um estado terminal |
@@ -55,6 +55,7 @@ Estados comuns a todo componente interativo, salvo quando a seção diz outra co
 | | |
 |---|---|
 | Anatomia | Fina, sem trilho: o polegar em `--line-2`, raio `--radius-pill`, com `--border-2` de folga transparente; `--space-2-5` de largura |
+| Orientação | Vertical por padrão; `orientation="both"` desenha também a barra horizontal, com a mesma aparência e a altura de `--space-2-5`, para o fluxo dos steps |
 | Estados | Hover no polegar: `--line-3` |
 | Foco | A área que rola com o foco do teclado tem o anel de foco por dentro (`inset`), para não ser cortado pelo `overflow`; as entradas dentro dela têm o anel comum |
 | Toda área que rola | A mesma barra em toda área que rola: a do `scroll-area` e, numa área que rola nativamente (o corpo de um diálogo, um `listbox`, o compositor, a saída de um comando), a regra global `::-webkit-scrollbar`, com a mesma anatomia e sem trilho. O WebKitGTK nunca pinta a barra do GTK |
@@ -478,40 +479,43 @@ A seção de um painel tem a legenda em caixa alta de `--text-caps`, que a nomei
 
 | | |
 |---|---|
-| Anatomia | A visão da task na implementação, no lugar da conversa: o resumo, uma `ScrollArea` com o grafo, e a barra do pedido. O grafo é uma tela de largura e altura em pixel inteiro, centrada, com os nós em posição absoluta e, atrás deles, um SVG das arestas |
-| Disposição | Camadas pelo caminho mais longo (o step sem dependência na de cima), ordem das camadas pelo baricentro, com a menor contagem de cruzamentos e a ordem numérica no empate, e colocação numa grade de meias colunas, centrada: uma corrente é uma coluna só, um losango fica equilibrado, um step fica entre as dependências dele. As colunas seguem a largura medida do contêiner, e uma camada mais larga quebra em linhas, nunca em rolagem horizontal. É um módulo puro (`step-graph.ts`), sem biblioteca, e depende só do plano e da largura, nunca do estado |
-| Arestas | Ortogonais, com cantos de `--graph-corner`, da base do nó de origem ao topo do de destino, só as da redução transitiva. Nunca passam por trás de um nó: correm nas calhas entre as linhas e nos corredores livres, com trilhas de `--graph-track` entre segmentos paralelos, e as que saem de um step ou chegam a ele compartilham a trilha, como um barramento. Origem commitada: `--line-3`, contínua. Origem que não terminou: `--line-3`, tracejada. Realçada: `--ink-3`. Atenuada: `--graph-dim` |
-| Realce | Pairar ou focar um nó realça ele, os ancestrais e os dependentes dele, em todas as profundidades, e atenua o resto, nós e arestas. Nada some, e nenhuma cor de estado entra |
+| Anatomia | A visão da task na implementação, no lugar da conversa: o resumo, uma `ScrollArea` (`orientation="both"`) com o fluxo e a barra do pedido. O fluxo vai da esquerda para a direita, do plano à pull request: o terminal **Plan**, uma coluna por camada de steps e o terminal **Pull request**. É uma tela de largura e altura em pixel inteiro, com os nós em posição absoluta, um SVG das arestas atrás deles e um SVG das portas na frente |
+| Disposição | Uma coluna por camada do caminho mais longo (o step sem dependência na primeira coluna de steps); os steps que podem rodar juntos ficam empilhados na mesma coluna. A ordem na coluna é pelo baricentro, com a menor contagem de cruzamentos e o número do step no empate, e a faixa de uma aresta que pula colunas entra na ordenação. A posição vertical de cada coluna se aproxima da média dos vizinhos, mantendo a ordem e os espaços: uma corrente fica numa linha reta e um losango fica equilibrado. Com o fluxo mais baixo que a área, ele fica centralizado na vertical. É um módulo puro (`step-flow.ts`, sobre as relações de `step-graph.ts`), sem biblioteca, e depende só do plano e da largura, nunca do estado |
+| Arestas | Curvas cúbicas suaves, da porta direita da origem à porta esquerda do destino: as da redução transitiva, mais as dos terminais (de **Plan** a cada step sem dependência, e de cada step sem dependente a **Pull request**). Uma aresta que pula colunas reserva uma faixa (`--graph-lane`) em cada coluna que atravessa e passa reta por ela, nunca por trás de um nó. Origem commitada: `--state-close-line`; commitada chegando a um step em curso: `--state-run-line`; origem que não terminou: `--line-2`. **Plan** conta como commitado, e a aresta para **Pull request** é verde só com todos os steps commitados. Realçada: `--ink-2`, mais grossa. Atenuada: `--graph-dim` |
+| Portas | Um círculo em cada ponta de cada step, no centro vertical do nó. A porta esquerda é cheia (`--state-close`) quando todas as dependências estão commitadas, e a direita quando o step está commitado; vazia, `--surface-1` com `--line-3` |
+| Terminais | **Plan** e **Pull request**, círculos de `--graph-terminal` com o rótulo em `--text-micro` `--ink-3` abaixo. Acesos (`--state-close-veil`, anel `--state-close-line`, `--state-close`): **Plan** sempre, com o visto, e **Pull request** com todos os steps commitados, com o ícone da PR. Apagados: `--surface-1`, anel `--line-2`, `--ink-4`. Nenhum recebe foco nem clique |
+| Realce | Pairar ou focar um nó realça ele, os ancestrais e os dependentes dele, em todas as profundidades, e atenua o resto, nós e arestas. Só as arestas entre steps entram no realce; nada some |
 | Estados | Um nó por estado, em [Nó do step](#nó-do-step--featurestaskstepnode). A atualização ao vivo redesenha só os nós que mudaram, e a disposição não se recalcula |
-| Largura | `--graph-node-min` a `--graph-node-max` por nó, `--graph-col-gap` entre colunas e `--graph-row-gap` entre linhas (as calhas das arestas) |
-| Tokens | `--graph-node-min`, `--graph-node-max`, `--graph-node-h`, `--graph-col-gap`, `--graph-row-gap`, `--graph-track`, `--graph-corner`, `--graph-pad`, `--graph-dim` |
-| Teclado | Uma parada de Tab, o nó atual e logo depois os links dele (roving tabindex). `↑` `↓` seguem as arestas desenhadas, `←` `→` andam na mesma linha sem dar a volta, `Home` e `End` vão ao primeiro e ao último step, e `Enter` ou `Space` abre o step. O nó atual é o último em que o foco esteve, lembrado enquanto o app está aberto; a chegada à visão leva o foco a ele |
-| Acessibilidade | `role="group"` com o nome `Steps and their dependencies`, `aria-roledescription="graph"` e uma dica oculta (`Arrow keys move along the dependencies. Enter opens the step.`); a região da visão se chama `Step graph`. Um step que se commita é anunciado (`Step 3 is committed`) |
+| Largura e rolagem | O nó tem de `--graph-node-min` a `--graph-node-max`, e preenche a largura do viewport da área de rolagem; `--graph-col-gap` fica entre colunas (onde as curvas correm) e `--graph-row-gap` entre os nós da coluna. Quando nem a largura mínima cabe, a visão rola na horizontal; mais alto que a área, na vertical. Uma borda que esconde conteúdo ganha um esmaecido de `--fade`. Ao chegar à visão com o fluxo mais largo que a área, ela rola até a coluna anterior à primeira com step em curso ficar encostada à esquerda, para o trabalho em curso estar à vista |
+| Tokens | `--graph-node-min`, `--graph-node-max`, `--graph-node-h`, `--graph-col-gap`, `--graph-row-gap`, `--graph-lane`, `--graph-terminal`, `--graph-pad`, `--graph-dim`, `--fade` |
+| Teclado | Uma parada de Tab, o nó atual e logo depois o botão do arquivo dele (roving tabindex). `→` segue as arestas para um dependente e `←` para uma dependência, o de altura mais próxima; `↑` `↓` andam na coluna sem dar a volta; `Home` e `End` vão ao primeiro e ao último step, e `Enter` ou `Space` abre o step. O nó atual é o último em que o foco esteve, lembrado enquanto o app está aberto; a chegada à visão leva o foco a ele |
+| Acessibilidade | `role="group"` com o nome `Steps and their dependencies`, `aria-roledescription="graph"` e uma dica oculta (`Arrow keys move along the dependencies. Enter opens the step.`); a região da visão se chama `Step graph`. As portas, os terminais e as arestas são `aria-hidden`. Um step que se commita é anunciado (`Step 3 is committed`) |
 | Faça | Deixe a visão só mostrar e levar: abrir a conversa, o arquivo ou o pedido. Peça ao usuário numa só ação, **Go to step N** |
-| Não faça | Não ponha compositor, abas nem ação que resolve a situação na visão. Não use cor de estado nas arestas nem no realce. Não mova um nó quando o estado muda |
+| Não faça | Não ponha compositor, abas nem ação que resolve a situação na visão. Não use cor de estado no realce. Não mova um nó quando o estado muda |
 
 ### Nó do step · `features/task/StepNode`
 
 | | |
 |---|---|
-| Anatomia | Um cartão de altura fixa `--graph-node-h`, em cinco linhas: o número e o título (o título corta, com o texto inteiro no tooltip); o estado (glifo, palavra e, depois de ` · `, o detalhe em `--ink-3`: o SHA, a razão, os arquivos), com o chip de tempo e o `+N` à direita quando há situação; as duas linhas de agente (`Implementer`, `Reviewer`, a ação com o verbo primeiro, o relógio do turno), com o espaço reservado quando não há; e o pé com os links **Implementer**, **Reviewer** e **Step file**. A altura nunca muda com o estado, e os links não deslocam nada |
-| Superfícies | Concluído: `--surface-1` com o fio `--line-1`, plano e recolhido, com o visto. Não iniciado: `--surface-1` com `--line-2`, plano, com `Waits for 2, 3` ou `Ready to start`. Ativo: `--surface-2` com `--shadow-xs`, elevado. Esperando: a do ativo com o anel `--state-wait-ring`. Erro: a do ativo com o trilho `--error-rail` em `--state-error`. Um step pausado é neutro, com `Paused`. O título pesa `--weight-name`, e `--weight-name-waiting` com uma situação |
-| Estados | Padrão, hover (`--surface-2-hover`, `--veil-hover` nos planos), foco (o anel `focus-ring` por fora, distinto da seleção), atenuado pelo realce, piscando ao nascer uma situação (o véu da gravidade, duas vezes, e nada com movimento reduzido). O glifo `work` só gira num step que trabalha |
-| Os links | Aparecem ao pairar e ao focar o nó, e ficam no espaço do pé, sempre reservado. São botões com o aspecto de link (`Link`); um sem destino não é desenhado. **Implementer** e **Reviewer** abrem a aba; **Step file** abre o arquivo em **Artifacts** |
+| Anatomia | Um cartão de altura fixa `--graph-node-h`, com o corpo e o rodapé. O corpo: o disco de estado (`--size-control-sm`); o número em `--ink-4` seguido do título, em até duas linhas com reticências e o título inteiro no tooltip nativo; e a linha do estado (a palavra e, depois de ` · `, o detalhe em `--ink-4`, fora do commitado), com o chip de tempo e o `+N` à direita quando há situação. O rodapé, de `--size-control` de altura: num step commitado, o ícone do commit, o SHA curto em mono e o assunto do commit; com agente trabalhando, o papel, a ação com o verbo primeiro e o relógio do turno; nos demais, `Waits for` com um chip por dependência (visto e verde nas commitadas) ou `Starts from the plan` sem dependência. À direita do rodapé, o botão do arquivo do step. A altura nunca muda com o estado |
+| Disco | Segue o glifo. Commitado: o visto verde em `--state-close-veil`. Em curso: `--state-run-veil` com anel `--state-run-line` e o spinner violeta. Esperando: `--state-wait-veil` com anel `--state-wait-line`. Erro: `--state-error-veil`. Não iniciado: `--surface-1` com anel `--line-2`. Pausado, ocioso e bloqueado: `--surface-0` com anel `--line-1` |
+| Superfícies | Concluído: `--surface-1` com o fio `--line-1`, plano, com a palavra `Committed` em `--state-close`. Não iniciado: `--surface-1` com `--line-2`, plano, com `Not started`. Ativo: `--surface-2` com `--shadow-card`, elevado. Esperando: a do ativo com o anel `--state-wait-line`. Erro: a do ativo com o anel `--state-error`. Um step pausado é neutro, com `Paused`. O título pesa `--weight-name`, e `--weight-name-waiting` com uma situação |
+| Estados | Padrão, hover (`--surface-2` nos planos, `--surface-2-hover` nos elevados), foco (o anel `focus-ring` por fora, distinto da seleção), atenuado pelo realce, piscando ao nascer uma situação (o véu da gravidade, duas vezes, e nada com movimento reduzido). O glifo `work` só gira num step que trabalha |
+| O botão do arquivo | Um botão de ícone no rodapé, que aparece ao pairar e ao focar o nó e abre o arquivo do step em **Artifacts**. O clique no cartão já abre o step, na aba da regra de sempre, e por isso o nó não tem links para o **Implementer** nem para o **Reviewer** |
 | Teclado | O botão que cobre o cartão leva o foco e abre o step (`Enter`, `Space`); um nó que não começou é `aria-disabled` e continua focável para a navegação |
-| Acessibilidade | O nome acessível é a frase inteira: `Step 4, Save the draft. Waits for 2, 3. Depends on steps 2 and 3; waits for step 3. Step 6 depends on it.`, com as situações (`Waiting for you: Question · Implementer, for 3 minutes`) e o que cada agente faz. Os links são irmãos do botão, nunca filhos, com `aria-label` próprio (`Implementer of step 4`) |
-| Tokens | `--graph-node-h`, `--surface-1`, `--surface-2`, `--line-1`, `--line-2`, `--shadow-xs`, `--state-wait-ring`, `--error-rail`, `--graph-dim`, `--weight-name`, `--weight-name-waiting` |
-| Faça | Diga o estado uma vez, com a palavra e o glifo; o que o agente faz fica nas linhas dele |
+| Acessibilidade | O nome acessível é a frase inteira: `Step 4, Save the draft. Not started. Depends on steps 2 and 3; waits for step 3. Step 6 depends on it.`, com as situações (`Waiting for you: Question · Implementer, for 3 minutes`) e o que cada agente faz. O botão do arquivo é irmão do botão do cartão, com `aria-label` próprio (`Step file of step 4`) |
+| Tokens | `--graph-node-h`, `--surface-1`, `--surface-2`, `--line-1`, `--line-2`, `--shadow-card`, `--state-close`, `--state-close-veil`, `--state-run`, `--state-run-veil`, `--state-run-line`, `--state-wait-line`, `--state-error`, `--graph-dim`, `--weight-name`, `--weight-name-waiting` |
+| Faça | Diga o estado uma vez, com a palavra e o glifo; o que o agente faz fica no rodapé |
 | Não faça | Não ponha um valor de estado fora do glifo e da palavra, nem um nó mais alto que os outros |
 
 ### Resumo do progresso · `features/task/StepGraphSummary`
 
 | | |
 |---|---|
-| Anatomia | Uma faixa no alto da visão, com o fio `--line-1` embaixo, na coluna da conversa: o texto (`3 of 7 committed · 2 running · 2 waiting`, em `--text-meta` `--ink-2`, algarismos tabulares) e, à direita, uma barra segmentada de `--meter-h`, de largura inteira em pixel, encostada à direita da coluna, com `--seg-gap` entre as partes e `--radius-pill` só nas pontas. Com todos os steps commitados ou sem steps, no lugar da barra, um título e um corpo em `--ink-3` |
-| Cores | Três degraus de tinta neutra: concluído `--line-3`, rodando `--state-work`, esperando `--line-2`. Nenhum azul de marca e nenhuma cor de estado de gravidade: o que espera pelo usuário é dito pela barra do pedido e pelos nós |
-| Acessibilidade | A barra é `aria-hidden`; o texto diz tudo |
-| Tokens | `--meter-h`, `--seg-gap`, `--radius-pill`, `--line-3`, `--state-work`, `--line-2` |
+| Anatomia | Uma faixa no alto da visão, com o fio `--line-1` embaixo e `--space-8` de respiro lateral, alinhada ao fluxo. À esquerda, o visto verde com `1 of 7 committed` (`--text-ui`, peso 600, algarismos tabulares) e a legenda, com os mesmos glifos dos cartões: `2 running` (o ponto violeta), `1 waits for you` (o disco âmbar, texto `--state-wait`), `1 error` (o losango, texto `--state-error`) e `3 not started` (o círculo `todo`), só os que têm contagem; com a task pausada, `N paused` no lugar de `running`. À direita, uma barra segmentada de `--meter-h`, flexível até `20rem`, com `--seg-gap` entre as partes e `--radius-pill` só nas pontas. Com todos os steps commitados ou sem steps, no lugar da legenda e da barra, um título e um corpo em `--ink-3` |
+| Cores | Três trechos: commitados `--state-close`, ativos `--state-run` (`--line-3` com a task pausada) e não iniciados `--line-2` |
+| Acessibilidade | A barra é `aria-hidden`; a legenda diz tudo |
+| Tokens | `--meter-h`, `--seg-gap`, `--radius-pill`, `--state-close`, `--state-run`, `--state-wait`, `--state-error`, `--line-2`, `--line-3` |
 
 ### Abas de agente · `Tabs`, `features/task/AgentTabs`
 
@@ -859,7 +863,7 @@ O board, o History e a conversa montam só as linhas que aparecem, as fixadas (a
 
 | | |
 |---|---|
-| Anatomia | No painel da lista, elevado (`--surface-2`, `--shadow-xs`): o glifo de tipo em `--brand-ink`, o nome em 500, a situação com a posição e o chip de tempo (`● Question · Reviewer · Step 3/7 18m`; sem situação, o glifo e a linha 2 da árvore na forma longa), e **Open** (**Open review** `R`, **Open task**), primário quando o item espera o usuário e nenhuma outra primária está na tela |
+| Anatomia | No painel da lista, elevado (`--surface-2`, `--shadow-xs`): o glifo de tipo em `--brand-ink`, o nome em 500, a situação com a posição e o chip de tempo (`● Question · Reviewer · Step 3 · 1/7 18m`; sem situação, o glifo e a linha 2 da árvore na forma longa), e **Open** (**Open review** `R`, **Open task**), primário quando o item espera o usuário e nenhuma outra primária está na tela |
 | Variantes | A task ativa de um card, com **Open** secundário, porque **Start task** é a única primária da visão do board; o review ativo de uma PR; a task dona de uma PR (`The review of this pull request happens in its task.`). Sem ativo: a task arquivada mais recente (`Archived task: <nome>`) e a discussão do card (`In the discussion <título>`, ou `From the discussion <título>` quando ela está arquivada), como links |
 
 ### Aviso de dependência · `DependencyNotice`
@@ -1090,13 +1094,13 @@ Os tokens de medida e de layout da conversa, das listas, do grafo dos steps, do 
 | `--snav-w` | `calc(var(--space-16) * 3 + var(--space-4))` | Navegação de Settings |
 | `--size-popover` | `22rem` | Os popovers Review mode e Models |
 | `--size-composer-max` | `15rem` | A altura máxima da caixa do compositor, cerca de dez linhas |
-| `--graph-node-min` | `15rem` | O menor nó do grafo dos steps, 240 px: o título, o estado e o pé dos links cabem |
-| `--graph-node-max` | `20rem` | O maior nó do grafo, 320 px |
-| `--graph-node-h` | `8.5rem` | A altura fixa do nó, 136 px: as cinco linhas, os dois agentes e o pé dos links sempre reservados |
-| `--graph-col-gap` | `2.5rem` | O espaço entre as colunas do grafo, 40 px, par para que o centro do nó caia em pixel inteiro; os corredores das arestas |
-| `--graph-row-gap` | `3rem` | O espaço entre as linhas do grafo, 48 px: as calhas e as trilhas das arestas |
-| `--graph-track` | `0.25rem` | O espaço entre duas arestas paralelas, 4 px, e o tracejado das arestas não satisfeitas |
-| `--graph-corner` | `var(--radius-sm)` | O raio dos cantos de uma aresta |
-| `--graph-pad` | `var(--space-6)` | O respiro da tela do grafo |
+| `--graph-node-min` | `13rem` | O menor nó do fluxo dos steps, 208 px: o título, o estado e o rodapé cabem |
+| `--graph-node-max` | `18rem` | O maior nó do fluxo, 288 px |
+| `--graph-node-h` | `7rem` | A altura fixa do nó, 112 px: o corpo e o rodapé |
+| `--graph-col-gap` | `3.5rem` | O espaço entre as colunas do fluxo, 56 px, onde as curvas correm |
+| `--graph-row-gap` | `1rem` | O espaço entre os nós de uma coluna |
+| `--graph-lane` | `0.75rem` | A faixa que uma aresta reserva em cada coluna que atravessa |
+| `--graph-terminal` | `2.25rem` | O diâmetro de um terminal, 36 px |
+| `--graph-pad` | `var(--space-8)` | O respiro do fluxo |
 | `--graph-dim` | `70%` | A opacidade do que o realce deixa de fora |
 | `--col-placeholders` | `calc(var(--space-16) * 3.5)` | A coluna **Placeholders** do editor de prompt, 224 px |

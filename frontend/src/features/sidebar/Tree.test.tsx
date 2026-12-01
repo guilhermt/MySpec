@@ -83,7 +83,7 @@ describe("Tree", () => {
     ).toHaveAttribute("aria-level", "2");
   });
 
-  it("tells a task with two active steps by how many steps are committed and active", () => {
+  it("tells a task with two active steps by how many are active and how many steps are committed", () => {
     const steps = [1, 2, 3, 4].map((number) =>
       makeStep({ number, status: number === 1 ? "done" : "implementing" }),
     );
@@ -99,7 +99,7 @@ describe("Tree", () => {
     renderTree({ state: state({ tasks: [task] }) });
 
     expect(screen.getByRole("treeitem", { name: /^task parallel\./ })).toHaveTextContent(
-      /Step 1\/4 · 2 active/,
+      /2 active · 1\/4/,
     );
   });
 

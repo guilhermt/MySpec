@@ -106,6 +106,11 @@
   --color-state-wait-chip: var(--state-wait-chip);
   --color-state-wait-chip-ink: var(--state-wait-chip-ink);
   --color-state-close: var(--state-close);
+  --color-state-close-veil: var(--state-close-veil);
+  --color-state-close-line: var(--state-close-line);
+  --color-state-run: var(--state-run);
+  --color-state-run-veil: var(--state-run-veil);
+  --color-state-run-line: var(--state-run-line);
   --color-state-work: var(--state-work);
   --color-state-work-track: var(--state-work-track);
   --color-state-github: var(--state-github);
@@ -324,6 +329,23 @@
   }
   .conversation-fade-bottom {
     mask-image: linear-gradient(to bottom, black calc(100% - var(--fade)), transparent);
+  }
+
+  /* The step flow fades out at the edge that hides some of it. */
+  .flow-fade-left {
+    mask-image: linear-gradient(to right, transparent, black var(--fade));
+  }
+  .flow-fade-right {
+    mask-image: linear-gradient(to left, transparent, black var(--fade));
+  }
+  .flow-fade-both {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black var(--fade),
+      black calc(100% - var(--fade)),
+      transparent
+    );
   }
 
   /* The main area is the container the header, the panels and the toasts
