@@ -65,7 +65,7 @@ export interface MarkdownProps {
    * plan makes the myspec-plan blocks proposal cards: the task of the plan conversation and the
    * proposals its Go read of this text. Without it, they are code blocks.
    */
-  plan?: { taskId: string; proposals: readonly PlanProposal[]; complete: boolean };
+  plan?: { taskId: string; proposals: readonly PlanProposal[] };
   className?: string;
 }
 
@@ -295,7 +295,6 @@ export function Markdown({
               source={source}
               closed={part.closed}
               proposals={plan.proposals}
-              complete={plan.complete}
               occurrence={occurrenceOf(parts, index, source)}
             />
           );

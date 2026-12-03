@@ -73,7 +73,6 @@ export function Speech({
                 plan: {
                   taskId: plan.taskId,
                   proposals: assistant.proposals ?? [],
-                  complete: assistant.complete,
                 },
               }
             : {})}

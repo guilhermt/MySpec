@@ -304,7 +304,6 @@ describe("Markdown plan", () => {
         plan={{
           taskId: "task-1",
           proposals: [makePlanProposal({ number: 1 })],
-          complete: true,
         }}
       >
         {text}

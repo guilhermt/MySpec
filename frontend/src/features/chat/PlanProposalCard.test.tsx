@@ -20,7 +20,6 @@ function card(
       source={SOURCE}
       closed
       proposals={proposals}
-      complete
       occurrence={0}
       {...props}
     />,
@@ -30,7 +29,7 @@ function card(
 
 describe("PlanProposalCard", () => {
   it("shows the text of the block while it still streams", () => {
-    card({ closed: false, proposals: [], complete: false });
+    card({ closed: false, proposals: [] });
 
     expect(screen.getByText("Drawing the plan…")).toBeInTheDocument();
     expect(screen.getByText(/1 \| M \| Data model \| none/)).toBeInTheDocument();
@@ -38,7 +37,7 @@ describe("PlanProposalCard", () => {
   });
 
   it("keeps drawing a closed block until its proposal comes", () => {
-    card({ proposals: [], complete: false });
+    card({ proposals: [] });
 
     expect(screen.getByText("Drawing the plan…")).toBeInTheDocument();
   });

@@ -18,9 +18,8 @@ export interface PlanProposalCardProps {
   source: string;
   /** closed is false while the block still streams. */
   closed: boolean;
-  /** proposals are those the Go read of the text; complete says the text is final. */
+  /** proposals are those the Go read of the text. */
   proposals: readonly PlanProposal[];
-  complete: boolean;
   /** occurrence is how many blocks with the same source come before this one in the text. */
   occurrence: number;
 }
