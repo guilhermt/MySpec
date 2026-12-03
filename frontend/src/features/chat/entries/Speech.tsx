@@ -14,6 +14,8 @@ export interface SpeechProps {
   voiceShown: boolean;
   /** railLast marks the last block with the rail of a question in text. */
   railLast?: boolean;
+  /** plan draws the proposals of the plan conversation of the task as cards. */
+  plan?: { taskId: string } | undefined;
 }
 
 // interruption is the line under a speech cut short, "" when none is drawn: a crash says nothing,
@@ -30,7 +32,14 @@ function interruption(assistant: AssistantEntry): string {
 }
 
 /** Speech is what the agent said: the band of who talks and the Markdown. */
-export function Speech({ assistant, createdAt, voice, voiceShown, railLast = false }: SpeechProps) {
+export function Speech({
+  assistant,
+  createdAt,
+  voice,
+  voiceShown,
+  railLast = false,
+  plan,
+}: SpeechProps) {
   const streaming = !assistant.complete;
   const time = clockTime(createdAt, Date.now());
   const cut = interruption(assistant);
@@ -55,7 +64,20 @@ export function Speech({ assistant, createdAt, voice, voiceShown, railLast = fal
         <span className="entry-time text-ink-4 tabular-nums">{time}</span>
       </div>
       <div className="select-text">
-        <Markdown streaming={streaming} cutCode railLast={railLast}>
+        <Markdown
+          streaming={streaming}
+          cutCode
+          railLast={railLast}
+          {...(plan !== undefined
+            ? {
+                plan: {
+                  taskId: plan.taskId,
+                  proposals: assistant.proposals ?? [],
+                  complete: assistant.complete,
+                },
+              }
+            : {})}
+        >
           {assistant.text}
         </Markdown>
       </div>

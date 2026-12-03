@@ -15,8 +15,10 @@ import { CODE_THEMES } from "@/features/chat/code-theme";
 import { ExternalLink } from "@/features/chat/ExternalLink";
 import { ImageMarker } from "@/features/chat/ImageMarker";
 import { MermaidBlock } from "@/features/chat/MermaidBlock";
+import { PlanProposalCard } from "@/features/chat/PlanProposalCard";
 import { cardBodyImageUrl, draftImageUrl } from "@/lib/images";
 import { cn } from "@/lib/utils";
+import type { PlanProposal } from "@/lib/wails";
 
 // Nothing here downloads a file: the webview has no download target. The Copy of a code block is the
 // CopyButton in the header of the CodeBlock, of the whole block.
@@ -59,6 +61,11 @@ export interface MarkdownProps {
   renderInlineCode?: (code: string) => ReactNode | null;
   /** images says how the images of the text are drawn; without it the text draws them as they are. */
   images?: MarkdownImages;
+  /**
+   * plan makes the myspec-plan blocks proposal cards: the task of the plan conversation and the
+   * proposals its Go read of this text. Without it, they are code blocks.
+   */
+  plan?: { taskId: string; proposals: readonly PlanProposal[]; complete: boolean };
   className?: string;
 }
 
@@ -210,6 +217,21 @@ function isMermaid(info: string): boolean {
   return info.split(/\s+/)[0]?.toLowerCase() === "mermaid";
 }
 
+// isPlanProposal tells a block of a proposal of the plan from the language its info starts with.
+function isPlanProposal(info: string): boolean {
+  return info.split(/\s+/)[0]?.toLowerCase() === "myspec-plan";
+}
+
+// occurrenceOf is how many myspec-plan parts before index have the same source as the one at index.
+function occurrenceOf(parts: readonly MarkdownPart[], index: number, source: string): number {
+  return parts
+    .slice(0, index)
+    .filter(
+      (part) =>
+        part.kind === "code" && isPlanProposal(part.info) && part.lines.join("\n") === source,
+    ).length;
+}
+
 /** Markdown draws what the agent wrote; every code block has its header, and in the conversation the long ones are cut. */
 export function Markdown({
   children,
@@ -218,6 +240,7 @@ export function Markdown({
   railLast = false,
   renderInlineCode,
   images,
+  plan,
   className,
 }: MarkdownProps) {
   const parts = useMemo(() => codeParts(children), [children]);
@@ -260,6 +283,21 @@ export function Markdown({
             >
               {part.text}
             </Block>
+          );
+        }
+        if (plan !== undefined && isPlanProposal(part.info)) {
+          const source = part.lines.join("\n");
+          return (
+            <PlanProposalCard
+              // biome-ignore lint/suspicious/noArrayIndexKey: the order of the parts never changes
+              key={index}
+              taskId={plan.taskId}
+              source={source}
+              closed={part.closed}
+              proposals={plan.proposals}
+              complete={plan.complete}
+              occurrence={occurrenceOf(parts, index, source)}
+            />
           );
         }
         return isMermaid(part.info) ? (

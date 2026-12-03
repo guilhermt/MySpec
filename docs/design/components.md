@@ -732,11 +732,26 @@ A conversa é uma coluna centrada de `--measure-conversation` (60rem, 960 px), e
 | Tinta | O código é todo em peso 400, sem itálico nem negrito: os quatro matizes `--code-*` e o comentário em `--code-comment` separam os tipos de token só pela cor |
 | Código longo | Na conversa, acima de 24 linhas, o bloco mostra as 20 primeiras e um rodapé de fio com **Show all 46 lines** e `26 more`; aberto, **Show less**. Vale também durante o streaming, a partir da linha 25, para o bloco não encolher quando a fala termina. Continua rolando na horizontal. Fora da conversa (painéis, prompts), não corta |
 | Diagrama | O mermaid é um bloco de código: o cabeçalho com `<> mermaid`, **Full screen** e **Copy**, e o diagrama no tamanho natural no corpo, encolhido só até a largura da coluna. Enquanto desenha, `Drawing the diagram…` com o spinner e o código como texto; uma falha diz `Couldn't draw the diagram: <razão>` em `--state-error`, sobre o código. O zoom é só na tela cheia: o diálogo **Diagram** na variante tela cheia, com **Zoom out**, **Zoom in** e **Reset zoom**, de 0,5 a 3 vezes a largura natural, rolando quando passa do diálogo |
+| Proposta do plano | Na conversa do plano, um bloco `myspec-plan` é o [Cartão da proposta](#cartão-da-proposta--featureschatplanproposalcard); fora dela, é um bloco de código como os outros |
 | Estados de Copy | Hover, foco, copiado (visto e `Copied`), erro (`Can't copy · select the text`) |
 | Estados de Show all | Padrão, hover, foco, aberto |
 | Tokens | `--surface-0`, `--line-1`, `--code-keyword`, `--code-string`, `--code-function`, `--code-number`, `--code-comment`, `--text-code` |
 | Acessibilidade | Rola na horizontal dentro do bloco; os botões têm nome; **Show all** tem `aria-expanded` |
 | Não faça | Não quebre linhas de código para caber. Não numere as linhas. Não use peso nem itálico para destacar um token |
+
+### Cartão da proposta · `features/chat/PlanProposalCard`
+
+| | |
+|---|---|
+| Anatomia | Um bloco `myspec-plan` da conversa do plano. Afundado, como o bloco de código: `--surface-0`, raio `--radius-lg`, fio interno `--line-1`, na largura da coluna. O cabeçalho, de `--size-control` de altura e `--space-3` dos lados, sobre o fio `--line-1`: `Proposal 2` em `--text-ui`, peso 500, `--ink-1`; ` · ` e o resumo (`7 steps · longest chain of 4`) em `--text-meta`, `--ink-3`, `tabular-nums`; à direita, o botão de ícone `xs` do grafo dos steps. O corpo é uma `ScrollArea` (`orientation="both"`) com o [Fluxo do plano](#fluxo-do-plano--featurestaskplanflow-plannode) na altura que o layout pede |
+| O botão | `Open Proposal 2 in the Steps view`, no nome e no tooltip, abre a visão ampla da etapa Plan nessa proposta. Só existe com a task na etapa Plan e com o grafo dos steps; lido depois da etapa, o cartão não o tem |
+| Estados | Desenhando: enquanto o bloco chega ou até a leitura da proposta chegar, o cartão é o frame do bloco de código com `myspec-plan`, o spinner e `Drawing the plan…` no cabeçalho, e o texto do bloco. Ilegível: o mesmo frame, com `Couldn't draw the plan: <razão>` em `--text-meta` `--state-error` sobre o texto, como a falha do diagrama. Legível: o cabeçalho e o fluxo |
+| A proposta | O cartão acha a sua proposta pelo texto do bloco, entre as que o Go leu da fala, e, entre blocos de texto igual, pela ordem deles na fala. O número é o da conversa, e não o da fala |
+| Largura | O fluxo preenche a largura do cartão; quando nem o menor nó cabe, só a rolagem horizontal aparece, com o esmaecido de `--fade` na borda que esconde conteúdo |
+| Tokens | `--surface-0`, `--line-1`, `--radius-lg`, `--size-control`, `--space-3`, `--text-ui`, `--text-meta`, `--ink-1`, `--ink-3`, `--state-error`, `--fade` e os do Fluxo do plano |
+| Teclado | O cartão não é um item do feed nem uma parada própria: o botão do cabeçalho é uma parada, e o fluxo, a seguinte |
+| Acessibilidade | `data-slot="plan-proposal"`. O fluxo se chama `Proposed steps and their dependencies`; o botão tem nome próprio |
+| Não faça | Não ponha **Copy** nem o texto do bloco no cartão legível: o texto é o que se lê enquanto ele não desenha |
 
 ### Medidor de contexto · `ContextMeter`
 

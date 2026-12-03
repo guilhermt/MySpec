@@ -5,6 +5,7 @@ import { Markdown } from "@/features/chat/Markdown";
 import { cardBodyImageUrl } from "@/lib/images";
 import { api } from "@/lib/wails";
 import { renderWithStore } from "@/test/render";
+import { makePlanProposal } from "@/test/wails-mock";
 
 describe("Markdown", () => {
   it("renders what the agent wrote", () => {
@@ -284,5 +285,33 @@ describe("Markdown, the images of a draft body", () => {
     expect(screen.queryByRole("img", { name: "bad" })).not.toBeInTheDocument();
     expect(screen.getByText("bad")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "link" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Markdown plan", () => {
+  const text = "The plan:\n\n```myspec-plan\n1 | M | Data model | none\n2 | L | API | 1\n```\n";
+
+  it("leaves a myspec-plan block a code block without plan", () => {
+    renderWithStore(<Markdown>{text}</Markdown>);
+
+    expect(document.querySelector('[data-slot="plan-proposal"]')).not.toBeInTheDocument();
+    expect(document.querySelector("[data-code-block]")).toBeInTheDocument();
+  });
+
+  it("makes a myspec-plan block the card of its proposal with plan", () => {
+    renderWithStore(
+      <Markdown
+        plan={{
+          taskId: "task-1",
+          proposals: [makePlanProposal({ number: 1 })],
+          complete: true,
+        }}
+      >
+        {text}
+      </Markdown>,
+    );
+
+    expect(document.querySelector('[data-slot="plan-proposal"]')).toBeInTheDocument();
+    expect(screen.getByText("Proposal 1")).toBeInTheDocument();
   });
 });
