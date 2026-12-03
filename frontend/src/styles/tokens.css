@@ -94,11 +94,12 @@
   --sidebar-width: round(down, clamp(18rem, calc(8vw + 12.5rem), 23.75rem), 1px);
   --sidebar-collapsed: 3.75rem;
 
-  /* The step flow (components.md, Grafo dos steps): the narrowest and widest node, its fixed height,
+  /* The step flow (components.md, Grafo dos steps): the narrowest and widest node, its fixed height
+     and that of a node of the plan flow (Fluxo do plano),
      the gap between columns (where the curves run), the gap between the nodes of a column, the lane
      an edge holds in a column it crosses, the diameter of a terminal, the padding of the canvas and
      the opacity of what the highlight leaves out. */
-  --graph-node-min: 13rem; --graph-node-max: 18rem; --graph-node-h: 7rem;
+  --graph-node-min: 13rem; --graph-node-max: 18rem; --graph-node-h: 7rem; --graph-plan-node-h: 4.5rem;
   --graph-col-gap: 3.5rem; --graph-row-gap: 1rem; --graph-lane: 0.75rem;
   --graph-terminal: 2.25rem; --graph-pad: var(--space-8); --graph-dim: 70%;
 

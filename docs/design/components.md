@@ -508,6 +508,22 @@ A seção de um painel tem a legenda em caixa alta de `--text-caps`, que a nomei
 | Faça | Diga o estado uma vez, com a palavra e o glifo; o que o agente faz fica no rodapé |
 | Não faça | Não ponha um valor de estado fora do glifo e da palavra, nem um nó mais alto que os outros |
 
+### Fluxo do plano · `features/task/PlanFlow`, `PlanNode`
+
+| | |
+|---|---|
+| Anatomia | O fluxo de um plano sem estado, de uma proposta ou dos arquivos dos steps, com a mesma disposição, as mesmas arestas e a mesma rolagem do [Grafo dos steps](#grafo-dos-steps--featurestaskstepgraphview-stepgraph): o terminal **Plan**, uma coluna por camada de steps e o terminal **Pull request**. As medidas, o esmaecido das bordas, os terminais e as portas são as partes compartilhadas com o grafo dos steps (`useFlowMetrics`, `useFlowFade` e `FlowParts`) |
+| Nó | Um cartão de altura fixa `--graph-plan-node-h`, `--surface-1` com o fio `--line-2`, numa linha: o número em `--ink-4` seguido do título em `--ink-1`, em até duas linhas com reticências e o título inteiro no tooltip nativo; à direita, numa proposta, o tamanho (`S`, `M` ou `L`) num chip de contorno `--line-2` em `--text-micro` `--ink-3`, e nos arquivos dos steps o botão do arquivo, que aparece ao pairar e ao focar o nó e abre o arquivo em **Artifacts**. Sem hover de fundo nem cursor de clique: o nó não abre nada |
+| A cadeia mais longa | A de mais steps entre um step sem dependência e um step de que nada depende, pelas dependências declaradas; no empate, a que termina no menor número da camada mais funda e, voltando, pega o menor número da camada anterior (`longestChain` de `step-graph.ts`). Os nós dela têm o anel `--border-2` em `--brand-ring` e o número em `--brand-ink`; as arestas entre eles são `--brand`, mais grossas. As arestas dos terminais nunca são da cadeia |
+| Arestas | As da redução transitiva e as dos terminais, neutras (`--line-2`), sem as cores de estado. Realçada: `--ink-2`, mais grossa, por cima da cadeia. Atenuada: `--graph-dim` |
+| Portas e terminais | As portas são todas vazias (`--surface-1` com `--line-3`) e os dois terminais ficam apagados (`--surface-1`, anel `--line-2`, `--ink-4`), porque nenhum step tem estado |
+| Realce | O do grafo dos steps: pairar ou focar um nó realça ele, os ancestrais e os dependentes, e atenua o resto |
+| Tokens | `--graph-plan-node-h`, os do grafo dos steps menos `--graph-node-h`, `--brand`, `--brand-ring`, `--brand-ink`, `--surface-1`, `--line-2`, `--line-3`, `--graph-dim`, `--fade` |
+| Teclado | Uma parada de Tab, o nó atual e, nos arquivos dos steps, logo depois o botão do arquivo dele (roving tabindex). As setas, `Home` e `End` andam como no grafo dos steps; `Enter` e `Space` não fazem nada. O nó atual começa no menor número e é lembrado enquanto o fluxo está montado |
+| Acessibilidade | `role="group"` com o nome dado pelo lugar (`Proposed steps and their dependencies` ou `Steps and their dependencies`), `aria-roledescription="graph"` e a dica oculta `Arrow keys move along the dependencies.`. O botão que cobre o nó é `aria-disabled`, focável para a navegação, e tem por nome a frase inteira: `Step 5, Reserva e pacote. Size M. Depends on steps 2 and 4. Step 6 depends on it. In the longest chain.`. O tamanho visível é `aria-hidden`, porque a frase já o diz. As portas, os terminais e as arestas são `aria-hidden` |
+| Faça | Destaque a cadeia só com a cor da marca, que não se confunde com as cores de estado |
+| Não faça | Não ponha estado, rodapé nem ação de abrir no nó |
+
 ### Resumo do progresso · `features/task/StepGraphSummary`
 
 | | |
@@ -1097,6 +1113,7 @@ Os tokens de medida e de layout da conversa, das listas, do grafo dos steps, do 
 | `--graph-node-min` | `13rem` | O menor nó do fluxo dos steps, 208 px: o título, o estado e o rodapé cabem |
 | `--graph-node-max` | `18rem` | O maior nó do fluxo, 288 px |
 | `--graph-node-h` | `7rem` | A altura fixa do nó, 112 px: o corpo e o rodapé |
+| `--graph-plan-node-h` | `4.5rem` | A altura fixa do nó do fluxo do plano, 72 px: o título em até duas linhas, sem estado nem rodapé |
 | `--graph-col-gap` | `3.5rem` | O espaço entre as colunas do fluxo, 56 px, onde as curvas correm |
 | `--graph-row-gap` | `1rem` | O espaço entre os nós de uma coluna |
 | `--graph-lane` | `0.75rem` | A faixa que uma aresta reserva em cada coluna que atravessa |

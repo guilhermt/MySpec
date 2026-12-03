@@ -1,33 +1,27 @@
 import {
   type KeyboardEvent,
-  type RefObject,
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { observeSize } from "@/components/system/fits";
-import { Icon } from "@/components/system/Icon";
-import { ICONS } from "@/components/system/icons";
 import { openEarlierStepConversation } from "@/features/task/earlier-conversation";
+import { FlowPorts, FlowTerminal, portsOf } from "@/features/task/FlowParts";
 import { StepNode } from "@/features/task/StepNode";
 import {
-  DEFAULT_FLOW_METRICS,
   END,
-  FALLBACK_WIDTH,
   type FlowEdge,
   type FlowKey,
   type FlowLayout,
-  type FlowMetrics,
   flowNeighbor,
   layoutFlow,
   START,
 } from "@/features/task/step-flow";
 import { ancestorsOf, descendantsOf, planSignature } from "@/features/task/step-graph";
 import { type NodeOpen, stepNodeOf } from "@/features/task/step-graph-view";
+import { FlowProbe, useFlowMetrics } from "@/features/task/useFlowMetrics";
 import { cn } from "@/lib/utils";
 import { asStepStatus, type TaskSummary } from "@/lib/wails";
 import { type StepTab, useAppStore, useFlashing, useGraphFocus } from "@/store/app-store";
@@ -44,58 +38,6 @@ export interface StepGraphProps {
 const KEYS: readonly string[] = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"];
 
 const isFlowKey = (key: string): key is FlowKey => KEYS.includes(key);
-
-/** PROBES are the metrics of the layout, each read from the width of a probe that carries its token. */
-const PROBES: readonly { key: keyof FlowMetrics; className: string }[] = [
-  { key: "nodeMin", className: "w-(--graph-node-min)" },
-  { key: "nodeMax", className: "w-(--graph-node-max)" },
-  { key: "nodeHeight", className: "w-(--graph-node-h)" },
-  { key: "colGap", className: "w-(--graph-col-gap)" },
-  { key: "rowGap", className: "w-(--graph-row-gap)" },
-  { key: "lane", className: "w-(--graph-lane)" },
-  { key: "terminal", className: "w-(--graph-terminal)" },
-  { key: "pad", className: "w-(--graph-pad)" },
-];
-
-// readMetrics measures the probes in whole pixels; a probe that measures nothing (jsdom) keeps the
-// default of its metric.
-function readMetrics(probe: HTMLElement): FlowMetrics {
-  const metrics = { ...DEFAULT_FLOW_METRICS };
-  PROBES.forEach(({ key }, index) => {
-    const width = Math.round(probe.children[index]?.getBoundingClientRect().width ?? 0);
-    if (width > 0) metrics[key] = width;
-  });
-  return metrics;
-}
-
-const sameMetrics = (a: FlowMetrics, b: FlowMetrics): boolean =>
-  PROBES.every(({ key }) => a[key] === b[key]);
-
-// useFlowMetrics is the width of the viewport and the metrics of the tokens, measured before the
-// first paint and again when the viewport changes size; null until the first measure.
-function useFlowMetrics(viewport: HTMLElement | null) {
-  const probe = useRef<HTMLDivElement>(null);
-  const [measured, setMeasured] = useState<{ width: number; metrics: FlowMetrics } | null>(null);
-
-  useLayoutEffect(() => {
-    const element = viewport;
-    const probeElement = probe.current;
-    if (element === null || probeElement === null) return;
-    const measure = () => {
-      const width = element.clientWidth > 0 ? element.clientWidth : FALLBACK_WIDTH;
-      const metrics = readMetrics(probeElement);
-      setMeasured((previous) =>
-        previous !== null && previous.width === width && sameMetrics(previous.metrics, metrics)
-          ? previous
-          : { width, metrics },
-      );
-    };
-    measure();
-    return observeSize(element, measure);
-  }, [viewport]);
-
-  return { probe, measured };
-}
 
 // flowEdgeClass is the stroke of an edge: green from a committed step, violet when it reaches a
 // step in course, neutral for what is still to come, and darker when the highlight holds it.
@@ -129,7 +71,7 @@ export function StepGraph({ task, now, viewport, onLayout }: StepGraphProps) {
   const signature = planSignature(graphSteps);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the signature is the plan
   const plan = useMemo(() => graphSteps, [signature]);
-  const { probe, measured } = useFlowMetrics(viewport);
+  const { probe, measured } = useFlowMetrics(viewport, "w-(--graph-node-h)");
   const layout = useMemo(
     () => (measured === null ? null : layoutFlow(plan, measured.width, measured.metrics)),
     [plan, measured],
@@ -176,7 +118,7 @@ export function StepGraph({ task, now, viewport, onLayout }: StepGraphProps) {
     [task.id, setGraphFocus, openStepConversation],
   );
 
-  const probes = <Probe probe={probe} />;
+  const probes = <FlowProbe probe={probe} nodeHeight="w-(--graph-node-h)" />;
   if (layout === null) {
     return <div className="relative w-full">{probes}</div>;
   }
@@ -219,15 +161,11 @@ export function StepGraph({ task, now, viewport, onLayout }: StepGraphProps) {
     setGraphFocus(task.id, target);
     canvas.current?.querySelector<HTMLElement>(`[data-node="${target}"]`)?.focus();
   };
-  const ports: { key: string; x: number; y: number; filled: boolean }[] = [];
-  for (const node of layout.nodes) {
-    if (node.number < 0) continue;
-    const cy = node.top + Math.round(node.height / 2);
-    const done = doneAt(node.number);
-    const ready = (plan.find((s) => s.number === node.number)?.dependsOn ?? []).every(doneAt);
-    ports.push({ key: `in-${node.number}`, x: node.left, y: cy, filled: ready });
-    ports.push({ key: `out-${node.number}`, x: node.left + node.width, y: cy, filled: done });
-  }
+  const ports = portsOf(layout, (number, side) =>
+    side === "out"
+      ? doneAt(number)
+      : (plan.find((s) => s.number === number)?.dependsOn ?? []).every(doneAt),
+  );
 
   return (
     <div className="relative flex min-h-full w-full items-center">
@@ -270,30 +208,7 @@ export function StepGraph({ task, now, viewport, onLayout }: StepGraphProps) {
           const node = nodeAt.get(terminal);
           if (node === undefined) return null;
           const start = terminal === START;
-          const lit = start || allDone;
-          return (
-            <div
-              key={terminal}
-              aria-hidden="true"
-              className="absolute flex flex-col items-center"
-              style={{ left: node.left, top: node.top, width: node.width }}
-            >
-              <span
-                className={cn(
-                  "flex items-center justify-center rounded-full",
-                  lit
-                    ? "bg-state-close-veil text-state-close shadow-[inset_0_0_0_var(--border)_var(--state-close-line)]"
-                    : "bg-surface-1 text-ink-4 shadow-[inset_0_0_0_var(--border)_var(--line-2)]",
-                )}
-                style={{ width: node.width, height: node.height }}
-              >
-                <Icon icon={start ? ICONS.done : ICONS.pullRequest} size="sm" />
-              </span>
-              <span className="mt-(--space-1-5) whitespace-nowrap text-(length:--text-micro) leading-(--leading-micro) text-ink-3">
-                {start ? "Plan" : "Pull request"}
-              </span>
-            </div>
-          );
+          return <FlowTerminal key={terminal} node={node} start={start} lit={start || allDone} />;
         })}
         {layout.nodes.map((placed) => {
           if (placed.number < 0) return null;
@@ -322,37 +237,8 @@ export function StepGraph({ task, now, viewport, onLayout }: StepGraphProps) {
             />
           );
         })}
-        <svg
-          aria-hidden="true"
-          width={layout.width}
-          height={layout.height}
-          className="pointer-events-none absolute top-0 left-0 overflow-visible"
-        >
-          {ports.map((port) => (
-            <circle
-              key={port.key}
-              cx={port.x}
-              cy={port.y}
-              r={3.5}
-              strokeWidth={1.5}
-              className={
-                port.filled ? "fill-state-close stroke-surface-1" : "fill-surface-1 stroke-line-3"
-              }
-            />
-          ))}
-        </svg>
+        <FlowPorts width={layout.width} height={layout.height} ports={ports} />
       </div>
-    </div>
-  );
-}
-
-// Probe is the invisible set of boxes whose widths are the metrics of the layout.
-function Probe({ probe }: { probe: RefObject<HTMLDivElement | null> }) {
-  return (
-    <div ref={probe} aria-hidden="true" className="pointer-events-none invisible absolute">
-      {PROBES.map(({ key, className }) => (
-        <div key={key} className={className} />
-      ))}
     </div>
   );
 }
