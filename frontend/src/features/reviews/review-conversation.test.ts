@@ -213,7 +213,7 @@ describe("currentCardPass", () => {
 
 describe("waitingChecksFoot", () => {
   const running = (name: string) => makePRCheck({ name, state: "running" });
-  const LEAVE = "MySpec reads web#2291 every minute; you can leave meanwhile.";
+  const LEAVE = "MySpec reads web#2291 every 15 seconds; you can leave meanwhile.";
 
   it.each([
     {

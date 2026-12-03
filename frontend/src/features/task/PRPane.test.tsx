@@ -149,7 +149,7 @@ describe("PRPane, the place without a conversation", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(empty).toHaveTextContent("The review starts when the checks finish.");
     expect(empty).toHaveTextContent(
-      "MySpec reads #1284 every minute. The first pass begins once e2e / chromium is done.",
+      "MySpec reads #1284 every 15 seconds. The first pass begins once e2e / chromium is done.",
     );
     expect(empty).toHaveTextContent("Waiting for checks · 1 of 2 passed");
     expect(empty).toHaveTextContent("checked just now");
@@ -161,7 +161,7 @@ describe("PRPane, the place without a conversation", () => {
     pane({ status: "waiting_checks", prNumber: 1284, sessionStage: "" });
 
     const empty = placeEmpty();
-    expect(empty).toHaveTextContent("MySpec reads #1284 every minute.");
+    expect(empty).toHaveTextContent("MySpec reads #1284 every 15 seconds.");
     expect(empty).toHaveTextContent("checking GitHub");
   });
 

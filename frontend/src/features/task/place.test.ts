@@ -256,7 +256,7 @@ describe("prPlaceOf", () => {
       false,
       empty(
         "The review starts when the checks finish.",
-        "MySpec reads #1284 every minute. The first pass begins once e2e / chromium and preview-deploy are done.",
+        "MySpec reads #1284 every 15 seconds. The first pass begins once e2e / chromium and preview-deploy are done.",
         { checks: true },
       ),
     ],
@@ -270,7 +270,7 @@ describe("prPlaceOf", () => {
       false,
       empty(
         "The review starts when the checks finish.",
-        "MySpec reads #1284 every minute. The first pass begins once e2e / chromium is done.",
+        "MySpec reads #1284 every 15 seconds. The first pass begins once e2e / chromium is done.",
         { checks: true },
       ),
     ],
@@ -278,7 +278,7 @@ describe("prPlaceOf", () => {
       "the checks before the first reading",
       pr({ status: "waiting_checks" }),
       false,
-      empty("The review starts when the checks finish.", "MySpec reads #1284 every minute.", {
+      empty("The review starts when the checks finish.", "MySpec reads #1284 every 15 seconds.", {
         checks: true,
       }),
     ],

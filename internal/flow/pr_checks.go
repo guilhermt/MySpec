@@ -20,12 +20,13 @@ type checksWait struct {
 // emptyReadingsToSettle is how many readings without a check a wait that
 // follows a push takes before it believes the pull request has no checks:
 // GitHub takes a few seconds to register the checks of a new head, and the
-// first reading may find none.
-const emptyReadingsToSettle = 2
+// first readings may find none. The reading at the start of the wait and four
+// of the poll give it about a minute.
+const emptyReadingsToSettle = 5
 
 // settled says whether a reading ends the wait: nothing is pending, the merge
-// state is known, and a reading without checks right after a push was seen
-// twice.
+// state is known, and a reading without checks right after a push counts only
+// once emptyReadingsToSettle of them were seen.
 func (w *checksWait) settled(checks gh.PRChecks) bool {
 	if checks.Pending() {
 		return false

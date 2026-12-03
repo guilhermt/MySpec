@@ -26,6 +26,30 @@ const prCheckTimeout = 30 * time.Second
 // anything. internal/app calls it on a timer; the reading goes out on a
 // goroutine of its own and never blocks the caller.
 func (s *Service) Poll() {
+	s.pollReviews(s.reviews.List)
+}
+
+// PollChecks asks GitHub about the pull request of every review whose pass
+// waits for the checks, so that their end is noticed sooner than the poll of
+// every review notices it. internal/app calls it on a timer shorter than the
+// one of Poll; a pass that is blocked waits for the user and is left alone,
+// and with nothing to read no reading goes out.
+func (s *Service) PollChecks() {
+	var waiting []prreview.Review
+	for _, stored := range s.reviews.List() {
+		if stored.Phase == prreview.PhaseWaitingChecks && s.passBlockedOf(stored.ID) == "" {
+			waiting = append(waiting, stored)
+		}
+	}
+	if len(waiting) == 0 {
+		return
+	}
+	s.pollReviews(func() []prreview.Review { return waiting })
+}
+
+// pollReviews reads the reviews list gives on a goroutine of its own, unless a
+// reading is already under way: only one is in flight at a time.
+func (s *Service) pollReviews(list func() []prreview.Review) {
 	if !s.startPolling() {
 		return
 	}
@@ -35,7 +59,7 @@ func (s *Service) Poll() {
 		ctx, cancel := context.WithTimeout(context.Background(), prCheckTimeout)
 		defer cancel()
 
-		s.read(ctx, s.reviews.List())
+		s.read(ctx, list())
 	}()
 }
 
