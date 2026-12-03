@@ -85,3 +85,43 @@ export function planSignature(steps: readonly GraphStep[]): string {
   const dependencies = dependenciesOf(steps);
   return [...dependencies].map(([number, declared]) => `${number}:${declared.join(",")}`).join("|");
 }
+
+/**
+ * longestChain is the longest chain of the plan, as its steps from the first to the last: the most
+ * steps from a step with no dependency to a step nothing depends on, by the declared dependencies.
+ * Among equal chains, the one that ends on the lowest number of the deepest layer and, walking
+ * back, takes the lowest number of the layer just before. Empty for an empty plan.
+ */
+export function longestChain(steps: readonly GraphStep[]): number[] {
+  const dependencies = dependenciesOf(steps);
+  const layers = new Map<number, number>();
+  const layerOf = (number: number, visiting: Set<number>): number => {
+    const known = layers.get(number);
+    if (known !== undefined) return known;
+    visiting.add(number);
+    let layer = 0;
+    for (const dependency of dependencies.get(number) ?? []) {
+      if (visiting.has(dependency)) continue;
+      layer = Math.max(layer, layerOf(dependency, visiting) + 1);
+    }
+    visiting.delete(number);
+    layers.set(number, layer);
+    return layer;
+  };
+  let end: number | undefined;
+  for (const number of dependencies.keys()) {
+    const layer = layerOf(number, new Set());
+    if (end === undefined || layer > (layers.get(end) ?? 0)) end = number;
+  }
+  if (end === undefined) return [];
+  const chain = [end];
+  let step = end;
+  while ((layers.get(step) ?? 0) > 0) {
+    const layer = layers.get(step) ?? 0;
+    const previous = (dependencies.get(step) ?? []).find((d) => layers.get(d) === layer - 1);
+    if (previous === undefined) break;
+    chain.unshift(previous);
+    step = previous;
+  }
+  return chain;
+}

@@ -3,6 +3,7 @@ import {
   ancestorsOf,
   descendantsOf,
   type GraphStep,
+  longestChain,
   planSignature,
   reducedEdges,
 } from "./step-graph";
@@ -63,5 +64,32 @@ describe("planSignature", () => {
   it("is the same for the same plan whatever the state", () => {
     const a = chain(3).map((s) => ({ ...s }));
     expect(planSignature(a)).toBe(planSignature(chain(3)));
+  });
+});
+
+describe("longestChain", () => {
+  it("is the whole of a chain", () => {
+    expect(longestChain(chain(4))).toEqual([1, 2, 3, 4]);
+  });
+
+  it("takes the lowest number between chains of the same length", () => {
+    expect(longestChain(diamond)).toEqual([1, 2, 4]);
+  });
+
+  it("is the step of a plan of one step", () => {
+    expect(longestChain(plan([1, []]))).toEqual([1]);
+  });
+
+  it("is the lowest step when no step depends on another", () => {
+    expect(longestChain(plan([2, []], [1, []], [3, []]))).toEqual([1]);
+  });
+
+  it("is empty for an empty plan", () => {
+    expect(longestChain([])).toEqual([]);
+  });
+
+  it("follows the deepest dependency back from the end", () => {
+    const steps = plan([1, []], [2, []], [3, [1]], [4, [1]], [5, [2, 4]], [6, [5]], [7, [3]]);
+    expect(longestChain(steps)).toEqual([1, 4, 5, 6]);
   });
 });

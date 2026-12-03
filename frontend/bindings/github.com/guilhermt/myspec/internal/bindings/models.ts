@@ -400,6 +400,12 @@ export interface AssistantEntry {
      * InterruptedBy is user or crash when the text was cut short, "" otherwise.
      */
     "interruptedBy": string;
+
+    /**
+     * Proposals are the proposal blocks of a text of the plan conversation;
+     * never nil.
+     */
+    "proposals": PlanProposal[] | null;
 }
 
 /**
@@ -2764,6 +2770,31 @@ export interface PlanProblem {
 }
 
 /**
+ * PlanProposal is one proposal block of the plan conversation.
+ */
+export interface PlanProposal {
+    /**
+     * the body of the block, how the card finds it
+     */
+    "source": string;
+
+    /**
+     * from 1 among the legible ones; 0 when Problem is set
+     */
+    "number": number;
+
+    /**
+     * "" when legible
+     */
+    "problem": string;
+
+    /**
+     * never nil
+     */
+    "steps": ProposedStep[] | null;
+}
+
+/**
  * Prompt is the text a kind of session opens with, as the settings show it.
  */
 export interface Prompt {
@@ -2815,6 +2846,24 @@ export interface PromptListing {
      * RFC 3339; "" without an edit
      */
     "editedAt": string;
+}
+
+/**
+ * ProposedStep is one step of a proposal of the plan agent.
+ */
+export interface ProposedStep {
+    "number": number;
+    "title": string;
+
+    /**
+     * S, M or L
+     */
+    "size": string;
+
+    /**
+     * ascending; never nil
+     */
+    "dependsOn": number[] | null;
 }
 
 /**
@@ -4654,6 +4703,17 @@ export interface TaskSummary {
      * never nil
      */
     "planProblems": PlanProblem[] | null;
+
+    /**
+     * PlanProposals are the legible proposals of the plan conversation, in
+     * order, while a Structured task is in the Plan stage; never nil.
+     */
+    "planProposals": PlanProposal[] | null;
+
+    /**
+     * PlanValid says the step files form a valid plan.
+     */
+    "planValid": boolean;
 
     /**
      * what the task waits on the user for, the most urgent first; never nil

@@ -32,8 +32,11 @@ export type Location =
   /** history may name the item that was just archived: its row is drawn selected, and not kept in the places behind. */
   | { kind: "history"; fresh?: FreshItem }
   | { kind: "settings"; section: SettingsSection }
-  /** graph is the step graph of the task, in place of its conversation. */
-  | { kind: "task"; id: string; graph?: true }
+  /**
+   * graph is the step graph of the task, in place of its conversation; proposal is the proposal a
+   * card asked the wide view of the Plan stage for, only with graph.
+   */
+  | { kind: "task"; id: string; graph?: true; proposal?: number }
   | { kind: "review"; id: string }
   | { kind: "discussion"; id: string }
   | { kind: "archived-task"; id: string }
@@ -119,14 +122,19 @@ function idOf(location: Location): string {
   }
 }
 
-/** sameLocation tells whether two places are the same one: the same kind and id; any two pages of Settings are the same place. */
+/**
+ * sameLocation tells whether two places are the same one: the same kind and id, and for a task the
+ * same graph and proposal; any two pages of Settings are the same place.
+ */
 export function sameLocation(a: Location, b: Location): boolean {
   if (a.kind !== b.kind || idOf(a) !== idOf(b)) {
     return false;
   }
   return (
     (a.kind !== "gone" || b.kind !== "gone" || a.item === b.item) &&
-    (a.kind !== "task" || b.kind !== "task" || (a.graph === true) === (b.graph === true))
+    (a.kind !== "task" ||
+      b.kind !== "task" ||
+      ((a.graph === true) === (b.graph === true) && a.proposal === b.proposal))
   );
 }
 
@@ -343,7 +351,15 @@ export function isLocation(value: unknown): value is Location {
     case "settings":
       return typeof value.section === "string" && SETTINGS_SECTIONS.includes(value.section);
     case "task":
-      return typeof value.id === "string" && (value.graph === undefined || value.graph === true);
+      return (
+        typeof value.id === "string" &&
+        (value.graph === undefined || value.graph === true) &&
+        (value.proposal === undefined ||
+          (value.graph === true &&
+            typeof value.proposal === "number" &&
+            Number.isInteger(value.proposal) &&
+            value.proposal > 0))
+      );
     case "board":
     case "review":
     case "discussion":

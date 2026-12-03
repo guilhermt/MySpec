@@ -997,7 +997,7 @@ func (f *fixture) snapshot() bindings.State {
 		PRReviewModeDefault: string(f.reviewModes.PRDefault()),
 		Tasks: bindings.FromTasks(
 			f.taskSvc.List(), f.taskArtifacts, f.flow.Steps, f.flow.PullRequest, f.flow.Worktree, f.sessions.Conversations,
-			f.repositories.Get, f.sessions.Summaries(), nil,
+			f.sessions.PlanProposals, f.repositories.Get, f.sessions.Summaries(), nil,
 		),
 		History: bindings.FromArchived(f.taskSvc.ListArchived(), bindings.ArchivedSources{
 			Artifacts:    f.taskArtifacts,

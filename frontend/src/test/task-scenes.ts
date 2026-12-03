@@ -543,6 +543,7 @@ function talk(ask: string, answer: string, ...rest: Entry[]): Entry[] {
         interrupted: false,
         parentToolUseId: "",
         interruptedBy: "",
+        proposals: [],
       },
     }),
     ...rest,

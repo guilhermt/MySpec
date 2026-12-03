@@ -26,6 +26,7 @@ import (
 	"github.com/guilhermt/myspec/internal/machine"
 	"github.com/guilhermt/myspec/internal/models"
 	"github.com/guilhermt/myspec/internal/newdiscussion"
+	"github.com/guilhermt/myspec/internal/planproposal"
 	"github.com/guilhermt/myspec/internal/prompts"
 	"github.com/guilhermt/myspec/internal/prreport"
 	"github.com/guilhermt/myspec/internal/prreview"
@@ -96,7 +97,7 @@ func TestFromTasksCarriesTheStateOfEachStep(t *testing.T) {
 		func(string) []flow.StepState { return states },
 		noPR,
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		nil,
 		nil,
@@ -258,7 +259,7 @@ func TestFromTasksCarriesTheReviewModeOfTheTask(t *testing.T) {
 				func(string) []flow.StepState { return nil },
 				noPR,
 				noWorktree,
-				noConversations,
+				noConversations, noProposals,
 				repoOf,
 				nil,
 				nil,
@@ -283,7 +284,7 @@ func TestFromTasksHasNoCurrentStepWithoutAPlan(t *testing.T) {
 		func(string) []flow.StepState { return nil },
 		noPR,
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		nil,
 		nil,
@@ -316,6 +317,7 @@ func TestFromTasksCarriesTheConversationsOfTheTask(t *testing.T) {
 		noPR,
 		noWorktree,
 		func(id string) []session.Conversation { return conversations[id] },
+		noProposals,
 		repoOf,
 		nil,
 		nil,
@@ -343,7 +345,7 @@ func TestFromTasksCarriesTheWorktreeOfTheTask(t *testing.T) {
 		func(string) []flow.StepState { return nil },
 		noPR,
 		func(id string) (worktree.Worktree, bool) { return wt, id == "task-1" },
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		nil,
 		nil,
@@ -470,7 +472,7 @@ func TestTheCurrentStepIsTheFirstOneThatIsNotDone(t *testing.T) {
 				func(string) []flow.StepState { return states },
 				noPR,
 				noWorktree,
-				noConversations,
+				noConversations, noProposals,
 				repoOf,
 				nil,
 				nil,
@@ -537,7 +539,7 @@ func TestTheOpeningStepFollowsTheOldestSituationThenTheLowestActiveStep(t *testi
 				[]task.Task{{ID: "task-1", Stage: task.StageImplementation}},
 				func(string) task.Artifacts { return task.Artifacts{} },
 				func(string) []flow.StepState { return states },
-				noPR, noWorktree, noConversations, repoOf, nil,
+				noPR, noWorktree, noConversations, noProposals, repoOf, nil,
 				map[string][]attention.Situation{"task-1": test.situations},
 			)
 			if got[0].CurrentStep != test.want {
@@ -558,7 +560,7 @@ func TestAPausedTaskInImplementationCarriesItsOwnPause(t *testing.T) {
 		[]task.Task{{ID: "task-1", Stage: task.StageImplementation, PausedAt: pausedAt}},
 		func(string) task.Artifacts { return task.Artifacts{} },
 		func(string) []flow.StepState { return nil },
-		noPR, noWorktree, noConversations, repoOf, nil, nil,
+		noPR, noWorktree, noConversations, noProposals, repoOf, nil, nil,
 	)
 	if got[0].PausedAt != pausedAt.Format(time.RFC3339) {
 		t.Errorf("pausedAt = %q, want the pause of the task", got[0].PausedAt)
@@ -584,7 +586,7 @@ func TestAStepCarriesItsImplementerItsDivergenceAndItsConflicts(t *testing.T) {
 		[]task.Task{{ID: "task-1", Stage: task.StageImplementation}},
 		func(string) task.Artifacts { return task.Artifacts{} },
 		func(string) []flow.StepState { return states },
-		noPR, noWorktree, noConversations, repoOf, nil, nil,
+		noPR, noWorktree, noConversations, noProposals, repoOf, nil, nil,
 	)
 
 	step := got[0].Steps[0]
@@ -626,6 +628,8 @@ func noWorktree(string) (worktree.Worktree, bool) { return worktree.Worktree{}, 
 
 func noConversations(string) []session.Conversation { return nil }
 
+func noProposals(string) []planproposal.Proposal { return nil }
+
 // convertRepo is the repository every converted task belongs to.
 var convertRepo = repository.Repository{ID: "repo-1", Owner: "dev", Name: "web", Path: "/home/dev/web"}
 
@@ -645,7 +649,7 @@ func stepsOf(t *testing.T, states []flow.StepState) []bindings.Step {
 		func(string) []flow.StepState { return states },
 		noPR,
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		nil,
 		nil,
@@ -683,7 +687,7 @@ func TestFromTasksCarriesWhatClosingATaskDid(t *testing.T) {
 		func(string) []flow.StepState { return nil },
 		func(string) (flow.PullRequest, bool) { return pr, true },
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		nil,
 		nil,
@@ -727,7 +731,7 @@ func TestFromTasksCarriesAReadingThatFailedAndTheMissingClone(t *testing.T) {
 		func(string) []flow.StepState { return nil },
 		func(string) (flow.PullRequest, bool) { return pr, true },
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		nil,
 		nil,
@@ -984,6 +988,62 @@ func TestFromArchivedCarriesTheDocumentsAndThePullRequest(t *testing.T) {
 	}
 }
 
+func TestFromTasksCarriesTheProposalsOfThePlanStage(t *testing.T) {
+	t.Parallel()
+
+	proposals := []planproposal.Proposal{
+		{Source: "1 | M | Model | none", Number: 1, Steps: []planproposal.Step{{Number: 1, Title: "Model", Size: "M", DependsOn: []int{}}}},
+		{Source: "1 | L | All | none\n2 | S | Docs | 1", Number: 2, Steps: []planproposal.Step{
+			{Number: 1, Title: "All", Size: "L", DependsOn: []int{}},
+			{Number: 2, Title: "Docs", Size: "S", DependsOn: []int{1}},
+		}},
+	}
+	valid := task.Plan{Present: true, Steps: []task.Step{{Number: 1, File: "1-model.md", Title: "Model"}}}
+	got := bindings.FromTasks(
+		[]task.Task{
+			{ID: "plan", Mode: task.ModeStructured, Stage: task.StagePlan},
+			{ID: "implementing", Mode: task.ModeStructured, Stage: task.StageImplementation},
+			{ID: "one-shot", Mode: task.ModeOneShot, Stage: task.StageOneShot},
+		},
+		func(id string) task.Artifacts {
+			if id == "one-shot" {
+				return task.Artifacts{}
+			}
+			return task.Artifacts{Plan: valid}
+		},
+		func(string) []flow.StepState { return nil },
+		noPR,
+		noWorktree,
+		noConversations,
+		func(string) []planproposal.Proposal { return proposals },
+		repoOf,
+		nil,
+		nil,
+	)
+	if len(got) != 3 {
+		t.Fatalf("len(FromTasks()) = %d, want 3", len(got))
+	}
+	want := []bindings.PlanProposal{
+		{Source: "1 | M | Model | none", Number: 1, Steps: []bindings.ProposedStep{{Number: 1, Title: "Model", Size: "M", DependsOn: []int{}}}},
+		{Source: "1 | L | All | none\n2 | S | Docs | 1", Number: 2, Steps: []bindings.ProposedStep{
+			{Number: 1, Title: "All", Size: "L", DependsOn: []int{}},
+			{Number: 2, Title: "Docs", Size: "S", DependsOn: []int{1}},
+		}},
+	}
+	if diff := cmp.Diff(want, got[0].PlanProposals); diff != "" {
+		t.Errorf("planProposals mismatch (-want +got):\n%s", diff)
+	}
+	if !got[0].PlanValid || !got[1].PlanValid || got[2].PlanValid {
+		t.Errorf("planValid = %v, %v and %v, want the valid plans only",
+			got[0].PlanValid, got[1].PlanValid, got[2].PlanValid)
+	}
+	for _, s := range got[1:] {
+		if s.PlanProposals == nil || len(s.PlanProposals) != 0 {
+			t.Errorf("planProposals of %s = %#v, want an empty slice outside the Plan stage", s.ID, s.PlanProposals)
+		}
+	}
+}
+
 func TestFromTasksCarriesTheModeAndTheOneShotDocument(t *testing.T) {
 	t.Parallel()
 
@@ -996,7 +1056,7 @@ func TestFromTasksCarriesTheModeAndTheOneShotDocument(t *testing.T) {
 		func(string) []flow.StepState { return nil },
 		noPR,
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		nil,
 		nil,
@@ -1298,6 +1358,30 @@ func TestFromEntryCarriesTheFieldsOfAnAction(t *testing.T) {
 	}
 }
 
+func TestFromEntryCarriesTheProposalsOfASpeech(t *testing.T) {
+	t.Parallel()
+
+	got := bindings.FromEntry("t1", session.Entry{
+		Kind: session.KindAssistant,
+		Assistant: &session.AssistantEntry{Text: "plan", Complete: true, Proposals: []planproposal.Proposal{
+			{Source: "1 | X | Bad | none", Problem: "line 1: the size of step 1 must be S, M or L"},
+			{Source: "1 | M | Model | none", Number: 1, Steps: []planproposal.Step{{Number: 1, Title: "Model", Size: "M"}}},
+		}},
+	})
+	want := []bindings.PlanProposal{
+		{Source: "1 | X | Bad | none", Problem: "line 1: the size of step 1 must be S, M or L", Steps: []bindings.ProposedStep{}},
+		{Source: "1 | M | Model | none", Number: 1, Steps: []bindings.ProposedStep{{Number: 1, Title: "Model", Size: "M", DependsOn: []int{}}}},
+	}
+	if diff := cmp.Diff(want, got.Assistant.Proposals); diff != "" {
+		t.Errorf("proposals mismatch (-want +got):\n%s", diff)
+	}
+
+	plain := bindings.FromEntry("t1", session.Entry{Kind: session.KindAssistant, Assistant: &session.AssistantEntry{Text: "hi"}})
+	if plain.Assistant.Proposals == nil || len(plain.Assistant.Proposals) != 0 {
+		t.Errorf("proposals = %#v, want an empty slice", plain.Assistant.Proposals)
+	}
+}
+
 func TestFromEntryCarriesWhoInterrupted(t *testing.T) {
 	t.Parallel()
 
@@ -1543,7 +1627,7 @@ func TestFromEntryCarriesTheSubagentOfAText(t *testing.T) {
 		Kind:      session.KindAssistant,
 		Assistant: &session.AssistantEntry{Text: "done", Complete: true, ParentToolUseID: "toolu_1"},
 	})
-	want := &bindings.AssistantEntry{Text: "done", Complete: true, ParentToolUseID: "toolu_1"}
+	want := &bindings.AssistantEntry{Text: "done", Complete: true, ParentToolUseID: "toolu_1", Proposals: []bindings.PlanProposal{}}
 	if diff := cmp.Diff(want, got.Assistant); diff != "" {
 		t.Errorf("assistant mismatch (-want +got):\n%s", diff)
 	}
@@ -1648,7 +1732,7 @@ func TestFromTasksPicksTheSessionOfTheStageTheTaskIsIn(t *testing.T) {
 		},
 		noPR,
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		summaries,
 		nil,
@@ -1680,7 +1764,7 @@ func TestFromTasksLeavesAnImplementingTaskWithoutAStepAtRest(t *testing.T) {
 		func(string) []flow.StepState { return states },
 		noPR,
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		summaries,
 		nil,
@@ -1719,7 +1803,7 @@ func TestFromTasksCarriesThePullRequestOfThePRStage(t *testing.T) {
 		func(string) []flow.StepState { return nil },
 		func(string) (flow.PullRequest, bool) { return pr, true },
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		map[session.Key]session.Summary{
 			{TaskID: "task-1", Stage: session.PRReviewStage}: {Status: session.StatusWaiting},
@@ -1793,7 +1877,7 @@ func TestFromTasksCarriesTheImplementerAndTheModeOfThePullRequestReview(t *testi
 			func(string) task.Artifacts { return task.Artifacts{} },
 			func(string) []flow.StepState { return nil },
 			func(string) (flow.PullRequest, bool) { return pr, ok },
-			noWorktree, noConversations, repoOf, nil, nil,
+			noWorktree, noConversations, noProposals, repoOf, nil, nil,
 		)[0]
 	}
 
@@ -1859,7 +1943,7 @@ func TestFromTasksCarriesTheModelsOfEveryStage(t *testing.T) {
 		func(string) []flow.StepState { return nil },
 		noPR,
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		map[session.Key]session.Summary{
 			{TaskID: "task-1", Stage: "tech_spec"}: {
@@ -2008,7 +2092,7 @@ func TestFromTasksCarriesTheSituationsOfEachTask(t *testing.T) {
 		func(string) []flow.StepState { return nil },
 		noPR,
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		nil,
 		situations,
@@ -2549,7 +2633,7 @@ func TestFromTasksAndFromArchivedCarryTheCardOfTheTask(t *testing.T) {
 		func(string) []flow.StepState { return nil },
 		func(string) (flow.PullRequest, bool) { return flow.PullRequest{}, false },
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		func(string) (repository.Repository, bool) { return repository.Repository{}, false },
 		nil, nil,
 	)
@@ -3741,7 +3825,7 @@ func TestFromTasksCarriesWhatWentWrongWithThePullRequestSinceItsReview(t *testin
 		func(string) []flow.StepState { return nil },
 		func(id string) (flow.PullRequest, bool) { pr, ok := byTask[id]; return pr, ok },
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		nil,
 		nil,
@@ -3789,7 +3873,7 @@ func TestFromTasksCarriesTheChecksOfThePullRequestByName(t *testing.T) {
 		func(string) []flow.StepState { return nil },
 		func(id string) (flow.PullRequest, bool) { pr, ok := byTask[id]; return pr, ok },
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		nil,
 		nil,
@@ -3839,7 +3923,7 @@ func TestFromTasksCarriesWhoMergedThePullRequestAndWhen(t *testing.T) {
 		func(string) []flow.StepState { return nil },
 		func(id string) (flow.PullRequest, bool) { pr, ok := byTask[id]; return pr, ok },
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		nil,
 		nil,
@@ -3901,7 +3985,7 @@ func TestEverySessionBlockCarriesTheTurnInProgressAndItsAction(t *testing.T) {
 				func(string) []flow.StepState { return nil },
 				noPR,
 				noWorktree,
-				noConversations,
+				noConversations, noProposals,
 				repoOf,
 				map[session.Key]session.Summary{{TaskID: "task-1", Stage: string(task.StagePRD)}: summary},
 				nil,
@@ -3924,7 +4008,7 @@ func TestEverySessionBlockCarriesTheTurnInProgressAndItsAction(t *testing.T) {
 				func(string) []flow.StepState { return nil },
 				func(string) (flow.PullRequest, bool) { return pr, true },
 				noWorktree,
-				noConversations,
+				noConversations, noProposals,
 				repoOf,
 				nil,
 				nil,
@@ -3985,7 +4069,7 @@ func TestEverySessionBlockCarriesWhenItsSessionWasPaused(t *testing.T) {
 				func(string) []flow.StepState { return nil },
 				noPR,
 				noWorktree,
-				noConversations,
+				noConversations, noProposals,
 				repoOf,
 				map[session.Key]session.Summary{{TaskID: "task-1", Stage: string(task.StagePRD)}: summary},
 				nil,
@@ -4008,7 +4092,7 @@ func TestEverySessionBlockCarriesWhenItsSessionWasPaused(t *testing.T) {
 				func(string) []flow.StepState { return nil },
 				func(string) (flow.PullRequest, bool) { return pr, true },
 				noWorktree,
-				noConversations,
+				noConversations, noProposals,
 				repoOf,
 				nil,
 				nil,
@@ -4173,7 +4257,7 @@ func TestFromTasksCarriesTheStructuredPassesOfThePullRequest(t *testing.T) {
 		func(string) []flow.StepState { return nil },
 		func(string) (flow.PullRequest, bool) { return pr, true },
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		nil,
 		nil,
@@ -4798,7 +4882,7 @@ func TestTheCurrentStepFollowsTheDependencyGraph(t *testing.T) {
 		func(string) []flow.StepState { return states },
 		noPR,
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		nil,
 		nil,
@@ -4822,7 +4906,7 @@ func TestStepsCarryTheirDependencies(t *testing.T) {
 		func(string) []flow.StepState { return states },
 		noPR,
 		noWorktree,
-		noConversations,
+		noConversations, noProposals,
 		repoOf,
 		nil,
 		nil,

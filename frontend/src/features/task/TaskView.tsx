@@ -16,6 +16,7 @@ import { CardPanel } from "@/features/task/CardPanel";
 import { DetailsPanel } from "@/features/task/DetailsPanel";
 import { earlierPlace } from "@/features/task/details";
 import { EarlierConversationFoot } from "@/features/task/EarlierConversationFoot";
+import { PlanGraphView } from "@/features/task/PlanGraphView";
 import { PRPane } from "@/features/task/PRPane";
 import {
   hasReviewConversation,
@@ -52,6 +53,7 @@ import {
   type SubagentReturn,
   useAppStore,
   useEarlierConversation,
+  useGraphProposal,
   useOpenStepTab,
   usePanel,
   useScreenStep,
@@ -211,7 +213,7 @@ export interface TaskViewProps {
 
 /**
  * TaskView is the screen of one task: the conversation and what came out of it, or the step graph
- * in its place. An earlier conversation or the conversation of a subagent, once read, takes the
+ * in its place, which in the Plan stage is the wide view of the plan. An earlier conversation or the conversation of a subagent, once read, takes the
  * place of all of it but the header and the panels.
  */
 export function TaskView({ taskId }: TaskViewProps) {
@@ -227,6 +229,7 @@ export function TaskView({ taskId }: TaskViewProps) {
   );
 
   const onGraph = useStepGraphOnScreen(taskId);
+  const graphProposal = useGraphProposal(taskId);
   const implementing = task !== null && asTaskStage(task.stage) === "implementation";
   const opening = task !== null && asTaskStage(task.stage) === "pr";
   const step = useScreenStep(taskId);
@@ -349,7 +352,11 @@ export function TaskView({ taskId }: TaskViewProps) {
             anchor={subagentReturn}
           />
         ) : onGraph ? (
-          <StepGraphView task={task} />
+          asTaskStage(task.stage) === "plan" ? (
+            <PlanGraphView task={task} proposal={graphProposal} />
+          ) : (
+            <StepGraphView task={task} />
+          )
         ) : implementing ? (
           <>
             {step !== null && <StepTop task={task} step={step} />}

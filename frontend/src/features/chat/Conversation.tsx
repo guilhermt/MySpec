@@ -212,6 +212,7 @@ const RowView = memo(function RowView({
           voice={voice}
           voiceShown={row.voice !== null}
           railLast={railLast}
+          plan={stage === "plan" ? { taskId } : undefined}
         />
       );
     case "user":

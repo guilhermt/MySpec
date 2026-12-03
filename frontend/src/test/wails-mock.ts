@@ -53,6 +53,7 @@ import type {
   ModelStage,
   NewDiscussionDraft,
   PermissionDecision,
+  PlanProposal,
   PRCheck,
   PRReport,
   Prompt,
@@ -1011,6 +1012,8 @@ function buildTask(overrides: Partial<TaskSummary>): TaskSummary {
     activeSteps: [],
     pr: null,
     planProblems: [],
+    planProposals: [],
+    planValid: false,
     situations: [],
     divergence: null,
     models: makeTaskModels(),
@@ -1023,6 +1026,19 @@ function buildTask(overrides: Partial<TaskSummary>): TaskSummary {
     lastError: "",
     createdAt: "2026-09-05T10:00:00Z",
     updatedAt: "2026-09-05T10:00:00Z",
+    ...overrides,
+  };
+}
+
+export function makePlanProposal(overrides: Partial<PlanProposal> = {}): PlanProposal {
+  return {
+    source: "1 | M | Data model | none\n2 | L | API | 1",
+    number: 1,
+    problem: "",
+    steps: [
+      { number: 1, title: "Data model", size: "M", dependsOn: [] },
+      { number: 2, title: "API", size: "L", dependsOn: [1] },
+    ],
     ...overrides,
   };
 }
@@ -1914,6 +1930,7 @@ function payloadOf(kind: EntryKind): Omit<Entry, "id" | "seq" | "turnId" | "kind
           interrupted: false,
           parentToolUseId: "",
           interruptedBy: "",
+          proposals: [],
         },
       };
     case "action":

@@ -24,6 +24,7 @@ import (
 	"github.com/guilhermt/myspec/internal/machine"
 	"github.com/guilhermt/myspec/internal/models"
 	"github.com/guilhermt/myspec/internal/newdiscussion"
+	"github.com/guilhermt/myspec/internal/planproposal"
 	"github.com/guilhermt/myspec/internal/prompts"
 	"github.com/guilhermt/myspec/internal/prreport"
 	"github.com/guilhermt/myspec/internal/prreview"
@@ -236,6 +237,7 @@ func FromTasks(
 	prs func(id string) (flow.PullRequest, bool),
 	worktrees func(id string) (worktree.Worktree, bool),
 	conversations func(id string) []session.Conversation,
+	proposals func(id string) []planproposal.Proposal,
 	repositories func(id string) (repository.Repository, bool),
 	summaries map[session.Key]session.Summary,
 	situations map[string][]attention.Situation,
@@ -300,6 +302,8 @@ func FromTasks(
 			ActiveSteps:          flow.ActiveNumbers(states),
 			PR:                   fromPullRequest(prPointer),
 			PlanProblems:         fromProblems(a.Plan.Problems),
+			PlanProposals:        planProposals(t, proposals),
+			PlanValid:            a.Plan.Valid(),
 			Situations:           fromSituations(situations[t.ID]),
 			Models:               fromStageModels(flow.StageModels(t, states, prPointer)),
 			Conversations:        fromConversations(conversations(t.ID)),
@@ -314,6 +318,31 @@ func FromTasks(
 		}
 	}
 	return converted
+}
+
+// planProposals are the legible proposals of the plan conversation of a
+// Structured task in the Plan stage, and none for any other.
+func planProposals(t task.Task, proposals func(id string) []planproposal.Proposal) []PlanProposal {
+	if t.Mode == task.ModeOneShot || t.Stage != task.StagePlan {
+		return []PlanProposal{}
+	}
+	return fromProposals(proposals(t.ID))
+}
+
+// fromProposals converts the proposals of the plan conversation, never nil,
+// nor are their steps and dependencies.
+func fromProposals(list []planproposal.Proposal) []PlanProposal {
+	out := make([]PlanProposal, 0, len(list))
+	for _, p := range list {
+		steps := make([]ProposedStep, 0, len(p.Steps))
+		for _, s := range p.Steps {
+			steps = append(steps, ProposedStep{
+				Number: s.Number, Title: s.Title, Size: s.Size, DependsOn: append([]int{}, s.DependsOn...),
+			})
+		}
+		out = append(out, PlanProposal{Source: p.Source, Number: p.Number, Problem: p.Problem, Steps: steps})
+	}
+	return out
 }
 
 // fromConversations converts the sessions of a task, never nil.
@@ -1028,6 +1057,7 @@ func FromEntry(itemID string, e session.Entry) Entry {
 			Interrupted:     e.Assistant.Interrupted,
 			InterruptedBy:   e.Assistant.InterruptedBy,
 			ParentToolUseID: e.Assistant.ParentToolUseID,
+			Proposals:       fromProposals(e.Assistant.Proposals),
 		}
 	}
 	if e.Action != nil {

@@ -508,6 +508,35 @@ A seção de um painel tem a legenda em caixa alta de `--text-caps`, que a nomei
 | Faça | Diga o estado uma vez, com a palavra e o glifo; o que o agente faz fica no rodapé |
 | Não faça | Não ponha um valor de estado fora do glifo e da palavra, nem um nó mais alto que os outros |
 
+### Fluxo do plano · `features/task/PlanFlow`, `PlanNode`
+
+| | |
+|---|---|
+| Anatomia | O fluxo de um plano sem estado, de uma proposta ou dos arquivos dos steps, com a mesma disposição, as mesmas arestas e a mesma rolagem do [Grafo dos steps](#grafo-dos-steps--featurestaskstepgraphview-stepgraph): o terminal **Plan**, uma coluna por camada de steps e o terminal **Pull request**. As medidas, o esmaecido das bordas, os terminais e as portas são as partes compartilhadas com o grafo dos steps (`useFlowMetrics`, `useFlowFade` e `FlowParts`) |
+| Nó | Um cartão de altura fixa `--graph-plan-node-h`, `--surface-1` com o fio `--line-2`, numa linha: o número em `--ink-4` seguido do título em `--ink-1`, em até duas linhas com reticências e o título inteiro no tooltip nativo; à direita, numa proposta, o tamanho (`S`, `M` ou `L`) num chip de contorno `--line-2` em `--text-micro` `--ink-3`, e nos arquivos dos steps o botão do arquivo, que aparece ao pairar e ao focar o nó e abre o arquivo em **Artifacts**. Sem hover de fundo nem cursor de clique: o nó não abre nada |
+| A cadeia mais longa | A de mais steps entre um step sem dependência e um step de que nada depende, pelas dependências declaradas; no empate, a que termina no menor número da camada mais funda e, voltando, pega o menor número da camada anterior (`longestChain` de `step-graph.ts`). Os nós dela têm o anel `--border-2` em `--brand-ring` e o número em `--brand-ink`; as arestas entre eles são `--brand`, mais grossas. As arestas dos terminais nunca são da cadeia |
+| Arestas | As da redução transitiva e as dos terminais, neutras (`--line-2`), sem as cores de estado. Realçada: `--ink-2`, mais grossa, por cima da cadeia. Atenuada: `--graph-dim` |
+| Portas e terminais | As portas são todas vazias (`--surface-1` com `--line-3`) e os dois terminais ficam apagados (`--surface-1`, anel `--line-2`, `--ink-4`), porque nenhum step tem estado |
+| Realce | O do grafo dos steps: pairar ou focar um nó realça ele, os ancestrais e os dependentes, e atenua o resto |
+| Tokens | `--graph-plan-node-h`, os do grafo dos steps menos `--graph-node-h`, `--brand`, `--brand-ring`, `--brand-ink`, `--surface-1`, `--line-2`, `--line-3`, `--graph-dim`, `--fade` |
+| Teclado | Uma parada de Tab, o nó atual e, nos arquivos dos steps, logo depois o botão do arquivo dele (roving tabindex). As setas, `Home` e `End` andam como no grafo dos steps; `Enter` e `Space` não fazem nada. O nó atual começa no menor número e é lembrado enquanto o fluxo está montado |
+| Acessibilidade | `role="group"` com o nome dado pelo lugar (`Proposed steps and their dependencies` ou `Steps and their dependencies`), `aria-roledescription="graph"` e a dica oculta `Arrow keys move along the dependencies.`. O botão que cobre o nó é `aria-disabled`, focável para a navegação, e tem por nome a frase inteira: `Step 5, Reserva e pacote. Size M. Depends on steps 2 and 4. Step 6 depends on it. In the longest chain.`. O tamanho visível é `aria-hidden`, porque a frase já o diz. As portas, os terminais e as arestas são `aria-hidden` |
+| Faça | Destaque a cadeia só com a cor da marca, que não se confunde com as cores de estado |
+| Não faça | Não ponha estado, rodapé nem ação de abrir no nó |
+
+### Visão do plano · `features/task/PlanGraphView`
+
+| | |
+|---|---|
+| Anatomia | A visão da task na etapa Plan, no lugar da conversa, na região `Plan graph`: o resumo, uma `ScrollArea` (`orientation="both"`) com o [Fluxo do plano](#fluxo-do-plano--featurestaskplanflow-plannode) e a barra do pedido da conversa do plano. Ela mostra a proposta que um cartão pediu, quando a conversa ainda a tem; senão, o plano escrito, quando os arquivos dos steps formam um plano válido; senão, a última proposta |
+| Resumo | A faixa do ramo de título e corpo do [Resumo do progresso](#resumo-do-progresso--featurestaskstepgraphsummary): o título (`Proposal 3` ou `Written plan`, `--text-ui`, peso 600, `--ink-1`) e, abaixo, uma amostra do traço da cadeia (`--space-4` por `--border-2`, `--brand`, `--radius-pill`, `aria-hidden`) seguida do corpo em `--text-meta` `--ink-3` (`7 steps · longest chain of 4`, ou `7 step files · longest chain of 4`). Numa proposta anterior à última, o corpo continua com `· Latest is Proposal 5`, e um `Button` `ghost` `xs` **Show the latest** abre a visão padrão |
+| O fluxo | `Proposed steps and their dependencies` numa proposta, `Steps and their dependencies` no plano escrito, que é o único com o botão do arquivo, que abre o arquivo em **Artifacts**. Trocar de proposta, ou ir ao plano escrito, remonta o fluxo, e o nó atual recomeça no menor número. A visão não rola até nenhuma coluna ao chegar |
+| Barra do pedido | A `TaskRequest` da conversa do plano. **Show** sai da visão e, com a conversa pronta, leva o foco ao cartão pendente; **Show problems** sai da visão e abre o marco dos problemas do plano |
+| Teclado | A chegada pelo controle **Steps**, por `Ctrl+G` ou pelo controle de um cartão leva o foco ao nó atual. Ordem de Tab: **Show the latest**, quando existe, o fluxo e a barra do pedido |
+| Tokens | `--brand`, `--border-2`, `--space-4`, `--radius-pill`, `--ink-1`, `--ink-3`, `--line-1`, e os do fluxo do plano |
+| Faça | Deixe a visão só mostrar e levar: ao arquivo, à última proposta, ao pedido na conversa |
+| Não faça | Não ponha compositor, abas nem ação que resolve a situação na visão |
+
 ### Resumo do progresso · `features/task/StepGraphSummary`
 
 | | |
@@ -716,11 +745,26 @@ A conversa é uma coluna centrada de `--measure-conversation` (60rem, 960 px), e
 | Tinta | O código é todo em peso 400, sem itálico nem negrito: os quatro matizes `--code-*` e o comentário em `--code-comment` separam os tipos de token só pela cor |
 | Código longo | Na conversa, acima de 24 linhas, o bloco mostra as 20 primeiras e um rodapé de fio com **Show all 46 lines** e `26 more`; aberto, **Show less**. Vale também durante o streaming, a partir da linha 25, para o bloco não encolher quando a fala termina. Continua rolando na horizontal. Fora da conversa (painéis, prompts), não corta |
 | Diagrama | O mermaid é um bloco de código: o cabeçalho com `<> mermaid`, **Full screen** e **Copy**, e o diagrama no tamanho natural no corpo, encolhido só até a largura da coluna. Enquanto desenha, `Drawing the diagram…` com o spinner e o código como texto; uma falha diz `Couldn't draw the diagram: <razão>` em `--state-error`, sobre o código. O zoom é só na tela cheia: o diálogo **Diagram** na variante tela cheia, com **Zoom out**, **Zoom in** e **Reset zoom**, de 0,5 a 3 vezes a largura natural, rolando quando passa do diálogo |
+| Proposta do plano | Na conversa do plano, um bloco `myspec-plan` é o [Cartão da proposta](#cartão-da-proposta--featureschatplanproposalcard); fora dela, é um bloco de código como os outros |
 | Estados de Copy | Hover, foco, copiado (visto e `Copied`), erro (`Can't copy · select the text`) |
 | Estados de Show all | Padrão, hover, foco, aberto |
 | Tokens | `--surface-0`, `--line-1`, `--code-keyword`, `--code-string`, `--code-function`, `--code-number`, `--code-comment`, `--text-code` |
 | Acessibilidade | Rola na horizontal dentro do bloco; os botões têm nome; **Show all** tem `aria-expanded` |
 | Não faça | Não quebre linhas de código para caber. Não numere as linhas. Não use peso nem itálico para destacar um token |
+
+### Cartão da proposta · `features/chat/PlanProposalCard`
+
+| | |
+|---|---|
+| Anatomia | Um bloco `myspec-plan` da conversa do plano. Afundado, como o bloco de código: `--surface-0`, raio `--radius-lg`, fio interno `--line-1`, na largura da coluna. O cabeçalho, de `--size-control` de altura e `--space-3` dos lados, sobre o fio `--line-1`: `Proposal 2` em `--text-ui`, peso 500, `--ink-1`; ` · ` e o resumo (`7 steps · longest chain of 4`) em `--text-meta`, `--ink-3`, `tabular-nums`; à direita, o botão de ícone `xs` do grafo dos steps. O corpo é uma `ScrollArea` (`orientation="both"`) com o [Fluxo do plano](#fluxo-do-plano--featurestaskplanflow-plannode) na altura que o layout pede |
+| O botão | `Open Proposal 2 in the Steps view`, no nome e no tooltip, abre a visão ampla da etapa Plan nessa proposta. Só existe com a task na etapa Plan e com o grafo dos steps; lido depois da etapa, o cartão não o tem |
+| Estados | Desenhando: enquanto o bloco chega ou até a leitura da proposta chegar, o cartão é o frame do bloco de código com `myspec-plan`, o spinner e `Drawing the plan…` no cabeçalho, e o texto do bloco. Ilegível: o mesmo frame, com `Couldn't draw the plan: <razão>` em `--text-meta` `--state-error` sobre o texto, como a falha do diagrama. Legível: o cabeçalho e o fluxo |
+| A proposta | O cartão acha a sua proposta pelo texto do bloco, entre as que o Go leu da fala, e, entre blocos de texto igual, pela ordem deles na fala. O número é o da conversa, e não o da fala |
+| Largura | O fluxo preenche a largura do cartão; quando nem o menor nó cabe, só a rolagem horizontal aparece, com o esmaecido de `--fade` na borda que esconde conteúdo |
+| Tokens | `--surface-0`, `--line-1`, `--radius-lg`, `--size-control`, `--space-3`, `--text-ui`, `--text-meta`, `--ink-1`, `--ink-3`, `--state-error`, `--fade` e os do Fluxo do plano |
+| Teclado | O cartão não é um item do feed nem uma parada própria: o botão do cabeçalho é uma parada, e o fluxo, a seguinte |
+| Acessibilidade | `data-slot="plan-proposal"`. O fluxo se chama `Proposed steps and their dependencies`; o botão tem nome próprio |
+| Não faça | Não ponha **Copy** nem o texto do bloco no cartão legível: o texto é o que se lê enquanto ele não desenha |
 
 ### Medidor de contexto · `ContextMeter`
 
@@ -1097,6 +1141,7 @@ Os tokens de medida e de layout da conversa, das listas, do grafo dos steps, do 
 | `--graph-node-min` | `13rem` | O menor nó do fluxo dos steps, 208 px: o título, o estado e o rodapé cabem |
 | `--graph-node-max` | `18rem` | O maior nó do fluxo, 288 px |
 | `--graph-node-h` | `7rem` | A altura fixa do nó, 112 px: o corpo e o rodapé |
+| `--graph-plan-node-h` | `4.5rem` | A altura fixa do nó do fluxo do plano, 72 px: o título em até duas linhas, sem estado nem rodapé |
 | `--graph-col-gap` | `3.5rem` | O espaço entre as colunas do fluxo, 56 px, onde as curvas correm |
 | `--graph-row-gap` | `1rem` | O espaço entre os nós de uma coluna |
 | `--graph-lane` | `0.75rem` | A faixa que uma aresta reserva em cada coluna que atravessa |

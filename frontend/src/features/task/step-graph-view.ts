@@ -270,8 +270,8 @@ function agentLine(
   };
 }
 
-// stepsNamed is numbers as the name says them: "step 2", "steps 2 and 3".
-const stepsNamed = (numbers: readonly number[]): string =>
+/** stepsNamed is numbers as the name says them: "step 2", "steps 2 and 3". */
+export const stepsNamed = (numbers: readonly number[]): string =>
   `${numbers.length === 1 ? "step" : "steps"} ${listed(numbers.map(String))}`;
 
 /**

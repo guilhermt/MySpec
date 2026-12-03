@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { observeSize } from "@/components/system/fits";
 import { ScrollArea } from "@/components/system/ScrollArea";
 import { useNow } from "@/features/attention/useNow";
 import { StepGraph } from "@/features/task/StepGraph";
@@ -7,6 +6,7 @@ import { StepGraphRequest } from "@/features/task/StepGraphRequest";
 import { StepGraphSummary } from "@/features/task/StepGraphSummary";
 import type { FlowLayout } from "@/features/task/step-flow";
 import { graphSummaryOf } from "@/features/task/step-graph-view";
+import { useFlowFade } from "@/features/task/useFlowFade";
 import { listed } from "@/lib/situations";
 import { cn } from "@/lib/utils";
 import { asStepStatus, type TaskSummary } from "@/lib/wails";
@@ -18,44 +18,6 @@ export interface StepGraphViewProps {
 
 /** SECOND is the clock of the nodes: the turn of an agent counts in seconds. */
 const SECOND = 1000;
-
-/** Hidden is which edges of the flow have content scrolled out of sight. */
-interface Hidden {
-  left: boolean;
-  right: boolean;
-}
-
-// fadeOf is the class that fades the edges that hide content, or none.
-function fadeOf({ left, right }: Hidden): string | undefined {
-  if (left && right) return "flow-fade-both";
-  return left ? "flow-fade-left" : right ? "flow-fade-right" : undefined;
-}
-
-// useHidden tells which edges of the viewport hide content, read on scroll and on resize.
-function useHidden(viewport: HTMLElement | null): Hidden {
-  const [hidden, setHidden] = useState<Hidden>({ left: false, right: false });
-  useEffect(() => {
-    if (viewport === null) return;
-    const read = () => {
-      const left = viewport.scrollLeft > 0;
-      const right = viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth;
-      setHidden((before) =>
-        before.left === left && before.right === right ? before : { left, right },
-      );
-    };
-    read();
-    viewport.addEventListener("scroll", read, { passive: true });
-    const stop = observeSize(viewport, read);
-    const content = viewport.firstElementChild;
-    const stopContent = content === null ? undefined : observeSize(content, read);
-    return () => {
-      viewport.removeEventListener("scroll", read);
-      stop();
-      stopContent?.();
-    };
-  }, [viewport]);
-  return hidden;
-}
 
 /**
  * StepGraphView is the step graph in place of the conversation column of a task: the progress, the
@@ -71,7 +33,7 @@ export function StepGraphView({ task }: StepGraphViewProps) {
     .join(",");
   const known = useRef<Set<number> | null>(null);
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
-  const hidden = useHidden(viewport);
+  const fade = useFlowFade(viewport);
   const arrived = useRef(false);
   const started = useRef<ReadonlySet<number>>(new Set());
   started.current = new Set(
@@ -127,7 +89,7 @@ export function StepGraphView({ task }: StepGraphViewProps) {
         className="min-h-0 flex-1"
         orientation="both"
         viewportRef={setViewport}
-        viewportClassName={cn("[&>div]:min-h-full [&>div]:flex", fadeOf(hidden))}
+        viewportClassName={cn("[&>div]:min-h-full [&>div]:flex", fade)}
       >
         <StepGraph task={task} now={now} viewport={viewport} onLayout={arrive} />
       </ScrollArea>

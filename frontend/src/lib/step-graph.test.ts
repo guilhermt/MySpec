@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hasStepGraph, taskEntry } from "@/lib/step-graph";
-import { makeState, makeTask } from "@/test/wails-mock";
+import { makePlanProposal, makeState, makeTask } from "@/test/wails-mock";
 
 describe("hasStepGraph", () => {
   it.each([
@@ -12,6 +12,15 @@ describe("hasStepGraph", () => {
     ["a One-Shot task in its stage", "one_shot", "one_shot", false],
   ])("is %s: %s", (_name, mode, stage, has) => {
     expect(hasStepGraph(makeTask({ mode, stage }))).toBe(has);
+  });
+
+  it.each([
+    ["a Structured task", "structured", true],
+    ["a One-Shot task", "one_shot", false],
+  ])("is %s in the plan with a proposal: %s", (_name, mode, has) => {
+    expect(
+      hasStepGraph(makeTask({ mode, stage: "plan", planProposals: [makePlanProposal()] })),
+    ).toBe(has);
   });
 });
 

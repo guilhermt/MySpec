@@ -224,11 +224,22 @@ Não há compositor, nem abas, nem linha de trabalho em segundo plano: a visão 
 
 O controle **Steps** do cabeçalho, antes de **Pause**, e `Ctrl+G` alternam entre a visão e a conversa do lugar. Com a visão na tela nenhum step está na tela: o `⋯` perde o grupo do step, o **Details** não marca nenhum `now`, o `Ctrl+E` não abre nada e nenhuma situação está na tela, de modo que toda situação de todos os steps é destino do `Ctrl+J`. Os componentes estão em [components.md](./components.md), **Grafo dos steps**.
 
+### A visão do plano
+
+Na etapa Plan, a task Structured com ao menos uma proposta legível na conversa do plano tem a visão do plano no mesmo lugar da visão do grafo dos steps, que toma o lugar da conversa. Ela mostra a proposta que um cartão da conversa pediu, quando a conversa ainda a tem; senão, o plano escrito, quando os arquivos dos steps formam um plano válido; senão, a última proposta. De cima para baixo:
+
+- **o cabeçalho**, o mesmo da task;
+- **o resumo**, uma faixa com o fio embaixo: o título (`Proposal 3` ou `Written plan`) e, depois de uma amostra do traço da cadeia mais longa, a contagem dos steps e o tamanho da cadeia (`7 steps · longest chain of 4`); numa proposta anterior à última, `· Latest is Proposal 5` e **Show the latest**, que abre a visão padrão;
+- **o fluxo do plano**, com a disposição do grafo dos steps e sem estado, com a cadeia mais longa na cor da marca; ele rola nos dois sentidos, com o esmaecido na borda que esconde conteúdo, e não rola até nenhuma coluna ao chegar;
+- **a barra do pedido**, a da conversa do plano: **Show** sai da visão e leva o foco ao cartão pendente quando a conversa está pronta, e **Show problems** sai da visão e abre o marco dos problemas.
+
+Como na visão do grafo dos steps, não há compositor, nem abas, nem linha de trabalho em segundo plano, e a situação da conversa do plano conta como fora da tela. A task em Plan continua abrindo na conversa; o controle **Steps** e `Ctrl+G` abrem a visão padrão, e o controle do cartão de uma proposta abre a visão nela. Trocar de proposta, ou ir ao plano escrito, recomeça o nó atual. Os componentes estão em [components.md](./components.md), **Visão do plano** e **Fluxo do plano**.
+
 ### Cabeçalho
 
 `←`, `→` (só com destino), o breadcrumb, o título do item, o progresso, e à direita:
 
-- **Steps**, na task que tem a visão do grafo, que alterna entre ela e a conversa;
+- **Steps**, na task que tem a visão do grafo, que alterna entre ela e a conversa; na etapa Plan, a partir da primeira proposta legível, entre a visão do plano e a conversa do plano;
 - **Pause** ou **Resume**, só aqui;
 - o grupo dos painéis do item;
 - `⋯`.
@@ -371,11 +382,12 @@ Sob o cabeçalho, na medida da conversa, quando algo bloqueia sem ser a situaç�
 |---|---|---|
 | `Ctrl+N` | Qualquer lugar | Nova task (o diálogo livre) |
 | `Ctrl+J` | Qualquer lugar | Abre o próximo item que espera, no lugar da situação, com o foco no que ele pede (seção 1) |
-| `Ctrl+G` | Qualquer lugar com uma task que tem a visão do grafo | Alterna entre a visão do grafo dos steps e a conversa do lugar |
+| `Ctrl+G` | Qualquer lugar com uma task que tem a visão do grafo | Alterna entre a visão do grafo dos steps e a conversa do lugar; na etapa Plan, com uma proposta legível, entre a visão do plano e a conversa do plano |
 | `Ctrl+,` | Qualquer lugar, as boas-vindas incluídas | Abre ou fecha Settings |
 | `Alt+←`, `Alt+→` | Qualquer lugar | Volta e avança no histórico |
 | `Esc` | Qualquer lugar | Fecha o `listbox`, o menu, o popover, o diálogo, a edição, o painel, sai da conversa de um subagente, sai de uma conversa anterior e fecha Settings, nesta ordem |
 | ↑↓ ←→ `Home` `End` `Enter` | Grafo dos steps | →← seguem as dependências desenhadas (para um dependente, para uma dependência), ↑↓ andam na coluna, `Home` e `End` vão ao primeiro e ao último step, `Enter` abre o step |
+| ↑↓ ←→ `Home` `End` | Fluxo do plano (o cartão da proposta e a visão do plano) | Andam como no grafo dos steps; `Enter` não abre nada |
 | ↑↓ ←→ `Home` `End` `Enter` | Árvore | Percorre, recolhe e expande, abre |
 | `Enter` | Home | Abre **Continue** |
 | ↑↓ `Home` `End` | Lista (board, Reviews, History) | Percorrem as linhas e os cabeçalhos visíveis |
@@ -412,6 +424,8 @@ Sob o cabeçalho, na medida da conversa, quando algo bloqueia sem ser a situaç�
 
 **Ordem de Tab na visão do grafo:** o cabeçalho e o resumo, o grafo (uma parada: o nó atual e, logo depois, o botão do arquivo dele) e a barra do pedido.
 
+**Ordem de Tab na visão do plano:** o cabeçalho, **Show the latest** no resumo quando ele existe, o fluxo (uma parada: o nó atual e, no plano escrito, logo depois o botão do arquivo dele) e a barra do pedido.
+
 **Ordem de Tab:** topo da lateral, filtro, árvore (uma parada), rodapé, cabeçalho (navegação, breadcrumb, progresso, ferramentas), abas, faixa de aviso, conversa (uma parada: a entrada atual e os controles dela), barra do pedido, linha do trabalho em segundo plano (e a lista, aberta), compositor, painel (a borda primeiro). Nas listas: cabeçalho, barra de filtros, a lista (uma parada), o painel (a borda primeiro).
 
 ## 6. Larguras
@@ -424,6 +438,7 @@ O design funciona de 1100 a 2600 px, sem pontos fixos de janela. Cada regra depe
 | Linha da árvore | Lateral abaixo de 330 px: o meta sai, os rótulos passam à forma curta e o medidor fica só com a porcentagem. A posição nunca sai. A ação passa à forma curta sempre que a longa não cabe: o verbo primeiro; de um caminho, `…/` e o último segmento; de um comando, o executável, o subcomando e o último segmento do primeiro caminho, sem as flags (`Running go test …/ratelimit`) |
 | Cabeçalho do item | Cede em ordem, pelos limites de [components.md](./components.md), Cabeçalho do lugar (1660, 1440, 1360, 1300, 1200, 1040 e 900 px de área principal) |
 | Grafo dos steps | O nó vai de `--graph-node-min` a `--graph-node-max` e preenche a largura do viewport, com uma coluna por camada do caminho mais longo; quando nem a largura mínima cabe, a visão rola na horizontal |
+| Fluxo do plano | A mesma regra do grafo dos steps, com a altura do nó `--graph-plan-node-h`. Na visão do plano, rola nos dois sentidos; no cartão da proposta, que tem a altura que o fluxo pede, só na horizontal |
 | Conversa | `--measure-conversation` (960 px), centrada em pixel inteiro; numa área mais estreita, a área menos `--space-6` de cada lado |
 | Painéis do item | A regra da seção 3; o usuário os alarga pela borda |
 | Lista do board e de Reviews | 70rem centrada. Abaixo de 1040 px de lista, o que não é número, título e teclas desce para uma segunda linha; o título tem sempre um terço da linha. O painel da lista (`clamp(360px, 42%, 640px)`) fica ao lado enquanto a lista mantém 440 px, o que, na largura padrão, vale exatamente a partir de 800 px de área principal (a janela de 1100 px dá 812); o usuário o alarga pela borda |

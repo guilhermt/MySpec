@@ -1163,6 +1163,7 @@ function speech(time: string, text: string): Entry {
       interrupted: false,
       parentToolUseId: "",
       interruptedBy: "",
+      proposals: [],
     },
   });
 }

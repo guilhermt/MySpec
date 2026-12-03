@@ -486,6 +486,22 @@ type PlanProblem struct {
 	Message string `json:"message"`
 }
 
+// ProposedStep is one step of a proposal of the plan agent.
+type ProposedStep struct {
+	Number    int    `json:"number"`
+	Title     string `json:"title"`
+	Size      string `json:"size"`      // S, M or L
+	DependsOn []int  `json:"dependsOn"` // ascending; never nil
+}
+
+// PlanProposal is one proposal block of the plan conversation.
+type PlanProposal struct {
+	Source  string         `json:"source"`  // the body of the block, how the card finds it
+	Number  int            `json:"number"`  // from 1 among the legible ones; 0 when Problem is set
+	Problem string         `json:"problem"` // "" when legible
+	Steps   []ProposedStep `json:"steps"`   // never nil
+}
+
 // Place is where in a task a situation is.
 type Place struct {
 	// Kind is stage, step, step_review, pr, pr_fix, review or discussion, a string for
@@ -612,7 +628,12 @@ type TaskSummary struct {
 	ActiveSteps  []int         `json:"activeSteps"`
 	PR           *PullRequest  `json:"pr"`           // nil outside the pull request stage
 	PlanProblems []PlanProblem `json:"planProblems"` // never nil
-	Situations   []Situation   `json:"situations"`   // what the task waits on the user for, the most urgent first; never nil
+	// PlanProposals are the legible proposals of the plan conversation, in
+	// order, while a Structured task is in the Plan stage; never nil.
+	PlanProposals []PlanProposal `json:"planProposals"`
+	// PlanValid says the step files form a valid plan.
+	PlanValid  bool        `json:"planValid"`
+	Situations []Situation `json:"situations"` // what the task waits on the user for, the most urgent first; never nil
 	// Divergence is the one of the task outside its steps, the PR stage; the
 	// steps carry their own.
 	Divergence *Divergence      `json:"divergence"`
@@ -849,6 +870,9 @@ type AssistantEntry struct {
 	ParentToolUseID string `json:"parentToolUseId"`
 	// InterruptedBy is user or crash when the text was cut short, "" otherwise.
 	InterruptedBy string `json:"interruptedBy"`
+	// Proposals are the proposal blocks of a text of the plan conversation;
+	// never nil.
+	Proposals []PlanProposal `json:"proposals"`
 }
 
 // ActionEntry is a tool call the agent made.

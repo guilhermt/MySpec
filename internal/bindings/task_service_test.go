@@ -92,6 +92,7 @@ func TestCreateTaskAddsTheTaskToTheState(t *testing.T) {
 		SessionEffort: "high",
 		Steps:         []bindings.Step{},
 		PlanProblems:  []bindings.PlanProblem{},
+		PlanProposals: []bindings.PlanProposal{},
 		Situations:    []bindings.Situation{},
 		ActiveSteps:   []int{},
 		Models:        startedTaskModels(models.Factory()),

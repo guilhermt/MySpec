@@ -9,6 +9,7 @@ import (
 
 	"github.com/guilhermt/myspec/internal/divergence"
 	"github.com/guilhermt/myspec/internal/images"
+	"github.com/guilhermt/myspec/internal/planproposal"
 )
 
 // Kind says which payload an entry carries.
@@ -112,6 +113,10 @@ type AssistantEntry struct {
 	// InterruptedBy is who cut the text short: "user" or "crash"; "" when it
 	// was not.
 	InterruptedBy string `json:"interruptedBy"`
+	// Proposals are the myspec-plan blocks of a complete text of the main
+	// thread of the plan conversation, read and numbered when it completes;
+	// nil elsewhere.
+	Proposals []planproposal.Proposal `json:"proposals,omitempty"`
 }
 
 // ActionStatus is how far a tool call has gone.
