@@ -598,9 +598,17 @@ func TestThePlanPromptPlansForTheLongestChain(t *testing.T) {
 	t.Parallel()
 
 	text := readPrompt(t, t.TempDir(), prompts.StagePlan).Text
-	for _, want := range []string{"longest chain", "```mermaid", "flowchart LR", "classDef", "linkStyle"} {
+	for _, want := range []string{
+		"longest chain", "```myspec-plan", "number | size | title | dependencies",
+		"Never describe the dependencies with arrows",
+	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the plan prompt does not teach %q", want)
+		}
+	}
+	for _, gone := range []string{"```mermaid", "flowchart LR", "classDef", "linkStyle"} {
+		if strings.Contains(text, gone) {
+			t.Errorf("the plan prompt still teaches %q", gone)
 		}
 	}
 	if strings.Contains(text, "Parallel steps never touch the same code") {

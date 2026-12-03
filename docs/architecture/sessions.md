@@ -147,6 +147,44 @@ As instruções fixas de review do repositório, `prompts.Vars.Instructions`, en
 
 Todo prompt de review de PR recebe também duas seções sobre o GitHub, antes de `## Review instructions`. `## GitHub checks and conflicts` é um texto fixo: um check que falhou e um conflito com a base são apontamentos do relatório, que é `changes` sempre que há um deles; o agente investiga cada falha com o `gh` da sessão (`gh pr checks`, `gh run view --log-failed`) e escreve um apontamento por check ou por causa, ancorado quando a causa está numa linha do diff e geral quando não está; o conflito é um apontamento geral único, com os arquivos listados por `git merge-tree --write-tree`, nunca por `git merge`; e um conflito aprovado é resolvido fazendo merge de `origin/<base>` na branch, nunca rebase, antes dos outros aprovados da rodada, deixando o merge em andamento, sem `git add` e sem commit. `## GitHub status` é o que o app leu antes da passada, montado por `prompts.PRChecksSection` a partir de `prompts.Vars.Checks`, um `gh.PRChecks`: se a pull request não tem checks, se todos passaram ou quais falharam, com a conclusão e o link, e se a branch merge limpa na base ou tem conflito. `prompts.Vars.MergeBase`, o `origin/<base>`, nomeia a ref do merge nas duas seções. Sem leitura, `Checks` é nil e a seção pede ao agente que leia o GitHub ele mesmo com `gh pr view --json statusCheckRollup,mergeable`. A seção não cita checks pendentes: uma passada só começa sem eles. As duas seções entram sempre, num prompt editado inclusive, porque revisar sem saber o que o GitHub disse deixaria passar um check vermelho ou um conflito.
 
+## A proposta do plano
+
+O prompt padrão do plano manda o agente apresentar cada proposta de quebra num bloco cercado de linguagem `myspec-plan`, no nível de cima da fala, e apresentá-la de novo, num bloco novo, sempre que a quebra muda. A interface desenha o grafo a partir do bloco, por isso o prompt proíbe descrever as dependências com setas ou dizer em texto qual é a cadeia mais longa, e a pergunta de aprovação só pergunta se o plano está aprovado. O formato tem um step por linha:
+
+````markdown
+```myspec-plan
+1 | M | Data model | none
+2 | L | API | 1
+3 | M | Settings screen | 2
+4 | S | Docs | 1
+```
+````
+
+`internal/planproposal` é o único leitor do formato, um pacote puro, sem dependências do projeto:
+
+- **O bloco** abre numa linha com até 3 espaços de recuo, uma cerca de três ou mais crases ou tis e `myspec-plan` como primeira palavra da info, sem diferenciar maiúsculas; uma cerca de crases cuja info tem uma crase não abre bloco. Fecha numa cerca do mesmo caractere, de comprimento igual ou maior, sem nada depois. O corpo (`Source`) são as linhas entre as cercas sem o recuo da cerca de abertura, unidas por `\n`, as mesmas regras com que a conversa separa os blocos de código, para que o cartão ache a sua proposta pelo texto. Os blocos de outras linguagens são pulados inteiros. O leitor ignora o contexto de lista, que o prompt proíbe.
+- **As linhas** em branco são ignoradas; cada outra é um step com exatamente quatro campos separados por `|`, aparados: o número (só dígitos, de 1 em diante, não necessariamente contíguos), o tamanho (`S`, `M` ou `L`, em maiúscula), o título (não vazio) e as dependências (`none`, sem diferenciar maiúsculas, ou números separados por vírgula). Uma dependência repetida é descartada, e as dependências ficam em ordem crescente; os steps ficam em ordem de número.
+- **`Read(text, before)`** acha os blocos de uma fala, em ordem, e lê cada um. As propostas legíveis são numeradas a partir de `before + 1`, em que `before` é quantas propostas legíveis a conversa teve antes; uma ilegível tem número 0, sem steps, e o problema. **`Parse`** lê o corpo de um bloco.
+
+O problema é o primeiro destes, nesta ordem, em inglês, uma frase em minúscula sem ponto final (N é a linha no corpo, contada de 1 com as em branco; K e J são números de steps):
+
+| Verificação | Mensagem |
+|---|---|
+| O bloco não fecha até o fim do texto | `the proposal block is not closed` |
+| Nenhuma linha que não esteja em branco | `the proposal has no steps` |
+| Uma linha sem exatamente 4 campos | `line N: expected "number \| size \| title \| dependencies"` |
+| Um número que não é só dígitos | `line N: "<campo>" is not a step number` |
+| O número 0 | `line N: step numbers start at 1` |
+| Um tamanho inválido | `line N: the size of step K must be S, M or L` |
+| Um título vazio | `line N: step K has no title` |
+| Dependências ilegíveis | `line N: cannot read the dependencies "<campo>"; write none, or step numbers separated by commas` |
+| Um número repetido, o menor deles | `step K appears more than once` |
+| Um step que depende de si | `step K depends on itself` |
+| Um step que depende de um número fora da proposta | `step K depends on step J, which is not in the proposal` |
+| Um ciclo, o primeiro da busca em profundidade, escrito a partir do menor número | `steps depend on each other in a cycle: 2 → 3 → 2` |
+
+As linhas são verificadas de cima para baixo e, depois delas, os steps em ordem de número e as dependências de cada um em ordem crescente.
+
 ## O prompt do review de uma pull request
 
 O review do centro de review usa o prompt de review de PR, com `prompts.Vars.External` ligado. No lugar do PRD e do tech spec, a sessão lê o documento de contexto, `context.md`, que `reviewflow` escreve na pasta do review ao iniciar e antes de cada passada seguinte, a partir da pull request relida do GitHub: o título, a referência, o link, o autor e as branches da pull request, a descrição e, quando a pull request está vinculada a um card, o card e o épico, montados por `board.ReviewContext` a partir da leitura guardada do board. `prompts.Vars.ContextPath` carrega o caminho, e `{{prd_path}}` e `{{tech_spec_path}}` o renderizam, pela mesma mecânica de `OneShotPath`; os dois nunca vêm juntos. O diff não entra no prompt: o agente o lê na worktree contra `origin/<base>`, como no review da pull request de uma task.

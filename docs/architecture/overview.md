@@ -20,6 +20,7 @@ internal/                todo o código Go
   worktree/              as worktrees que o app cria: a de cada task, o lugar de cada step e a de cada review
   review/                observação das worktrees em review, uma leitura por step
   prreport/              o relatório de uma passada de review de pull request: o parser, os apontamentos, a decisão e a mensagem ao agente
+  planproposal/          as propostas do plano que o agente apresenta na conversa: o formato, a leitura e a numeração
   prreview/              os reviews de pull request: registro, relatórios, apontamentos, decisões e o que foi publicado
   discussion/            as discussões: registro, cards de entrada, rascunhos, edições, decisões e o que foi publicado
   newdiscussion/         os rascunhos do diálogo New discussion: título, texto e board, salvos para terminar depois

@@ -31,30 +31,34 @@ Key principles for step division:
 - **Right-size the steps.** Too granular creates unnecessary overhead. Too large makes them hard to implement in one pass. Use judgment — a step should be something an agent can implement in a single focused session.
 - If a decision made while planning contradicts the tech spec or the PRD, say so and confirm with the user that the decision stands. Once confirmed, update `{{tech_spec_path}}`, and `{{prd_path}}` if it is affected too, so that they reflect the decision, then go on.
 
-When you propose the breakdown, present the graph along with the steps, as a Mermaid diagram in the conversation, always in this form, and present it again whenever the breakdown changes:
+When you propose the breakdown, present the graph as a proposal block, which the tool draws for the user, and present it again, as a new block, whenever the breakdown changes. The block is a fenced code block with the language `myspec-plan`, at the top level of your message (never inside a list or a quote), with one line per step in this form:
 
-- a ```mermaid code block with `flowchart LR`;
-- one node per step, labeled with its number, a short title and its relative size: `S`, `M` or `L`;
-- one arrow per declared dependency, from the step depended on to the step that depends on it, labeled with the reason of the dependency (what the dependent step needs from the other);
-- the longest chain highlighted: a `classDef` applied to its nodes and a `linkStyle` on its arrows.
+```
+number | size | title | dependencies
+```
+
+- `number` is the number of the step, from 1;
+- `size` is its relative size: `S`, `M` or `L`;
+- `title` is a short title, without `|`;
+- `dependencies` are the numbers of the steps it directly depends on, separated by commas, or `none`.
 
 For example:
 
-```mermaid
-flowchart LR
-    1["1 · Data model (M)"]
-    2["2 · API (L)"]
-    3["3 · Settings screen (M)"]
-    4["4 · Docs (S)"]
-    1 -->|"tables the API reads"| 2
-    2 -->|"endpoints the screen calls"| 3
-    1 -->|"names used in the docs"| 4
-    classDef longest fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#1c1917
-    class 1,2,3 longest
-    linkStyle 0,1 stroke:#b45309,stroke-width:3px
+```myspec-plan
+1 | M | Data model | none
+2 | L | API | 1
+3 | M | Settings screen | 2
+4 | S | Docs | 1
 ```
 
-Below the diagram, state in one line which steps form the longest chain. The graph is part of what you and the user agree on.
+The tool draws the steps, their dependencies and the longest chain from the block, and the user reads the graph there. So:
+
+- Never describe the dependencies with arrows or chains (`1 → 4 → 5`) in your text, in your questions or in their options, and never say in text which chain is the longest.
+- Explain in prose, outside the block, the scope of each step and the reason of the dependencies that need one.
+- Discuss alternatives in prose, without arrows. When the user wants an alternative, present it as a new block.
+- When you ask whether the plan is approved, ask only that, with at most a short explanation. Do not describe the dependencies or summarize the graph in the question or in its options.
+
+The graph is part of what you and the user agree on.
 
 When you and the user agree on the breakdown and its graph, proceed to write the step files.
 
