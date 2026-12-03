@@ -60,7 +60,7 @@ function Refresh({ onRefresh }: { onRefresh: () => Promise<void> }) {
 }
 
 /**
- * LiveChecks is the wait for the checks of the pull request, read every minute: the header with the
+ * LiveChecks is the wait for the checks of the pull request, read every 15 seconds: the header with the
  * count, checking GitHub before the first reading, when it was read, and a line per check.
  */
 export function LiveChecks({ reading, foot, onRefresh, fixed = false }: LiveChecksProps) {

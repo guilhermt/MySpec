@@ -61,7 +61,7 @@ function listed(names: readonly string[]): string {
 /**
  * waitingChecksFoot is what the wait for the checks says under them: which checks the pass waits on
  * and whether GitHub still has to say the pull request merges clean, then that you can leave: "The
- * first pass starts when e2e / chromium and preview-deploy finish. MySpec reads web#2291 every minute;
+ * first pass starts when e2e / chromium and preview-deploy finish. MySpec reads web#2291 every 15 seconds;
  * you can leave meanwhile."
  */
 export function waitingChecksFoot(review: ReviewSummary): string {
@@ -84,7 +84,7 @@ export function waitingChecksFoot(review: ReviewSummary): string {
     const merge = mergeUnknown ? " and GitHub says whether it merges clean" : "";
     starts = `${listed(names)} ${finish}${merge}`;
   }
-  return `${subject} starts when ${starts}. MySpec reads ${reference} every minute; you can leave meanwhile.`;
+  return `${subject} starts when ${starts}. MySpec reads ${reference} every 15 seconds; you can leave meanwhile.`;
 }
 
 // reportMarkerTypes are the markers that say the report of a pass was written or rewritten.

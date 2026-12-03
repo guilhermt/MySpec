@@ -1853,6 +1853,26 @@ func (s *Service) RefreshPR(_ context.Context, id string) error {
 	return nil
 }
 
+// PollChecks asks GitHub again about every pull request whose checks a pass is
+// waiting for. internal/app calls it on a timer shorter than the one of
+// PollPRs; each reading goes out on the goroutine of its task and never blocks
+// the caller.
+func (s *Service) PollChecks() {
+	if s.isClosed() {
+		return
+	}
+	for _, t := range s.tasks.List() {
+		if t.Stage != task.StagePR {
+			continue
+		}
+		run, ok := s.tasks.PRRun(t.ID)
+		if !ok || run.Status != task.PRWaitingChecks {
+			continue
+		}
+		s.spawnPRWork(t.ID, s.readChecks)
+	}
+}
+
 // PollPRs asks GitHub again about every pull request whose checks a pass is
 // waiting for, and every one whose merge the app is waiting for. internal/app
 // calls it on a timer; each reading goes out on the goroutine of its task and

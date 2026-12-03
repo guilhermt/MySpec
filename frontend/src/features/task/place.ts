@@ -126,7 +126,7 @@ export function stepPlaceOf(task: TaskSummary, step: Step | null): PlaceView {
 
 // waitingBody is what the place says while the checks run before the first pass.
 function waitingBody(pr: PullRequest): string {
-  const reads = `MySpec reads #${pr.prNumber} every minute.`;
+  const reads = `MySpec reads #${pr.prNumber} every 15 seconds.`;
   const pending = (pr.checks ?? [])
     .filter((check) => ["running", "queued"].includes(asCheckState(check.state)))
     .map((check) => check.name);

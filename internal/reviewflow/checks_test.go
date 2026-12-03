@@ -216,7 +216,7 @@ func TestTheCommitOfApplyModeWaitsForTheChecksOfTheNewHead(t *testing.T) {
 	}
 
 	// The commit asks for the first reading at once; right after a push, a
-	// reading without checks is read again.
+	// reading without checks is read again until five of them were seen.
 	waitFor(t, "the first reading of GitHub", func() bool { return f.pulls.readings() > readBefore })
 	time.Sleep(settleWait)
 	if got := f.state(t, id).Status; got != reviewflow.StatusWaitingChecks {
@@ -228,7 +228,7 @@ func TestTheCommitOfApplyModeWaitsForTheChecksOfTheNewHead(t *testing.T) {
 
 	f.polled(t, id, func(s reviewflow.State) bool {
 		return s.Review.Phase == prreview.PhaseNone
-	}, "the second pass to start on the second reading")
+	}, "the second pass to start on the fifth reading")
 
 	got := lastMessage(t, f)
 	for _, want := range []string{
@@ -487,5 +487,73 @@ func TestALaterPassKeepsTheChecksOfItsOwnReading(t *testing.T) {
 	}
 	if first := f.pass(t, id, 1); len(first.Checks) != 0 {
 		t.Errorf("checks of the first pass = %+v, want the ones of the pass before left alone", first.Checks)
+	}
+}
+
+func TestPollingTheChecksReadsOnlyTheReviewsWaitingForThem(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	waiting(t, f)
+	other := withChecks(openPR(), gh.MergeableClean, passedCheck)
+	other.Number, other.HeadBranch = prNumber+1, "label-cache"
+	other.URL = "https://github.com/dev/web/pull/43"
+	f.pulls.seed(other)
+	if _, err := f.service.Start(t.Context(), reviewflow.StartParams{
+		RepositoryID: repoID,
+		Number:       other.Number,
+		Choice:       models.Choice{Model: models.Opus55, Effort: models.High},
+		Mode:         prreview.ModePublish,
+	}); err != nil {
+		t.Fatalf("start the other review: %v", err)
+	}
+	before := f.pulls.readings()
+
+	waitFor(t, "a reading of the checks", func() bool {
+		f.service.PollChecks()
+		return f.pulls.readings() > before
+	})
+
+	asked := f.pulls.refsRead()
+	want := []pulls.Ref{{Owner: "dev", Name: "web", Number: prNumber}}
+	if diff := cmp.Diff(want, asked[before]); diff != "" {
+		t.Errorf("refs of the reading of the checks (-want +got):\n%s", diff)
+	}
+}
+
+func TestPollingTheChecksReadsNothingWhenNoReviewWaits(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.pulls.seed(withChecks(openPR(), gh.MergeableClean, passedCheck))
+	f.start(t)
+	before := f.pulls.readings()
+
+	f.service.PollChecks()
+	time.Sleep(settleWait)
+
+	if got := f.pulls.readings(); got != before {
+		t.Errorf("readings = %d, want none after %d", got, before)
+	}
+}
+
+func TestPollingTheChecksSkipsAReviewWhosePassIsBlocked(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	id := waiting(t, f)
+	f.pulls.failWith(unauthenticated)
+	f.polled(t, id, func(s reviewflow.State) bool {
+		return s.Status == reviewflow.StatusPassBlocked
+	}, "the pass to be blocked")
+	f.pulls.failWith(nil)
+	time.Sleep(settleWait)
+	before := f.pulls.readings()
+
+	f.service.PollChecks()
+	time.Sleep(settleWait)
+
+	if got := f.pulls.readings(); got != before {
+		t.Errorf("readings = %d, want none after %d", got, before)
 	}
 }

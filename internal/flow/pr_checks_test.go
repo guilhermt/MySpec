@@ -152,8 +152,9 @@ func TestAReadingWithoutChecksRightAfterAPushIsReadAgain(t *testing.T) {
 		}
 
 		f.pollUntil(t, "the review session of the task", f.reviewOpen)
-		if got := f.gh.viewCount("task-1"); got != 2 {
-			t.Errorf("readings = %d, want 2", got)
+		// The pass starts on the fifth reading without checks.
+		if got := f.gh.viewCount("task-1"); got != 5 {
+			t.Errorf("readings = %d, want 5", got)
 		}
 		if status := f.startedStatus(t); !strings.Contains(status, "the pull request has no checks") {
 			t.Errorf("status section = %q, want it to say there are no checks", status)
@@ -601,5 +602,34 @@ func TestEveryReadingOfThePullRequestKeepsItsChecksByName(t *testing.T) {
 	}
 	if run.PR.Mergeable != gh.MergeableClean {
 		t.Errorf("Mergeable = %q, want mergeable", run.PR.Mergeable)
+	}
+}
+
+func TestPollingTheChecksReadsATaskWaitingForThem(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	foundPR(f, pendingChecks())
+	f.tasks.setPRRun("task-1", task.PRRun{Status: task.PRWaitingChecks, PR: openPR()})
+	before := f.gh.viewCount("task-1")
+
+	f.service.PollChecks()
+
+	f.waitRead(t, before)
+}
+
+func TestPollingTheChecksLeavesAPullRequestAwaitingTheMergeAlone(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	awaitingClosing(f, "task-1", plan(), task.PRRun{Status: task.PRDone, PR: openPR()})
+	f.gh.setPR("task-1", samePR)
+	before := f.gh.viewCount("task-1")
+
+	f.service.PollChecks()
+	time.Sleep(20 * pollStep)
+
+	if got := f.gh.viewCount("task-1"); got != before {
+		t.Errorf("readings = %d, want none after %d", got, before)
 	}
 }
