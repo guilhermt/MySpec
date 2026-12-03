@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { endedBy, hasSubagent } from "@/components/background-work";
 import { StopBackgroundDialog } from "@/components/StopBackgroundDialog";
 import { OtherConversationBar, RequestBar } from "@/components/system/RequestBar";
@@ -42,6 +42,7 @@ import {
   useFlashing,
   usePrDraft,
   useScreenStep,
+  useTranscript,
 } from "@/store/app-store";
 
 // run starts what a button of the bar does; the ones that ask first open their dialog instead.
@@ -105,10 +106,47 @@ function run(
 export interface TaskRequestProps {
   task: TaskSummary;
   tab: StepTab;
+  /**
+   * fromGraph is the bar under the wide view of the Plan stage: its Show and Show problems leave the
+   * view for the conversation, where what they lead to is.
+   */
+  fromGraph?: boolean;
+}
+
+// PENDING_FRAMES is how many frames the focus left pending waits for its target: the window of the
+// conversation mounts its rows a commit after the first.
+const PENDING_FRAMES = 30;
+
+/**
+ * usePendingRequestFocus takes the focus where the request asks it once the conversation of the
+ * task, left the graph for, is ready, waiting a few frames for the pending card to mount.
+ */
+function usePendingRequestFocus(task: TaskSummary, active: boolean) {
+  const pending = useAppStore((state) => state.pendingRequestFocus);
+  const clearPendingRequestFocus = useAppStore((state) => state.clearPendingRequestFocus);
+  const ready = useTranscript(task.id, task.stage)?.status === "ready";
+
+  useEffect(() => {
+    if (!active || pending === null || !ready) {
+      return undefined;
+    }
+    let tries = 0;
+    let frame = 0;
+    const land = () => {
+      tries += 1;
+      if (!focusRequest(pending) && tries < PENDING_FRAMES) {
+        frame = requestAnimationFrame(land);
+        return;
+      }
+      clearPendingRequestFocus();
+    };
+    land();
+    return () => cancelAnimationFrame(frame);
+  }, [active, pending, ready, clearPendingRequestFocus]);
 }
 
 /** TaskRequest is the request bar of the task screen: what the step or the stage asks of the user. */
-export function TaskRequest({ task, tab }: TaskRequestProps) {
+export function TaskRequest({ task, tab, fromGraph = false }: TaskRequestProps) {
   const [running, setRunning] = useState<TaskRequestAction | null>(null);
   const [runningChoice, setRunningChoice] = useState("");
   const [discarding, setDiscarding] = useState(false);
@@ -120,6 +158,9 @@ export function TaskRequest({ task, tab }: TaskRequestProps) {
   const selectStepTab = useAppStore((state) => state.selectStepTab);
   const requestMarkerOpen = useAppStore((state) => state.requestMarkerOpen);
   const openSituation = useAppStore((state) => state.openSituation);
+  const leaveGraphToRequest = useAppStore((state) => state.leaveGraphToRequest);
+  const leaveStepGraph = useAppStore((state) => state.leaveStepGraph);
+  usePendingRequestFocus(task, !fromGraph);
   const { request, other, otherStep } = useTaskRequest(task, tab);
   const step = useScreenStep(task.id);
   const situationId = request?.situationId ?? other?.situationId ?? otherStep?.situationId ?? null;
@@ -199,9 +240,16 @@ export function TaskRequest({ task, tab }: TaskRequestProps) {
         }
         break;
       case "show":
-        focusRequest(request.focus);
+        if (fromGraph) {
+          leaveGraphToRequest(task.id, request.focus);
+        } else {
+          focusRequest(request.focus);
+        }
         return;
       case "showProblems":
+        if (fromGraph) {
+          leaveStepGraph(task.id, null);
+        }
         requestMarkerOpen(task.id, "plan_invalid");
         return;
       case "nextToDecide":

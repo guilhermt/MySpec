@@ -1,5 +1,6 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { useGlobalShortcuts } from "@/app/useGlobalShortcuts";
 import { AGENT_CONVERSATION } from "@/features/task/AgentTabs";
 import { TaskView } from "@/features/task/TaskView";
 import { announcement } from "@/lib/situations";
@@ -10,6 +11,7 @@ import { renderWithStore } from "@/test/render";
 import {
   makeAction,
   makeEntry,
+  makePlanProposal,
   makePRImplementer,
   makePRReport,
   makePullRequest,
@@ -1233,5 +1235,45 @@ describe("TaskView on the step graph", () => {
     });
 
     expect(useAppStore.getState().announcement).toBeNull();
+  });
+});
+
+describe("TaskView on the plan graph", () => {
+  // Shortcuts is the task screen with the global keys of the app.
+  function Shortcuts() {
+    useGlobalShortcuts();
+    return <TaskView taskId="task-1" />;
+  }
+  const planView = (overrides: Partial<TaskSummary>) =>
+    renderWithStore(<Shortcuts />, {
+      state: makeState({ tasks: [makeTask({ stage: "plan", ...overrides })] }),
+      ui: { location: { kind: "task", id: "task-1" } },
+    });
+  const ctrlG = () => {
+    act(() => {
+      fireEvent.keyDown(window, { key: "g", ctrlKey: true });
+    });
+  };
+
+  it("goes between the wide view of the plan and the conversation on Ctrl+G", async () => {
+    planView({ planProposals: [makePlanProposal({ number: 1 })] });
+
+    ctrlG();
+    expect(screen.getByRole("region", { name: "Plan graph" })).toBeInTheDocument();
+    expect(screen.getByText("Proposal 1")).toBeInTheDocument();
+    // The flow takes the focus on its first node as it arrives.
+    await waitFor(() => expect(document.activeElement).toHaveAttribute("data-node", "1"));
+
+    ctrlG();
+    expect(screen.queryByRole("region", { name: "Plan graph" })).not.toBeInTheDocument();
+    expect(useAppStore.getState().location).toEqual({ kind: "task", id: "task-1" });
+  });
+
+  it("leaves Ctrl+G alone in the Plan stage without a proposal", () => {
+    planView({ planProposals: [] });
+
+    ctrlG();
+    expect(screen.queryByRole("region", { name: "Plan graph" })).not.toBeInTheDocument();
+    expect(useAppStore.getState().location).toEqual({ kind: "task", id: "task-1" });
   });
 });

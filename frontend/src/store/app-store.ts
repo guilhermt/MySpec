@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { screenStepOf } from "@/features/task/step-status";
 import { readStoredPreference } from "@/features/theme/theme";
 import { boardOfRepository, findBoard } from "@/lib/boards";
+import type { RequestFocus } from "@/lib/focus";
 import { type Attachment, revokeAttachments } from "@/lib/images";
 import {
   type DeployTarget,
@@ -277,6 +278,12 @@ export interface AppStore {
   /** markerRequest is a marker of a task the conversation opens and focuses: the last one of its type. */
   markerRequest: { taskId: string; type: MarkerType } | null;
   /**
+   * pendingRequestFocus is where the focus goes once the conversation of a task, left the graph
+   * for, is ready: the target of the Show of its request bar. The request bar of the conversation
+   * takes it and clears it; every other navigation clears it too.
+   */
+  pendingRequestFocus: RequestFocus | null;
+  /**
    * draftRequest is a draft of a discussion the drafts card opens and focuses once it holds it: the
    * epic a grouping just made. The card takes it and clears it.
    */
@@ -503,6 +510,13 @@ export interface AppStore {
   openStepGraph: (taskId: string, proposal?: number) => void;
   /** leaveStepGraph opens the conversation of the place of a task in place of its graph. */
   leaveStepGraph: (taskId: string, focus: "title" | null) => void;
+  /**
+   * leaveGraphToRequest opens the conversation of a task in place of its graph and, once it is
+   * ready, takes the focus where its request asks it.
+   */
+  leaveGraphToRequest: (taskId: string, target: RequestFocus) => void;
+  /** clearPendingRequestFocus drops the focus the conversation of a task was to take. */
+  clearPendingRequestFocus: () => void;
   /**
    * openStepConversation opens the conversation of a step of a task, on a tab, or on the tab the
    * step would open on when tab is null; the place on screen goes behind it.
@@ -816,6 +830,7 @@ function initialTaskUi(): Pick<
   | "drafts"
   | "attachments"
   | "markerRequest"
+  | "pendingRequestFocus"
   | "draftRequest"
   | "boardCardRequest"
   | "openStepTab"
@@ -845,6 +860,7 @@ function initialTaskUi(): Pick<
     drafts: {},
     attachments: {},
     markerRequest: null,
+    pendingRequestFocus: null,
     draftRequest: null,
     boardCardRequest: null,
     openStepTab: {},
@@ -882,6 +898,7 @@ type Navigation = Pick<
   | "subagentConversation"
   | "subagentReturn"
   | "pendingFocus"
+  | "pendingRequestFocus"
   | "promptEdit"
   | "boardCardRequest"
 >;
@@ -914,6 +931,7 @@ function navigate(
     subagentConversation: null,
     subagentReturn: null,
     pendingFocus: focus,
+    pendingRequestFocus: null,
     promptEdit: null,
     boardCardRequest: null,
   };
@@ -980,6 +998,7 @@ function travel(
     subagentConversation: null,
     subagentReturn: null,
     pendingFocus: focus,
+    pendingRequestFocus: null,
     promptEdit: null,
     boardCardRequest: null,
   };
@@ -1534,6 +1553,18 @@ export const useAppStore = create<AppStore>()((set, get) => {
 
     leaveStepGraph: (taskId, focus) =>
       go({ kind: "task", id: taskId }, focus === null ? {} : { focus }),
+
+    leaveGraphToRequest: (taskId, target) => {
+      const location: Location = { kind: "task", id: taskId };
+      leave(() =>
+        set((state) => ({
+          ...navigate(state, keptOut(state.app, location) ? HOME : location, null),
+          pendingRequestFocus: target,
+        })),
+      );
+    },
+
+    clearPendingRequestFocus: () => set({ pendingRequestFocus: null }),
 
     openStepConversation: (taskId, step, tab, focus) => {
       const location: Location = { kind: "task", id: taskId };

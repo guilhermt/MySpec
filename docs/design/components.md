@@ -524,6 +524,19 @@ A seção de um painel tem a legenda em caixa alta de `--text-caps`, que a nomei
 | Faça | Destaque a cadeia só com a cor da marca, que não se confunde com as cores de estado |
 | Não faça | Não ponha estado, rodapé nem ação de abrir no nó |
 
+### Visão do plano · `features/task/PlanGraphView`
+
+| | |
+|---|---|
+| Anatomia | A visão da task na etapa Plan, no lugar da conversa, na região `Plan graph`: o resumo, uma `ScrollArea` (`orientation="both"`) com o [Fluxo do plano](#fluxo-do-plano--featurestaskplanflow-plannode) e a barra do pedido da conversa do plano. Ela mostra a proposta que um cartão pediu, quando a conversa ainda a tem; senão, o plano escrito, quando os arquivos dos steps formam um plano válido; senão, a última proposta |
+| Resumo | A faixa do ramo de título e corpo do [Resumo do progresso](#resumo-do-progresso--featurestaskstepgraphsummary): o título (`Proposal 3` ou `Written plan`, `--text-ui`, peso 600, `--ink-1`) e, abaixo, uma amostra do traço da cadeia (`--space-4` por `--border-2`, `--brand`, `--radius-pill`, `aria-hidden`) seguida do corpo em `--text-meta` `--ink-3` (`7 steps · longest chain of 4`, ou `7 step files · longest chain of 4`). Numa proposta anterior à última, o corpo continua com `· Latest is Proposal 5`, e um `Button` `ghost` `xs` **Show the latest** abre a visão padrão |
+| O fluxo | `Proposed steps and their dependencies` numa proposta, `Steps and their dependencies` no plano escrito, que é o único com o botão do arquivo, que abre o arquivo em **Artifacts**. Trocar de proposta, ou ir ao plano escrito, remonta o fluxo, e o nó atual recomeça no menor número. A visão não rola até nenhuma coluna ao chegar |
+| Barra do pedido | A `TaskRequest` da conversa do plano. **Show** sai da visão e, com a conversa pronta, leva o foco ao cartão pendente; **Show problems** sai da visão e abre o marco dos problemas do plano |
+| Teclado | A chegada pelo controle **Steps**, por `Ctrl+G` ou pelo controle de um cartão leva o foco ao nó atual. Ordem de Tab: **Show the latest**, quando existe, o fluxo e a barra do pedido |
+| Tokens | `--brand`, `--border-2`, `--space-4`, `--radius-pill`, `--ink-1`, `--ink-3`, `--line-1`, e os do fluxo do plano |
+| Faça | Deixe a visão só mostrar e levar: ao arquivo, à última proposta, ao pedido na conversa |
+| Não faça | Não ponha compositor, abas nem ação que resolve a situação na visão |
+
 ### Resumo do progresso · `features/task/StepGraphSummary`
 
 | | |
