@@ -496,8 +496,11 @@ export interface AppStore {
   unflashSituation: (id: string) => void;
   /** selectStep puts a step of a task in implementation on screen. */
   selectStep: (taskId: string, step: number) => void;
-  /** openStepGraph opens the step graph of a task, with the focus on the node it last held. */
-  openStepGraph: (taskId: string) => void;
+  /**
+   * openStepGraph opens the step graph of a task, with the focus on the node it last held; in the
+   * plan stage, on the proposal a card asked for, or on the default view without one.
+   */
+  openStepGraph: (taskId: string, proposal?: number) => void;
   /** leaveStepGraph opens the conversation of the place of a task in place of its graph. */
   leaveStepGraph: (taskId: string, focus: "title" | null) => void;
   /**
@@ -1523,7 +1526,11 @@ export const useAppStore = create<AppStore>()((set, get) => {
     selectStep: (taskId, step) =>
       set((state) => ({ openStep: { ...state.openStep, [taskId]: step } })),
 
-    openStepGraph: (taskId) => go({ kind: "task", id: taskId, graph: true }, { focus: "graph" }),
+    openStepGraph: (taskId, proposal) =>
+      go(
+        { kind: "task", id: taskId, graph: true, ...(proposal === undefined ? {} : { proposal }) },
+        { focus: "graph" },
+      ),
 
     leaveStepGraph: (taskId, focus) =>
       go({ kind: "task", id: taskId }, focus === null ? {} : { focus }),
@@ -2024,6 +2031,16 @@ export function screenStepIn(state: AppStore, taskId: string): Step | null {
 /** useStepGraphOnScreen is the step graph of a task being on screen. */
 export function useStepGraphOnScreen(taskId: string): boolean {
   return useAppStore((state) => graphOnScreen(state, taskId));
+}
+
+/** useGraphProposal is the proposal the graph of a task on screen was opened on, undefined for none. */
+export function useGraphProposal(taskId: string): number | undefined {
+  return useAppStore((state) => {
+    const { location } = state;
+    return location.kind === "task" && location.id === taskId && location.graph === true
+      ? location.proposal
+      : undefined;
+  });
 }
 
 /** useGraphFocus is the step whose node the graph of a task last held the focus on, undefined before any. */

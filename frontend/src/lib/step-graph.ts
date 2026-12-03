@@ -4,11 +4,17 @@ import { asTaskStage, type State, type TaskSummary } from "@/lib/wails";
 
 /**
  * hasStepGraph tells whether a task has the step graph: a Structured task in implementation or in
- * the PR stage, until it closes (PRD 1). A plan sent back to planning takes it away.
+ * the PR stage, until it closes, or in the plan stage once its conversation has a legible
+ * proposal, where the graph is the wide view of the plan.
  */
 export function hasStepGraph(task: TaskSummary): boolean {
   const stage = asTaskStage(task.stage);
-  return !isOneShot(task) && (stage === "implementation" || stage === "pr");
+  return (
+    !isOneShot(task) &&
+    (stage === "implementation" ||
+      stage === "pr" ||
+      (stage === "plan" && (task.planProposals ?? []).length > 0))
+  );
 }
 
 /**
