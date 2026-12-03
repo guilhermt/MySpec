@@ -161,6 +161,8 @@ function task(of: BoardCard): TaskSummary {
     activeSteps: [],
     pr: null,
     planProblems: [],
+    planProposals: [],
+    planValid: false,
     situations: [],
     divergence: null,
     models: [],

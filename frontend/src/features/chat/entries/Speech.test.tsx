@@ -17,6 +17,7 @@ function assistant(overrides: Partial<AssistantEntry> = {}): AssistantEntry {
     interrupted: false,
     parentToolUseId: "",
     interruptedBy: "",
+    proposals: [],
     ...overrides,
   };
 }

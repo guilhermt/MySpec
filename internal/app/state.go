@@ -76,6 +76,7 @@ func (a *App) snapshot() bindings.State {
 			func(id string) (flow.PullRequest, bool) { pr, ok := prs[id]; return pr, ok },
 			a.flow.Worktree,
 			a.sessions.Conversations,
+			a.sessions.PlanProposals,
 			a.repositories.Get,
 			summaries, situations,
 		),

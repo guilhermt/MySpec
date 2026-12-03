@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"github.com/guilhermt/myspec/internal/gh"
 	"github.com/guilhermt/myspec/internal/images"
 	"github.com/guilhermt/myspec/internal/models"
+	"github.com/guilhermt/myspec/internal/planproposal"
 	"github.com/guilhermt/myspec/internal/prompts"
 )
 
@@ -412,6 +414,7 @@ func (s *Service) load(ctx context.Context, t TaskInfo, n *notes) (*run, error) 
 			if background {
 				orphaned = append(orphaned, e)
 			}
+			readProposals(r, e)
 			if err := s.entries.Update(ctx, *e); err != nil {
 				return nil, err
 			}
@@ -1782,6 +1785,30 @@ func (s *Service) Conversations(taskID string) []Conversation {
 	return out
 }
 
+// PlanProposals are the legible proposals of the plan conversation of a
+// task, in order, while its session is open; nil otherwise.
+func (s *Service) PlanProposals(taskID string) []planproposal.Proposal {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	r, ok := s.runs[Key{TaskID: taskID, Stage: PlanStage}]
+	if !ok {
+		return nil
+	}
+	var out []planproposal.Proposal
+	for _, e := range r.entries {
+		if e.Kind != KindAssistant {
+			continue
+		}
+		for _, p := range cloneProposals(e.Assistant.Proposals) {
+			if p.Legible() {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
 // Shutdown stops every process gracefully within ctx, and kills what is left
 // when ctx expires.
 func (s *Service) Shutdown(ctx context.Context) {
@@ -1867,10 +1894,62 @@ func (s *Service) insertLocked(ctx context.Context, r *run, entry *Entry, n *not
 // updateLocked persists a changed entry and emits it. The caller holds the
 // mutex.
 func (s *Service) updateLocked(ctx context.Context, r *run, e *Entry, n *notes) {
+	if readProposals(r, e) {
+		// The task carries the proposals of its plan conversation.
+		n.state(r.key())
+	}
 	if err := s.entries.Update(ctx, *e); err != nil {
 		s.log.Error("update entry failed", "task", r.task.ID, "entry", e.ID, "error", err)
 	}
 	n.entry(r.key(), e)
+}
+
+// readProposals reads the proposals of a complete text of the main thread of
+// the plan conversation into its entry, numbered after the legible proposals
+// of the texts before it, and reports whether they changed.
+func readProposals(r *run, e *Entry) bool {
+	if r.rec.Stage != PlanStage || e.Kind != KindAssistant || !e.Assistant.Complete || e.Assistant.ParentToolUseID != "" {
+		return false
+	}
+	before := 0
+	for _, prev := range r.entries {
+		if prev.Seq < e.Seq && prev.Kind == KindAssistant {
+			before += legibleCount(prev.Assistant.Proposals)
+		}
+	}
+	proposals := planproposal.Read(e.Assistant.Text, before)
+	if reflect.DeepEqual(proposals, e.Assistant.Proposals) {
+		return false
+	}
+	e.Assistant.Proposals = proposals
+	return true
+}
+
+// legibleCount counts the legible proposals of a list.
+func legibleCount(proposals []planproposal.Proposal) int {
+	count := 0
+	for _, p := range proposals {
+		if p.Legible() {
+			count++
+		}
+	}
+	return count
+}
+
+// cloneProposals copies a list of proposals and their steps.
+func cloneProposals(proposals []planproposal.Proposal) []planproposal.Proposal {
+	if proposals == nil {
+		return nil
+	}
+	out := make([]planproposal.Proposal, len(proposals))
+	for i, p := range proposals {
+		p.Steps = slices.Clone(p.Steps)
+		for j := range p.Steps {
+			p.Steps[j].DependsOn = slices.Clone(p.Steps[j].DependsOn)
+		}
+		out[i] = p
+	}
+	return out
 }
 
 // bgCtx bounds the database work of the session's own goroutines.
@@ -1946,6 +2025,7 @@ func cloneEntry(e *Entry) Entry {
 	}
 	if e.Assistant != nil {
 		v := *e.Assistant
+		v.Proposals = cloneProposals(e.Assistant.Proposals)
 		c.Assistant = &v
 	}
 	if e.Action != nil {

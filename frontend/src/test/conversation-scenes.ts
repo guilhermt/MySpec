@@ -83,6 +83,7 @@ function speech(at: string, text: string, rest: Partial<AssistantEntry> = {}): E
       interrupted: false,
       parentToolUseId: "",
       interruptedBy: "",
+      proposals: [],
       ...rest,
     },
   });

@@ -93,6 +93,9 @@ const DiscussionStage = "discussion"
 // discussion in Register mode; a Refine discussion leaves it empty.
 const DiscussionModeRegister = "register"
 
+// PlanStage is the stage of the session of the plan conversation.
+const PlanStage = "plan"
+
 // StepStage is the session key of a step, which is what the sessions table
 // records in its stage column.
 func StepStage(number int) string { return stepStagePrefix + strconv.Itoa(number) }
