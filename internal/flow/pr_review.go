@@ -256,6 +256,10 @@ func (s *Service) WorkingOnCode(id string) bool {
 	switch run.Status {
 	case task.PRCommitting, task.PRPushing:
 		return true
+	case task.PRBlocked:
+		// A push that failed leaves the commit of the task out of the remote,
+		// still on its way to the push.
+		return run.Block != nil && run.Block.Reason == task.PRBlockPushFailed
 	case task.PRReviewing:
 		return s.reviewingOnCode(t, run)
 	default:

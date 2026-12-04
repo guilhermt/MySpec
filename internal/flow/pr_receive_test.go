@@ -232,6 +232,7 @@ func TestTheTaskWorksOnTheCodeFromTheStartOfTheWorkToThePush(t *testing.T) {
 	tests := []struct {
 		name    string
 		status  task.PRStatus
+		block   *task.PRBlock
 		state   task.PRState
 		agent   bool
 		pass    task.PRPass
@@ -242,6 +243,10 @@ func TestTheTaskWorksOnTheCodeFromTheStartOfTheWorkToThePush(t *testing.T) {
 	}{
 		{name: "committing", status: task.PRCommitting, pass: cleanPass(1), want: true},
 		{name: "pushing", status: task.PRPushing, pass: cleanPass(1), want: true},
+		{
+			name: "the push failed", status: task.PRBlocked, pass: cleanPass(1),
+			block: &task.PRBlock{Reason: task.PRBlockPushFailed, Detail: "git push: could not resolve host"}, want: true,
+		},
 		{name: "the implementer works", status: task.PRReviewing, pass: cleanPass(1), fixer: &fixerWorks, want: true},
 		{name: "a commit is missing", status: task.PRReviewing, pass: cleanPass(1), diverge: true, want: true},
 		{name: "agent, changes in the worktree", status: task.PRReviewing, agent: true, pass: cleanPass(1), changes: 2, want: true},
@@ -270,7 +275,7 @@ func TestTheTaskWorksOnTheCodeFromTheStartOfTheWorkToThePush(t *testing.T) {
 				pr.State = test.state
 			}
 			f.tasks.setPRRun("task-1", task.PRRun{
-				Status: test.status, PR: pr, ReportedPass: 1, ReviewedCommit: startCommit,
+				Status: test.status, Block: test.block, PR: pr, ReportedPass: 1, ReviewedCommit: startCommit,
 			})
 			f.tasks.setPRPasses("task-1", test.pass)
 			if test.fixer != nil {
