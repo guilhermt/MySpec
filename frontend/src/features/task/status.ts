@@ -33,6 +33,8 @@ function prPhrase(pr: PullRequest): string {
       return "addressing the review";
     case "waiting_checks":
       return "waiting for checks";
+    case "waiting_review":
+      return `waiting for the review of #${pr.independentReview?.number ?? pr.prNumber}`;
     case "awaiting_decision":
       return "decision needed";
     case "in_review":

@@ -1906,6 +1906,18 @@ func TestFromTasksCarriesTheImplementerAndTheModeOfThePullRequestReview(t *testi
 	if got.PR.Implementer != nil || got.PR.ImplementerStarted || got.PR.ReviewRound != 0 {
 		t.Errorf("pull request = %+v, want no implementer and round 0", got.PR)
 	}
+	if got.PR.IndependentReview != nil {
+		t.Errorf("independent review = %+v, want none", got.PR.IndependentReview)
+	}
+
+	// A pull request with a review of its own in the review center.
+	pr.Status = flow.PRWaitingReview
+	pr.IndependentReview = &flow.IndependentReview{ID: "review-1", Number: 7, Working: true}
+	got = convert(task1, pr, true)
+	wantReview := &bindings.IndependentReview{ID: "review-1", Number: 7, Working: true}
+	if diff := cmp.Diff(wantReview, got.PR.IndependentReview); diff != "" || got.PR.Status != "waiting_review" {
+		t.Errorf("status %q, independent review mismatch (-want +got):\n%s", got.PR.Status, diff)
+	}
 	if got.PRReviewMode != "agent" || got.PRReviewFallback != "" || !got.PRReviewModeEditable {
 		t.Errorf("task = mode %q fallback %q editable %v, want agent, no fallback, editable",
 			got.PRReviewMode, got.PRReviewFallback, got.PRReviewModeEditable)
@@ -2736,10 +2748,14 @@ func TestFromReviewCenterSaysWhatTheButtonOfEachRowDoes(t *testing.T) {
 		{RepositoryID: "r-2", PullRequests: []pulls.PullRequest{uncloned}},
 		{RepositoryID: "r-3", PullRequests: []pulls.PullRequest{missing}},
 	}
-	tasks := []reviewflow.TaskPR{{TaskID: "task-1", RepositoryID: "r-1", Number: 2}}
+	tasks := []reviewflow.TaskPR{
+		{TaskID: "task-1", RepositoryID: "r-1", Number: 2},
+		{TaskID: "task-2", RepositoryID: "r-1", Number: 7},
+	}
+	readings[0].PullRequests = append(readings[0].PullRequests, openPR(7, "bob", 0))
 	reviews := func(repositoryID string, number int) (prreview.Review, bool) {
-		if repositoryID == "r-1" && number == 3 {
-			return prreview.Review{ID: "review-1"}, true
+		if repositoryID == "r-1" && (number == 3 || number == 7) {
+			return prreview.Review{ID: "review-" + strconv.Itoa(number)}, true
 		}
 		return prreview.Review{}, false
 	}
@@ -2748,8 +2764,10 @@ func TestFromReviewCenterSaysWhatTheButtonOfEachRowDoes(t *testing.T) {
 		readings, false, readAt, "dev", pulls.Filters{}, reviewRepos, tasks, reviews, noCard,
 	)
 
+	// The pull request of a task opens its task, and its independent review
+	// once it has one.
 	want := map[int]string{
-		1: "review", 2: "open_task", 3: "open_review", 4: "fork", 5: "clone", 6: "clone_missing",
+		1: "review", 2: "open_task", 3: "open_review", 4: "fork", 5: "clone", 6: "clone_missing", 7: "open_review",
 	}
 	for _, row := range center.PullRequests {
 		if row.Action != want[row.Number] {
@@ -2763,8 +2781,12 @@ func TestFromReviewCenterSaysWhatTheButtonOfEachRowDoes(t *testing.T) {
 				t.Errorf("row of the pull request of a task = %+v, want task-1 and not pending", row)
 			}
 		case 3:
-			if row.ReviewID != "review-1" {
-				t.Errorf("reviewId of #3 = %q, want review-1", row.ReviewID)
+			if row.ReviewID != "review-3" {
+				t.Errorf("reviewId of #3 = %q, want review-3", row.ReviewID)
+			}
+		case 7:
+			if row.TaskID != "task-2" || row.ReviewID != "review-7" || row.Pending {
+				t.Errorf("row of a pull request of a task with a review = %+v, want both and not pending", row)
 			}
 		}
 	}
@@ -3224,6 +3246,24 @@ func TestFromReviewsOffersOnlyACommentOnAPullRequestOfTheUsersOwn(t *testing.T) 
 	}
 	if empty := bindings.FromReviews(nil, nil, nil); empty == nil {
 		t.Error("FromReviews(nil) = nil, want an empty slice")
+	}
+}
+
+func TestFromReviewsNamesTheTaskThePullRequestBelongsTo(t *testing.T) {
+	t.Parallel()
+
+	state := reviewState(reviewflow.StatusReadyToApply, recordedPass(1, prreview.DecisionApproved))
+	state.Task = &reviewflow.TaskPR{TaskID: "task-1", Name: "add-login", WorkingOnCode: true}
+	alone := reviewState(reviewflow.StatusReadyToApply, recordedPass(1, prreview.DecisionApproved))
+
+	got := bindings.FromReviews([]reviewflow.State{state, alone}, nil, reviewRepos)
+
+	if got[0].TaskID != "task-1" || got[0].TaskName != "add-login" || !got[0].TaskWorking {
+		t.Errorf("review = task %q %q working %v, want task-1 add-login working",
+			got[0].TaskID, got[0].TaskName, got[0].TaskWorking)
+	}
+	if got[1].TaskID != "" || got[1].TaskName != "" || got[1].TaskWorking {
+		t.Errorf("review = task %q %q working %v, want no task", got[1].TaskID, got[1].TaskName, got[1].TaskWorking)
 	}
 }
 

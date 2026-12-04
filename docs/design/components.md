@@ -908,7 +908,7 @@ O board, o History e a conversa montam só as linhas que aparecem, as fixadas (a
 | | |
 |---|---|
 | Anatomia | No painel da lista, elevado (`--surface-2`, `--shadow-xs`): o glifo de tipo em `--brand-ink`, o nome em 500, a situação com a posição e o chip de tempo (`● Question · Reviewer · Step 3 · 1/7 18m`; sem situação, o glifo e a linha 2 da árvore na forma longa), e **Open** (**Open review** `R`, **Open task**), primário quando o item espera o usuário e nenhuma outra primária está na tela |
-| Variantes | A task ativa de um card, com **Open** secundário, porque **Start task** é a única primária da visão do board; o review ativo de uma PR; a task dona de uma PR (`The review of this pull request happens in its task.`). Sem ativo: a task arquivada mais recente (`Archived task: <nome>`) e a discussão do card (`In the discussion <título>`, ou `From the discussion <título>` quando ela está arquivada), como links |
+| Variantes | A task ativa de um card, com **Open** secundário, porque **Start task** é a única primária da visão do board; o review ativo de uma PR, seguido, numa PR de task, do bloco da task com **Open task** secundário e sem tecla; a task dona de uma PR sem review, com **Open task** (`R`) e um **Start review** secundário e sem tecla, tracejado com a razão quando o clone não existe (`The review of this pull request happens in its task. Start review runs an independent one, which can publish a comment or apply its findings.`). Sem ativo: a task arquivada mais recente (`Archived task: <nome>`) e a discussão do card (`In the discussion <título>`, ou `From the discussion <título>` quando ela está arquivada), como links |
 
 ### Aviso de dependência · `DependencyNotice`
 

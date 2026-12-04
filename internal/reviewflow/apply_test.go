@@ -150,6 +150,43 @@ func TestApplyRefusesAReviewThatIsNotReadyForIt(t *testing.T) {
 	}
 }
 
+func TestApplyWaitsForTheTaskThatWorksOnTheCodeOfThePullRequest(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.ownTaskPR(prNumber)
+	id := applyDecided(t, f)
+	f.taskWorks(true)
+	sent := len(f.sessions.sent())
+
+	wantErrIs(t, f.service.Apply(t.Context(), id), reviewflow.ErrTaskWorking)
+	if len(f.sessions.sent()) != sent {
+		t.Errorf("messages = %v, want nothing sent", f.sessions.sent())
+	}
+	if stored, _ := f.reviews.Get(id); stored.Phase != prreview.PhaseNone {
+		t.Errorf("phase = %q, want none", stored.Phase)
+	}
+
+	f.taskWorks(false)
+	if err := f.service.Apply(t.Context(), id); err != nil {
+		t.Fatalf("apply once the task is done: %v", err)
+	}
+}
+
+func TestApproveWaitsForTheTaskThatWorksOnTheCodeOfThePullRequest(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.ownTaskPR(prNumber)
+	id := fixed(t, f)
+	f.taskWorks(true)
+
+	wantErrIs(t, f.service.Approve(t.Context(), id), reviewflow.ErrTaskWorking)
+	if stored, _ := f.reviews.Get(id); stored.Phase != prreview.PhaseApplying {
+		t.Errorf("phase = %q, want applying", stored.Phase)
+	}
+}
+
 func TestAnApplyThatNeverReachesTheAgentGivesTheFindingsBack(t *testing.T) {
 	t.Parallel()
 

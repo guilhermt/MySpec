@@ -11,6 +11,7 @@ import {
   workingSession,
 } from "@/features/sidebar/sessions";
 import { currentReport } from "@/features/task/pr-findings";
+import { independentReviewName } from "@/features/task/pr-status";
 import { divergenceOf, STEP_BLOCK_WORDS } from "@/features/task/step-status";
 import { boardOfRepository } from "@/lib/boards";
 import { divergenceText } from "@/lib/divergences";
@@ -229,6 +230,7 @@ const PR_BLOCK_REASONS: Record<string, string> = {
   no_worktree: "no worktree",
   push_failed: "push failed",
   open_failed: "opening failed",
+  receive_failed: "receive failed",
 };
 
 const withReason = (text: string, reason: string | undefined): RowText => ({
@@ -612,7 +614,7 @@ function sessionStanding(
 
 const appWork = (text: RowText): Standing => ({ tone: "app", line2: text, clock: null });
 
-function taskStanding(task: TaskSummary): Standing {
+function taskStanding(app: State, task: TaskSummary): Standing {
   const sessions = taskSessions(task);
   const place = taskPosition(task);
   const stage = asTaskStage(task.stage);
@@ -666,6 +668,13 @@ function taskStanding(task: TaskSummary): Standing {
         return appWork(same("PR review · pushing"));
       case "closing":
         return appWork(same("Closing"));
+      case "waiting_review": {
+        const review = independentReviewName(app, task.pr);
+        return appWork({
+          long: `Waiting for the review of ${review}`,
+          short: `Waiting for ${review}`,
+        });
+      }
       case "waiting_checks": {
         // Until a reading of gh lists a check, the row says GitHub is being read.
         const { passed, total } = checkCounts(prChecks(task.pr));
@@ -937,7 +946,7 @@ function situationsOf(owner: Owner): Situation[] | null {
 }
 
 /** taskRow is the row of a task. */
-export function taskRow(_app: State, task: TaskSummary, now: number): ItemRow {
+export function taskRow(app: State, task: TaskSummary, now: number): ItemRow {
   const oneShot = asTaskMode(task.mode) === "one_shot";
   const repository = shortName(task.repository);
   const card = task.card === null ? repository : `${repository}#${task.card.number}`;
@@ -950,7 +959,7 @@ export function taskRow(_app: State, task: TaskSummary, now: number): ItemRow {
       meta: oneShot ? `${card} · One-Shot` : card,
       repositoryId: task.repositoryId,
       item: task,
-      standing: taskStanding(task),
+      standing: taskStanding(app, task),
       sessions: taskSessions(task),
     },
     now,

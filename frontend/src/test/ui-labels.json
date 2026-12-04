@@ -36,6 +36,7 @@
     "reviewing": "Reviewing the pull request",
     "addressing_review": "Addressing the review",
     "waiting_checks": "Waiting for checks",
+    "waiting_review": "Waiting for the review of the review center",
     "awaiting_decision": "Waiting for your decision",
     "in_review": "In review",
     "ready_to_approve": "Ready to approve",

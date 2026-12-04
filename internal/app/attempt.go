@@ -325,7 +325,8 @@ func (a *App) attempt(ctx context.Context, p *progress) (err error) {
 		RenderPrompt: func(stage prompts.Stage, vars prompts.Vars) (string, error) {
 			return prompts.Render(a.dirs.Data, stage, vars)
 		},
-		OnChange: func(string) { a.publish() },
+		OnChange:          func(string) { a.publish() },
+		IndependentReview: a.independentReview,
 	})
 	pullRequests := pulls.New(pulls.Deps{
 		GitHub: ghRunner, Repositories: repositories.List, Settings: st.Settings,
@@ -350,7 +351,10 @@ func (a *App) attempt(ctx context.Context, p *progress) (err error) {
 		RenderPrompt: func(stage prompts.Stage, vars prompts.Vars) (string, error) {
 			return prompts.Render(a.dirs.Data, stage, vars)
 		},
-		OnChange: func(string) { a.publish() },
+		OnChange: func(id string) {
+			a.publish()
+			a.checkTaskOfReview(id)
+		},
 	})
 	discussions := discussion.New(discussion.Deps{
 		Store: st.Discussions, DataDir: a.dirs.Data, Log: log, OnChange: a.publish,

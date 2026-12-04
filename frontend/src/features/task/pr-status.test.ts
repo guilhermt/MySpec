@@ -6,7 +6,9 @@ import {
   canReviewAgain,
   canReviewPRMyself,
   closeHint,
+  codeHeldReason,
   draftAtHand,
+  independentReviewName,
   prBlockHint,
   prStatusLabel,
   prStatusTone,
@@ -18,6 +20,8 @@ import {
   makePRImplementer,
   makePullRequest,
   makeRepository,
+  makeReviewSummary,
+  makeState,
   makeTask,
 } from "@/test/wails-mock";
 
@@ -37,6 +41,7 @@ describe("prStatusLabel and prStatusTone", () => {
     ["reviewing", "Reviewing the pull request", "working"],
     ["addressing_review", "Addressing the review", "working"],
     ["waiting_checks", "Waiting for checks", "working"],
+    ["waiting_review", "Waiting for the review of the review center", "working"],
     ["awaiting_decision", "Waiting for your decision", "idle"],
     ["in_review", "In review", "idle"],
     ["ready_to_approve", "Ready to approve", "idle"],
@@ -178,6 +183,28 @@ describe("closeHint", () => {
   });
 });
 
+describe("the review of the review center over the pull request", () => {
+  const review = makeReviewSummary({ id: "review-1", repository: "dev/web", number: 31 });
+  const pr = (working: boolean, id = "review-1") =>
+    makePullRequest({ prNumber: 31, independentReview: { id, number: 31, working } });
+
+  it("names the review as the Reviews view does, and #N when the state doesn't hold it", () => {
+    expect(independentReviewName(makeState({ reviews: [review] }), pr(true))).toBe("web#31");
+    expect(independentReviewName(makeState(), pr(true, "review-9"))).toBe("#31");
+    expect(prStatusLabel(makePullRequest({ status: "waiting_review" }), "web#31")).toBe(
+      "Waiting for the review of web#31",
+    );
+  });
+
+  it("holds the code while the review works on it, and only then", () => {
+    const app = makeState({ reviews: [review] });
+
+    expect(codeHeldReason(app, pr(true))).toBe("The review of web#31 is fixing the code");
+    expect(codeHeldReason(app, pr(false))).toBeUndefined();
+    expect(codeHeldReason(app, makePullRequest())).toBeUndefined();
+  });
+});
+
 describe("prBlockHint", () => {
   it.each([
     ["gh_missing", "PATH"],
@@ -187,6 +214,7 @@ describe("prBlockHint", () => {
     ["no_worktree", "worktree of this task"],
     ["push_failed", "git reports"],
     ["open_failed", "gh reports"],
+    ["receive_failed", "then try again"],
   ] as const)("tells what to do about %s, in plain text without backticks", (reason, hint) => {
     expect(prBlockHint(reason)).toContain(hint);
     expect(prBlockHint(reason)).not.toContain("`");

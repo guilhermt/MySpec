@@ -134,18 +134,34 @@ export function PullRequestActions({ row, action, reference, app, now }: PullReq
       break;
     case "review": {
       const item = reviewRow(action.review, now);
+      const owner = action.task?.task ?? null;
+      const taskItem = owner === null ? null : taskRow(app, owner, now);
       block = (
-        <ItemBlock
-          kind={item.itemKind}
-          name={`Review of ${reference}`}
-          line2={{ tone: item.tone, text: item.line2.long }}
-          clock={item.clock}
-          openLabel="Open review"
-          openText="Open review"
-          primary={item.waiting}
-          shortcut="R"
-          onOpen={() => openReview(action.review.id)}
-        />
+        <>
+          <ItemBlock
+            kind={item.itemKind}
+            name={`Review of ${reference}`}
+            line2={{ tone: item.tone, text: item.line2.long }}
+            clock={item.clock}
+            openLabel="Open review"
+            openText="Open review"
+            primary={item.waiting}
+            shortcut="R"
+            onOpen={() => openReview(action.review.id)}
+          />
+          {owner !== null && taskItem !== null && (
+            <ItemBlock
+              kind={taskItem.itemKind}
+              name={taskItem.name}
+              line2={{ tone: taskItem.tone, text: taskItem.line2.long }}
+              clock={taskItem.clock}
+              openLabel="Open task"
+              openText="Open task"
+              primary={false}
+              onOpen={() => openTask(owner.id)}
+            />
+          )}
+        </>
       );
       break;
     }
@@ -166,6 +182,15 @@ export function PullRequestActions({ row, action, reference, app, now }: PullReq
           />
         );
       }
+      const held = action.start.disabledReason;
+      control = (
+        <Button
+          size="sm"
+          {...(held === null ? { onClick: start } : { disabled: true, disabledReason: held })}
+        >
+          Start review
+        </Button>
+      );
       break;
     }
   }

@@ -156,6 +156,8 @@ function reportBar(review: ReviewSummary, form: Want["form"], place: string): Re
   const pass = lastRecordedPass(review);
   const { decided, approved, discarded, total } = decidedCounts(pass?.findings ?? []);
   const apply = asPullReviewMode(review.mode) === "apply";
+  // The task that owns the pull request holds its code from its own Apply approved to its push.
+  const held = review.taskWorking ? `Task ${review.taskName} is fixing the code` : undefined;
   if (form === "publish") {
     const outcome = pass?.clean ? "A clean pass" : `${approved} approved · ${discarded} discarded`;
     return {
@@ -175,7 +177,7 @@ function reportBar(review: ReviewSummary, form: Want["form"], place: string): Re
       place,
       progress: `${counted(approved, "approved finding")} ${approved === 1 ? "goes" : "go"} to the agent`,
       status: statusOf("Ready to apply", place),
-      actions: [applyButton()],
+      actions: [applyButton(held)],
       focus: "primary",
     };
   }
@@ -191,7 +193,7 @@ function reportBar(review: ReviewSummary, form: Want["form"], place: string): Re
       NEXT_TO_DECIDE,
       // Approve the rest has nothing to approve once every finding is decided.
       ...(left > 0 ? [approveRestButton<ReviewRequestAction>(left)] : []),
-      apply ? applyButton(refusal) : publishButton(refusal),
+      apply ? applyButton(refusal ?? held) : publishButton(refusal),
     ],
     focus: "finding",
   };

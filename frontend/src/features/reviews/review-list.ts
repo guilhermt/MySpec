@@ -149,6 +149,10 @@ interface RowState {
   spoken: string;
 }
 
+// TASK_TOOLTIP is the state of the pull request of a task with no review of its own.
+const TASK_TOOLTIP =
+  "Its review happens in the task. Start review in the panel runs an independent one.";
+
 // rowState is the state of a row by the first case that holds: review, task,
 // yours, fork, clone, pending, reviewed.
 function rowState(row: PullRequestRow, ctx: PullRequestRowContext): RowState {
@@ -172,7 +176,7 @@ function rowState(row: PullRequestRow, ctx: PullRequestRowContext): RowState {
     const task = (ctx.app.tasks ?? []).find((candidate) => candidate.id === row.taskId);
     const name = task?.name ?? row.taskId;
     return {
-      state: { kind: "task", text: `Task · ${name}`, tooltip: "Its review happens in the task" },
+      state: { kind: "task", text: `Task · ${name}`, tooltip: TASK_TOOLTIP },
       spoken: `the pull request of the task ${name}`,
     };
   }

@@ -44,6 +44,23 @@ func TestAReviewIsArchivedOnceItHasTheInstantItLeftTheList(t *testing.T) {
 	}
 }
 
+func TestAReviewWorksOnTheCodeFromApplyApprovedToThePush(t *testing.T) {
+	t.Parallel()
+
+	cases := map[prreview.Phase]bool{
+		prreview.PhaseNone:          false,
+		prreview.PhaseWaitingChecks: false,
+		prreview.PhaseApplying:      true,
+		prreview.PhaseCommitting:    true,
+		prreview.PhasePushing:       true,
+	}
+	for phase, want := range cases {
+		if got := (prreview.Review{Phase: phase}).WorkingOnCode(); got != want {
+			t.Errorf("WorkingOnCode() in phase %q = %v, want %v", phase, got, want)
+		}
+	}
+}
+
 func TestAPassIsDecidedOnceEveryFindingHasADecision(t *testing.T) {
 	t.Parallel()
 

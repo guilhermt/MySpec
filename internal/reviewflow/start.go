@@ -49,7 +49,8 @@ func (s *Service) Start(ctx context.Context, p StartParams) (string, error) {
 		return "", err
 	}
 	own := strings.EqualFold(detail.Author, s.pulls.Viewer())
-	if p.Mode == prreview.ModeApply && !own {
+	_, isTask := s.taskOf(repo.ID, detail.Number)
+	if p.Mode == prreview.ModeApply && !own && !isTask {
 		return "", fmt.Errorf("review %s: %w", reference(repo, p.Number), ErrApplyNotOwn)
 	}
 
@@ -144,7 +145,9 @@ func (s *Service) detailOf(ctx context.Context, repo repository.Repository, numb
 	return detail, nil
 }
 
-// startable says whether a pull request can be reviewed on its own at all.
+// startable says whether a pull request can be reviewed on its own at all: an
+// open one, not from a fork, without an active review. The pull request of a
+// task can, beside the review of its task.
 func (s *Service) startable(repo repository.Repository, detail pulls.Detail) error {
 	ref := reference(repo, detail.Number)
 	switch {
@@ -152,11 +155,6 @@ func (s *Service) startable(repo repository.Repository, detail pulls.Detail) err
 		return fmt.Errorf("review %s: %w", ref, ErrNotOpen)
 	case detail.Fork:
 		return fmt.Errorf("review %s: %w", ref, ErrFork)
-	}
-	for _, taskPR := range s.tasks() {
-		if taskPR.RepositoryID == repo.ID && taskPR.Number == detail.Number {
-			return fmt.Errorf("review %s: %w", ref, ErrTaskPullRequest)
-		}
 	}
 	if active, exists := s.reviews.ActiveOf(repo.ID, detail.Number); exists {
 		return fmt.Errorf("review %s: %w", active.Reference(repo.FullName()), prreview.ErrActiveExists)

@@ -78,6 +78,9 @@ type State struct {
 	// PassBlocked is why the pass the app asked for could not start; "" when
 	// nothing blocks it.
 	PassBlocked string
+	// Task is the active task the pull request belongs to; nil when it belongs
+	// to none.
+	Task *TaskPR
 }
 
 // State is everything the app knows about an active review, false for an id
@@ -113,6 +116,9 @@ func (s *Service) State(id string) (State, bool) {
 	}
 	if wt, found := s.worktrees.Get(id); found {
 		state.WorktreePath = wt.Path
+	}
+	if taskPR, found := s.taskOf(stored.RepositoryID, stored.Number); found {
+		state.Task = &taskPR
 	}
 	last := lastPass(passes)
 	snap, watched := review.Snapshot{}, false

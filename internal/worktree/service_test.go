@@ -313,6 +313,105 @@ func TestPushRefusesABranchTheRemoteIsAheadOf(t *testing.T) {
 	}
 }
 
+func TestPushedSeesAHeadBehindTheRemote(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, true)
+	wt := f.ensure(t)
+	gittest.Commit(t, wt.Path, "a.txt", "a\n", "Add a")
+	if err := f.svc.Push(t.Context(), wt, wt.Branch); err != nil {
+		t.Fatalf("Push() = %v, want nil", err)
+	}
+	pushFromElsewhere(t, wt, "b.txt", "b\n")
+
+	pushed, err := f.svc.Pushed(t.Context(), wt, wt.Branch)
+	if err != nil || !pushed {
+		t.Errorf("Pushed() with the head behind the remote = %v, %v, want true and nil", pushed, err)
+	}
+}
+
+func TestReceiveFastForwardsToTheCommitsPushedFromElsewhere(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, true)
+	wt := f.ensure(t)
+	gittest.Commit(t, wt.Path, "a.txt", "a\n", "Add a")
+	if err := f.svc.Push(t.Context(), wt, wt.Branch); err != nil {
+		t.Fatalf("Push() = %v, want nil", err)
+	}
+	remoteHead := pushFromElsewhere(t, wt, "b.txt", "b\n")
+
+	moved, err := f.svc.Receive(t.Context(), wt, wt.Branch)
+	if err != nil || !moved {
+		t.Fatalf("Receive() = %v, %v, want true and nil", moved, err)
+	}
+	if got := f.status(t, wt).Head; got != remoteHead {
+		t.Errorf("head after Receive() = %q, want %q", got, remoteHead)
+	}
+	if got := read(t, filepath.Join(wt.Path, "b.txt")); got != "b\n" {
+		t.Errorf("b.txt = %q, want the content of the received commit", got)
+	}
+}
+
+func TestReceiveLeavesABranchThatIsNotBehindTheRemote(t *testing.T) {
+	t.Parallel()
+	cases := map[string]func(t *testing.T, wt worktree.Worktree){
+		"no remote branch": func(*testing.T, worktree.Worktree) {},
+		"equal":            func(*testing.T, worktree.Worktree) {},
+		"local ahead": func(t *testing.T, wt worktree.Worktree) {
+			t.Helper()
+			gittest.Commit(t, wt.Path, "c.txt", "c\n", "Add c")
+		},
+		"diverged": func(t *testing.T, wt worktree.Worktree) {
+			t.Helper()
+			pushFromElsewhere(t, wt, "b.txt", "b\n")
+			gittest.Commit(t, wt.Path, "c.txt", "c\n", "Add c")
+		},
+	}
+	for name, arrange := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, true)
+			wt := f.ensure(t)
+			gittest.Commit(t, wt.Path, "a.txt", "a\n", "Add a")
+			if name != "no remote branch" {
+				if err := f.svc.Push(t.Context(), wt, wt.Branch); err != nil {
+					t.Fatalf("Push() = %v, want nil", err)
+				}
+			}
+			arrange(t, wt)
+			before := f.status(t, wt).Head
+
+			moved, err := f.svc.Receive(t.Context(), wt, wt.Branch)
+			if err != nil || moved {
+				t.Errorf("Receive() = %v, %v, want false and nil", moved, err)
+			}
+			if got := f.status(t, wt).Head; got != before {
+				t.Errorf("head after Receive() = %q, want it unchanged at %q", got, before)
+			}
+		})
+	}
+}
+
+func TestReceiveFailsWhenAChangeOfTheWorktreeHoldsTheCommitsBack(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, true)
+	wt := f.ensure(t)
+	gittest.Commit(t, wt.Path, "a.txt", "a\n", "Add a")
+	if err := f.svc.Push(t.Context(), wt, wt.Branch); err != nil {
+		t.Fatalf("Push() = %v, want nil", err)
+	}
+	pushFromElsewhere(t, wt, "a.txt", "remote\n")
+	write(t, wt.Path, "a.txt", "local\n")
+
+	moved, err := f.svc.Receive(t.Context(), wt, wt.Branch)
+	if !errors.Is(err, worktree.ErrReceiveFailed) || moved {
+		t.Errorf("Receive() = %v, %v, want false and ErrReceiveFailed", moved, err)
+	}
+	var gitErr *git.Error
+	if !errors.As(err, &gitErr) {
+		t.Errorf("Receive() = %v, want it to carry what git said", err)
+	}
+}
+
 func TestMergingSeesAMergeUnderWay(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, true)

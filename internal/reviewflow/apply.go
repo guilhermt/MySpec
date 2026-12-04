@@ -32,6 +32,9 @@ func (s *Service) Apply(ctx context.Context, id string) error {
 	if state.Status != StatusReadyToApply {
 		return fmt.Errorf("apply review %s: %w", ref, ErrNotReady)
 	}
+	if s.taskWorking(stored) {
+		return fmt.Errorf("apply review %s: %w", ref, ErrTaskWorking)
+	}
 	sum, err := s.readySession(ctx, stored, repo, wt)
 	if err != nil {
 		return fmt.Errorf("apply review %s: %w", ref, err)
@@ -82,6 +85,9 @@ func (s *Service) Approve(ctx context.Context, id string) error {
 	state, _ := s.State(id)
 	if state.Status != StatusReadyToApprove || state.Watch == nil || !state.Watch.Ready() {
 		return fmt.Errorf("approve review %s: %w", ref, ErrNotReady)
+	}
+	if s.taskWorking(stored) {
+		return fmt.Errorf("approve review %s: %w", ref, ErrTaskWorking)
 	}
 	sum, err := s.readySession(ctx, stored, repo, wt)
 	if err != nil {

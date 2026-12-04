@@ -76,6 +76,7 @@ import type {
   HistoryRequest,
   HistorySummary,
   Image,
+  IndependentReview,
   Leftover,
   LeftoverBranch,
   LeftoverWorktree,
@@ -237,6 +238,7 @@ export type {
   HistoryRequest,
   HistorySummary,
   Image,
+  IndependentReview,
   Leftover,
   LeftoverBranch,
   LeftoverWorktree,
@@ -382,6 +384,7 @@ export type PRStatus =
   | "reviewing"
   | "addressing_review"
   | "waiting_checks"
+  | "waiting_review"
   | "awaiting_decision"
   | "in_review"
   | "ready_to_approve"
@@ -434,7 +437,8 @@ export type PRBlockReason =
   | "git_failed"
   | "no_worktree"
   | "push_failed"
-  | "open_failed";
+  | "open_failed"
+  | "receive_failed";
 
 /** PRState is what GitHub last said about a pull request; "" before it is read. */
 export type PRState = "open" | "merged" | "closed" | "";
@@ -1042,6 +1046,7 @@ export function asPRStatus(value: string): PRStatus {
     case "reviewing":
     case "addressing_review":
     case "waiting_checks":
+    case "waiting_review":
     case "awaiting_decision":
     case "in_review":
     case "ready_to_approve":
@@ -1118,6 +1123,7 @@ export function asPRBlockReason(value: string): PRBlockReason {
     case "no_worktree":
     case "push_failed":
     case "open_failed":
+    case "receive_failed":
       return value;
     default:
       return "gh_failed";

@@ -1339,8 +1339,19 @@ func (f *fixture) ownTaskPR(number int) {
 	defer f.mu.Unlock()
 
 	f.taskPRs = append(f.taskPRs, reviewflow.TaskPR{
-		TaskID: "task-1", RepositoryID: repoID, Number: number,
+		TaskID: "task-1", RepositoryID: repoID, Number: number, Name: "add-cache",
 	})
+}
+
+// taskWorks says whether every task of the fixture works on the code of its
+// pull request.
+func (f *fixture) taskWorks(working bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	for i := range f.taskPRs {
+		f.taskPRs[i].WorkingOnCode = working
+	}
 }
 
 // openPR is the pull request of another person the tests review.

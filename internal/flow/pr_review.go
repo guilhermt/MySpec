@@ -240,6 +240,72 @@ func lastReading(run task.PRRun) *gh.PRChecks {
 	return &gh.PRChecks{Checks: run.PR.Checks, Mergeable: run.PR.Mergeable}
 }
 
+// WorkingOnCode says the PR stage of a task is between the start of the work on
+// the code of its branch and the push of its commit: what keeps the review of the
+// review center from applying findings to the same branch. It reads only what
+// the app holds in memory.
+func (s *Service) WorkingOnCode(id string) bool {
+	t, ok := s.tasks.Get(id)
+	if !ok || t.Stage != task.StagePR {
+		return false
+	}
+	run, ok := s.tasks.PRRun(id)
+	if !ok || run.PR.Number == 0 || prOver(run) {
+		return false
+	}
+	switch run.Status {
+	case task.PRCommitting, task.PRPushing:
+		return true
+	case task.PRBlocked:
+		// A push that failed leaves the commit of the task out of the remote,
+		// still on its way to the push.
+		return run.Block != nil && run.Block.Reason == task.PRBlockPushFailed
+	case task.PRReviewing:
+		return s.reviewingOnCode(t, run)
+	default:
+		return false
+	}
+}
+
+// reviewingOnCode says a pull request under review has its code worked on: the
+// implementer works, a divergence waits for a commit or a push, or the changes
+// of a pass sit in the worktree on their way to a commit.
+func (s *Service) reviewingOnCode(t task.Task, run task.PRRun) bool {
+	if fixer, open := s.sessions.Summary(prFixKey(t.ID)); fixerWorking(fixer, open) {
+		return true
+	}
+	if d, ok := s.divergenceOfSlot(t.ID, prSlot); ok {
+		switch d.Kind {
+		case divergence.KindPushRejected, divergence.KindCommitMissing, divergence.KindNoChanges:
+			return true
+		default:
+		}
+	}
+	snap, read := s.review.Snapshot(review.ItemKey(t.ID))
+	changed := read && snap.Err == "" && snap.Total > 0
+	if prAgentReviewed(t, run) {
+		return changed
+	}
+	pass, structured := currentPass(s.tasks.PRPasses(t.ID))
+	return structured && pass.Sent() && (!pass.Changed || changed)
+}
+
+// independentReview is the active review of the review center over the pull
+// request of a task; false when the task has no pull request or it has none.
+func (s *Service) independentReview(t task.Task, run task.PRRun) (IndependentReview, bool) {
+	if run.PR.Number == 0 {
+		return IndependentReview{}, false
+	}
+	return s.independent(t.RepositoryID, run.PR.Number)
+}
+
+// reviewWorking says the review of the review center works on the code of the
+// pull request of a task, which keeps the task off it.
+func (s *Service) reviewWorking(t task.Task, run task.PRRun) bool {
+	ir, ok := s.independentReview(t, run)
+	return ok && ir.Working
+}
+
 // evaluateAgentPR drives the agent review of a pull request once both of its
 // sessions rest: it hands a report with findings to the implementer, asks the
 // reviewer for the pass that follows the implementer's work, has the changes
@@ -285,6 +351,11 @@ func (s *Service) evaluateAgentPR(
 		// The commit of the app went up, or a pass was asked again.
 		s.passDue(ctx, t, wt, run)
 	case pass.Clean && !status.Clean():
+		if s.reviewWorking(t, run) {
+			// The review of the review center works on the same branch: the loop
+			// waits for its push, which evaluates the task again.
+			return
+		}
 		s.commitAgentPR(ctx, t, run)
 	case pass.Clean:
 		s.finishReview(ctx, t, run, prReviewKey(t.ID))
@@ -295,6 +366,9 @@ func (s *Service) evaluateAgentPR(
 		}
 		s.log.Info("pr review fell back", "task", t.ID, "reason", string(task.FallbackRoundsExhausted))
 	case !pass.Sent():
+		if s.reviewWorking(t, run) {
+			return
+		}
 		s.deliverPRReport(ctx, t, run, pass, passes)
 	default:
 		s.askLocalPass(ctx, t, wt, run, status)
@@ -310,6 +384,10 @@ func (s *Service) deliverPRReport(
 	content, err := s.tasks.ReadArtifact(t.ID, task.PRDirName+"/"+filepath.Base(path))
 	if err != nil {
 		s.log.Error("read pr review report failed", "task", t.ID, "pass", pass.Pass, "error", err)
+		return
+	}
+	if run, err = s.receiveForCode(ctx, t, run); err != nil {
+		// The stage is blocked, and Try again receives the commits.
 		return
 	}
 	round := prRounds(passes) + 1
@@ -370,6 +448,10 @@ func (s *Service) commitAgentPR(ctx context.Context, t task.Task, run task.PRRun
 	message, err := s.renderPrompt(prompts.StageCommit, vars)
 	if err != nil {
 		s.log.Error("render commit prompt failed", "task", t.ID, "error", err)
+		return
+	}
+	if run, err = s.receiveForCode(ctx, t, run); err != nil {
+		// The stage is blocked, and Try again receives the commits.
 		return
 	}
 	if _, err := s.tasks.SetPRRun(ctx, t.ID, task.PRCommitting, nil); err != nil {

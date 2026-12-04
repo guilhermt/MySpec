@@ -57,6 +57,7 @@ function reviewerOf(task: TaskSummary, reviewer: AgentSession): TaskSession {
 // when it has a session: it applies the findings, commits, and answers the changes under review.
 const IMPLEMENTER_STATUSES: readonly string[] = [
   "addressing_review",
+  "waiting_review",
   "committing",
   "in_review",
   "ready_to_approve",

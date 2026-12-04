@@ -64,6 +64,7 @@ const SITUATION_GLYPHS: Record<SituationGroup, StepperGlyph> = {
 const REPORTED: readonly string[] = [
   "awaiting_decision",
   "addressing_review",
+  "waiting_review",
   "in_review",
   "ready_to_approve",
   "committing",
@@ -252,9 +253,15 @@ function prQualifier(task: TaskSummary, pr: PullRequest): string {
   return pr.reviewRound > 0 ? `round ${pr.reviewRound}/${MAX_PR_REVIEW_ROUNDS}` : "";
 }
 
-function prReviewMoment(task: TaskSummary, pr: PullRequest): Moment {
+function prReviewMoment(task: TaskSummary, pr: PullRequest, review: string): Moment {
   const name = stageLabel("pr_review");
   switch (asPRStatus(pr.status)) {
+    case "waiting_review":
+      return busy(name, `waiting for the review of ${review}`, {
+        position: reviewPassOf(pr),
+        qualifier: prQualifier(task, pr),
+        word: `Waiting for ${review}`,
+      });
     case "waiting_checks": {
       const { passed, total } = checkCounts(prChecks(pr));
       if (pr.checkedAt !== "" && total > 0) {
@@ -289,14 +296,19 @@ function closingMoment(task: TaskSummary): Moment {
     : idle(name);
 }
 
-function momentOf(task: TaskSummary, id: LifecycleStage, chosen: number | undefined): Moment {
+function momentOf(
+  task: TaskSummary,
+  id: LifecycleStage,
+  chosen: number | undefined,
+  review: string,
+): Moment {
   switch (id) {
     case "implementation":
       return implementationMoment(task, chosen);
     case "pr":
       return prMoment(task);
     case "pr_review":
-      return task.pr === null ? idle(stageLabel(id)) : prReviewMoment(task, task.pr);
+      return task.pr === null ? idle(stageLabel(id)) : prReviewMoment(task, task.pr, review);
     case "closing":
       return closingMoment(task);
     default:
@@ -309,8 +321,9 @@ function pillOf(
   id: LifecycleStage,
   now: number,
   chosen: number | undefined,
+  review: string,
 ): PillModel {
-  const { shimmer, glyph, word, state, ...place } = momentOf(task, id, chosen);
+  const { shimmer, glyph, word, state, ...place } = momentOf(task, id, chosen, review);
   if (isPaused(task)) {
     const pausedAt = pausedAtOf(task, chosen);
     return {
@@ -381,12 +394,14 @@ function parallelDetail(task: TaskSummary): string | null {
 /**
  * stepperOf is the stepper of a task: its stages, the pill of the current one, its name and its
  * tooltip. chosen is the step the user put on screen, which the pill follows when it is one of the
- * active steps.
+ * active steps. review is the name of the review of the review center over the pull request, from
+ * independentReviewName, which the pill names while the agent review waits for it.
  */
 export function stepperOf(
   task: TaskSummary,
   now: number,
   chosen: number | undefined = undefined,
+  review = "",
 ): StepperModel {
   const steps = lifecycleOf(asTaskMode(task.mode)).map((id) => ({
     id,
@@ -394,7 +409,7 @@ export function stepperOf(
     state: stageState(task, id),
   }));
   const current = steps.find((step) => step.state === "current") ?? steps[0];
-  const pill = pillOf(task, current?.id ?? "prd", now, chosen);
+  const pill = pillOf(task, current?.id ?? "prd", now, chosen, review);
   const list = steps
     .map((step) => `${MARKS[step.state]} ${step.state === "current" ? pillText(pill) : step.name}`)
     .join("  ");
