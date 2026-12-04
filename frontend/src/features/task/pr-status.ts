@@ -1,18 +1,24 @@
 import type { StatusTone } from "@/features/task/status";
 import { prBaseName, troubleText } from "@/lib/pull-requests";
 import { cloneMissingText } from "@/lib/repositories";
+import { reviewName } from "@/lib/situations";
 import type {
   Divergence,
   PRBlockReason,
   PRStatus,
   PullRequest,
   Repository,
+  State,
   TaskSummary,
 } from "@/lib/wails";
 import { asPRState, asPRStatus, asReviewMode, asSessionStatus } from "@/lib/wails";
 
-/** prStatusLabel is where the pull request of a task stands, in the words of the product. */
-export function prStatusLabel(pr: PullRequest): string {
+/**
+ * prStatusLabel is where the pull request of a task stands, in the words of the product. review
+ * names the review of the review center the agent review waits for, from independentReviewName;
+ * without it, the label says the review center, as the Go side tells the sessions.
+ */
+export function prStatusLabel(pr: PullRequest, review = "the review center"): string {
   switch (asPRStatus(pr.status)) {
     case "preparing":
       return "Checking GitHub";
@@ -32,6 +38,8 @@ export function prStatusLabel(pr: PullRequest): string {
       return "Addressing the review";
     case "waiting_checks":
       return "Waiting for checks";
+    case "waiting_review":
+      return `Waiting for the review of ${review}`;
     case "awaiting_decision":
       return "Waiting for your decision";
     case "in_review":
@@ -72,6 +80,7 @@ export function prStatusTone(pr: PullRequest): StatusTone {
     case "reviewing":
     case "addressing_review":
     case "waiting_checks":
+    case "waiting_review":
     case "committing":
     case "pushing":
     case "closing":
@@ -91,6 +100,29 @@ export function prStatusTone(pr: PullRequest): StatusTone {
     case "pr_closed":
       return "idle";
   }
+}
+
+/**
+ * independentReviewName is the name of the review of the review center over the pull request of a
+ * task, as the Reviews view names it, and #N when the state doesn't hold it.
+ */
+export function independentReviewName(app: State, pr: PullRequest): string {
+  const id = pr.independentReview?.id ?? "";
+  const review = (app.reviews ?? []).find((one) => one.id === id);
+  return review === undefined
+    ? `#${pr.independentReview?.number ?? pr.prNumber}`
+    : reviewName(review);
+}
+
+/**
+ * codeHeldReason is why the task can't start working on the code of its pull request: the review
+ * of the review center is fixing it, from Apply approved to the push of its commit. undefined when
+ * nothing holds it.
+ */
+export function codeHeldReason(app: State, pr: PullRequest): string | undefined {
+  return pr.independentReview?.working === true
+    ? `The review of ${independentReviewName(app, pr)} is fixing the code`
+    : undefined;
 }
 
 /**
@@ -283,5 +315,7 @@ export function prBlockHint(reason: PRBlockReason): string {
       return "Fix what git reports, then try again.";
     case "open_failed":
       return "Fix what gh reports, then try again.";
+    case "receive_failed":
+      return "Commit, stash or undo the changes git names in the worktree, then try again.";
   }
 }

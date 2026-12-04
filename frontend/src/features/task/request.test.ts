@@ -978,6 +978,49 @@ const TRY_AGAIN_STEP = {
   loadingLabel: "Checking…",
 } as const;
 
+describe("taskRequestOf, the code held by the review of the review center", () => {
+  const HELD = "The review of web#1284 is fixing the code";
+  const changes = (review: ReturnType<typeof staged>) =>
+    inPR({ status: "ready_to_approve", review }, situation("changes_review", "waiting", "approve"))
+      .waiting;
+  const approveOf = (task: TaskSummary, held?: string) =>
+    taskRequestOfStep(
+      task,
+      screenStepOf(task, undefined),
+      "implementer",
+      NOW,
+      null,
+      null,
+      null,
+      held,
+    )?.actions.find((button) => button.action === "approvePR");
+
+  it("holds Approve back while the review fixes the code", () => {
+    expect(approveOf(changes(staged(2, 2)), HELD)?.disabledReason).toBe(HELD);
+  });
+
+  it("lets the files left to stage speak first", () => {
+    expect(approveOf(changes(staged(1, 2)), HELD)?.disabledReason).toBe("Stage 1 more file");
+  });
+
+  it("holds Apply approved back on the paused bar too", () => {
+    const task = inPR(
+      {
+        status: "awaiting_decision",
+        currentPass: 1,
+        reports: [recorded(["approved", "discarded"])],
+      },
+      situation("findings", "waiting", "apply"),
+    ).paused;
+
+    const request = pausedRequestOfStep(task, screenStepOf(task, undefined), null, null, HELD);
+
+    expect(
+      request?.actions.find((button) => button.action === "applyFindings")?.disabledReason,
+    ).toBe(HELD);
+  });
+});
+
 // The nine situations of task 4 come each from the function of its kinds, without the wait, which
 // taskRequestOf adds.
 describe("sessionRequestOf", () => {
@@ -1436,6 +1479,7 @@ describe("blockRequestOf", () => {
     ["no_worktree", "no worktree"],
     ["push_failed", "push failed"],
     ["open_failed", "opening failed"],
+    ["receive_failed", "receive failed"],
   ])("draws a pull request blocked by %s", (reason, place) => {
     const task = prTask({ status: "blocked", block: { reason, detail: "" } });
 

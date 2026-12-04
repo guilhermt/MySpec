@@ -104,6 +104,7 @@ export type {
     HistoryRequest,
     HistorySummary,
     Image,
+    IndependentReview,
     Leftover,
     LeftoverBranch,
     LeftoverWorktree,

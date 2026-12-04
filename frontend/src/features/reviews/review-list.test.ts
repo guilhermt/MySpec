@@ -328,7 +328,7 @@ describe("pullRequestRowModel", () => {
     expect(view.state).toEqual({
       kind: "task",
       text: "Task · Rate limit per API key",
-      tooltip: "Its review happens in the task",
+      tooltip: "Its review happens in the task. Start review in the panel runs an independent one.",
     });
     expect(view.keys).toBe("open task");
     expect(view.label).toBe(

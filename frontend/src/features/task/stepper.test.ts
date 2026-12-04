@@ -525,6 +525,19 @@ describe("stepperOf, the pill", () => {
   });
 });
 
+describe("stepperOf, the wait for the review of the review center", () => {
+  it("names the review in the state and, short, in the word", () => {
+    const task = inPR({ status: "waiting_review", prNumber: 1284, sessionStage: "" });
+
+    expect(stepperOf(task, NOW, undefined, "web#31").pill).toMatchObject({
+      name: "PR review",
+      state: "waiting for the review of web#31",
+      glyph: "work",
+      word: "Waiting for web#31",
+    });
+  });
+});
+
 describe("stepperOf, the name and the tooltip", () => {
   it.each<[string, TaskSummary, string, string[]]>([
     [

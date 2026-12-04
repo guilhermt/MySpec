@@ -158,6 +158,11 @@ func (s *Service) CheckAgain(ctx context.Context, id, stage string) error {
 	}
 	if t, ok := s.tasks.Get(id); ok && t.Stage == task.StagePR {
 		if d.Kind == divergence.KindPushRejected && d.Stage == session.PRReviewStage {
+			if run, found := s.tasks.PRRun(id); found && s.reviewWorking(t, run) {
+				// The review of the review center pushes to the same branch now:
+				// the push waits for it to be over.
+				return fmt.Errorf("check task %s again: %w", id, ErrReviewWorking)
+			}
 			// The remote may take the commit now: the push that was held is tried
 			// in the evaluation that follows.
 			s.setRetryPush(id)
@@ -374,11 +379,17 @@ func (s *Service) askPRCommitAgain(ctx context.Context, d divergence.Divergence)
 	if err = s.fixerAtRest(ctx, d.ItemID); err != nil {
 		return fmt.Errorf("ask again about the commit of task %s: %w", d.ItemID, err)
 	}
+	if s.reviewWorking(t, run) {
+		return fmt.Errorf("ask again about the commit of task %s: %w", d.ItemID, ErrReviewWorking)
+	}
 	vars := commitVars(t)
 	vars.CommitAll = d.Facts.All
 	message, err := s.renderPrompt(prompts.StageCommit, vars)
 	if err != nil {
 		return err
+	}
+	if run, err = s.receiveForCode(ctx, t, run); err != nil {
+		return fmt.Errorf("ask again about the commit of task %s: %w", d.ItemID, err)
 	}
 	if _, err := s.tasks.SetPRRun(ctx, d.ItemID, task.PRCommitting, nil); err != nil {
 		return err

@@ -101,12 +101,17 @@ type GH interface {
 	CreateReview(ctx context.Context, owner, name string, number int, in gh.ReviewInput) (string, error)
 }
 
-// TaskPR is the pull request of an active task of the product, which is never
-// reviewed on its own: its review belongs to the task.
+// TaskPR is the pull request of an active task of the product. Its review
+// belongs to the task, and it may also have an independent review of its own,
+// which keeps off the code of the branch while the task works on it.
 type TaskPR struct {
 	TaskID       string
 	RepositoryID string
 	Number       int
+	Name         string // the name of the task
+	// WorkingOnCode says the PR stage of the task works on the code of the
+	// branch.
+	WorkingOnCode bool
 }
 
 // Deps are what Service needs from the outside.
@@ -140,8 +145,8 @@ var (
 	ErrPullRequestGone = errors.New("reviewflow: the pull request is not on GitHub")
 	ErrNotOpen         = errors.New("reviewflow: the pull request is not open")
 	ErrFork            = errors.New("reviewflow: the pull request comes from a fork")
-	ErrTaskPullRequest = errors.New("reviewflow: the pull request belongs to a task of the product")
-	ErrApplyNotOwn     = errors.New("reviewflow: only a pull request of your own can be fixed in the app")
+	ErrApplyNotOwn     = errors.New("reviewflow: only a pull request of your own, or of a task, can be fixed in the app")
+	ErrTaskWorking     = errors.New("reviewflow: the task of the pull request is working on its code")
 	ErrPassRunning     = errors.New("reviewflow: a pass of the review is still running")
 	ErrBusy            = errors.New("reviewflow: the conversation of the review is busy")
 	ErrNotReady        = errors.New("reviewflow: the review is not ready for that")
@@ -322,6 +327,24 @@ func (s *Service) lockOf(id string) *reviewLock {
 		s.locks[id] = l
 	}
 	return l
+}
+
+// taskOf is the active task the pull request number of a repository belongs
+// to; false when it belongs to none.
+func (s *Service) taskOf(repositoryID string, number int) (TaskPR, bool) {
+	for _, taskPR := range s.tasks() {
+		if taskPR.RepositoryID == repositoryID && taskPR.Number == number {
+			return taskPR, true
+		}
+	}
+	return TaskPR{}, false
+}
+
+// taskWorking says the task the pull request of a review belongs to works on
+// the code of the branch, which keeps the review off it.
+func (s *Service) taskWorking(stored prreview.Review) bool {
+	taskPR, ok := s.taskOf(stored.RepositoryID, stored.Number)
+	return ok && taskPR.WorkingOnCode
 }
 
 // notify says that something the app keeps about a review changed.

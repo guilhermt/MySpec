@@ -293,6 +293,9 @@ func (s *Service) ApplyPRFindings(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	if s.reviewWorking(t, run) {
+		return fmt.Errorf("apply the findings of task %s: %w", id, ErrReviewWorking)
+	}
 	// The reviewer rests too: a rewrite of the report under way would change the
 	// findings.
 	sum, err := s.readySession(ctx, prReviewKey(id))
@@ -302,10 +305,13 @@ func (s *Service) ApplyPRFindings(ctx context.Context, id string) error {
 	if !sum.Idle {
 		return fmt.Errorf("apply the findings of task %s: %w", id, ErrStepBusy)
 	}
-	if err := s.fixerAtRest(ctx, id); err != nil {
+	if err = s.fixerAtRest(ctx, id); err != nil {
 		return fmt.Errorf("apply the findings of task %s: %w", id, err)
 	}
 	// Nothing was written until here: a refusal leaves the findings as they were.
+	if run, err = s.receiveForCode(ctx, t, run); err != nil {
+		return fmt.Errorf("apply the findings of task %s: %w", id, err)
+	}
 
 	if err := s.tasks.MarkPRPassSent(ctx, id, current.Pass); err != nil {
 		return fmt.Errorf("apply the findings of task %s: %w", id, err)

@@ -375,9 +375,10 @@ type CloseResult struct {
 // PullRequest is the PR stage of a task, with its conversation and its state.
 type PullRequest struct {
 	// Status is preparing, blocked, drafting, draft_ready, awaiting_reply,
-	// opening, reviewing, addressing_review, waiting_checks, awaiting_decision,
-	// in_review, ready_to_approve, committing, pushing, done, trouble, merged,
-	// pr_closed, closing, closed or diverged, a string for the same reason as State.Theme.
+	// opening, reviewing, addressing_review, waiting_checks, waiting_review,
+	// awaiting_decision, in_review, ready_to_approve, committing, pushing, done,
+	// trouble, merged, pr_closed, closing, closed or diverged, a string for the
+	// same reason as State.Theme.
 	Status       string   `json:"status"`
 	Block        *PRBlock `json:"block"` // blocked only
 	WorktreePath string   `json:"worktreePath"`
@@ -402,6 +403,9 @@ type PullRequest struct {
 	// ImplementerStarted says the implementer has had a conversation, open or
 	// closed.
 	ImplementerStarted bool `json:"implementerStarted"`
+	// IndependentReview is the active review of the pull request in the review
+	// center; nil when it has none.
+	IndependentReview *IndependentReview `json:"independentReview"`
 
 	PRNumber int    `json:"prNumber"`
 	PRURL    string `json:"prUrl"`
@@ -461,6 +465,14 @@ type PullRequest struct {
 	ContextPercent *int   `json:"contextPercent"` // nil before the first reading
 	PendingCount   int    `json:"pendingCount"`
 	LastError      string `json:"lastError"`
+}
+
+// IndependentReview is the review of the pull request of a task that runs in
+// the review center, on its own.
+type IndependentReview struct {
+	ID      string `json:"id"`
+	Number  int    `json:"number"`  // the pull request
+	Working bool   `json:"working"` // between Apply approved and the push of its commit
 }
 
 // PRCheck is one check of the pull request at the last reading.
@@ -1818,6 +1830,12 @@ type ReviewSummary struct {
 	HeadBranch   string         `json:"headBranch"`
 	BaseBranch   string         `json:"baseBranch"` // as GitHub names it, without origin/
 	Own          bool           `json:"own"`        // the author is the account of gh
+	// TaskID and TaskName are the active task the pull request belongs to, ""
+	// when it belongs to none; TaskWorking says that task works on the code of
+	// the branch, which keeps Apply approved of the review waiting.
+	TaskID      string `json:"taskId"`
+	TaskName    string `json:"taskName"`
+	TaskWorking bool   `json:"taskWorking"`
 	// Mode is publish or apply, a string for the same reason as State.Theme.
 	Mode string `json:"mode"`
 	// Status is reviewing, waiting_checks, pass_blocked, awaiting_reply,

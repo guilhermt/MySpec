@@ -97,8 +97,9 @@ function StartReviewFields({ pull, row, gone }: StartReviewFieldsProps) {
   const [choice, setChoice] = useState<ModelChoice>(() => choiceOf(defaults, "pr_review"));
   const byDefault = sameChoice(choice, choiceOf(defaults, "pr_review"));
   // Every review starts in publish mode: applying is a choice made for the pull request at hand,
-  // and only the user's own can be applied to.
+  // and only the user's own, or one of a task, can be applied to.
   const [mode, setMode] = useState<PullReviewMode>("publish");
+  const fixable = row !== null && (row.own || row.taskId !== "");
   const [modeOpen, setModeOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -209,7 +210,7 @@ function StartReviewFields({ pull, row, gone }: StartReviewFieldsProps) {
           </div>
         </div>
 
-        {modeOpen && row?.own === true && (
+        {modeOpen && fixable && (
           <Field label="Mode">
             <div ref={modeRef}>
               <SegmentedControl
@@ -242,7 +243,7 @@ function StartReviewFields({ pull, row, gone }: StartReviewFieldsProps) {
           </Field>
         )}
 
-        {(!instructionsOpen || (row?.own === true && !modeOpen)) && (
+        {(!instructionsOpen || (fixable && !modeOpen)) && (
           <div className="flex flex-wrap items-center gap-(--space-2)">
             {!instructionsOpen && (
               <Button
@@ -255,7 +256,7 @@ function StartReviewFields({ pull, row, gone }: StartReviewFieldsProps) {
                 Add instructions
               </Button>
             )}
-            {row?.own === true && !modeOpen && (
+            {fixable && !modeOpen && (
               <Button
                 variant="ghost"
                 size="xs"

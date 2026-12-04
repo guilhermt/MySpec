@@ -73,6 +73,12 @@ func (s *Service) CheckAgain(ctx context.Context, id string) error {
 	if !ok {
 		return fmt.Errorf("check review %s again: %w", id, ErrNoDivergence)
 	}
+	if d.Kind == divergence.KindPushRejected {
+		if stored, found := s.reviews.Get(id); found && s.taskWorking(stored) {
+			// The task pushes to the same branch now: the push waits for it.
+			return fmt.Errorf("check review %s again: %w", id, ErrTaskWorking)
+		}
+	}
 	if err := s.RefreshPR(ctx, id); err != nil {
 		return fmt.Errorf("check review %s again: %w", id, err)
 	}
@@ -197,6 +203,9 @@ func (s *Service) askCommitAgain(ctx context.Context, d divergence.Divergence) e
 	if stored.Phase != prreview.PhaseApplying || !read || !snap.Ready() {
 		return fmt.Errorf("ask review %s again about the commit: %w", ref, ErrNotReady)
 	}
+	if s.taskWorking(stored) {
+		return fmt.Errorf("ask review %s again about the commit: %w", ref, ErrTaskWorking)
+	}
 	sum, err := s.readySession(ctx, stored, repo, wt)
 	if err != nil {
 		return fmt.Errorf("ask review %s again: %w", ref, err)
@@ -225,6 +234,9 @@ func (s *Service) askApplyAgain(ctx context.Context, d divergence.Divergence) er
 	last, ok := s.passOf(d.ItemID, d.Facts.Pass)
 	if !ok {
 		return fmt.Errorf("ask review %s again: %w", d.ItemID, prreview.ErrNotFound)
+	}
+	if s.taskWorking(stored) {
+		return fmt.Errorf("ask review %s again: %w", d.ItemID, ErrTaskWorking)
 	}
 	sum, err := s.readySession(ctx, stored, repo, wt)
 	if err != nil {

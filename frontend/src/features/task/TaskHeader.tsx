@@ -8,6 +8,7 @@ import { Stepper } from "@/components/system/Stepper";
 import { Tooltip } from "@/components/system/Tooltip";
 import { useNow } from "@/features/attention/useNow";
 import { LocationHeader } from "@/features/navigation/LocationHeader";
+import { independentReviewName } from "@/features/task/pr-status";
 import { loadingSteps, stepperOf } from "@/features/task/stepper";
 import { TaskMenu } from "@/features/task/TaskMenu";
 import { pauseRefusal, pauseSessionOf } from "@/features/task/task-session";
@@ -91,6 +92,11 @@ export function TaskHeader({ task }: TaskHeaderProps) {
   const chosen = useAppStore((state) =>
     task === null || onGraph ? undefined : state.openStep[task.id],
   );
+  // The review of the review center over the pull request, which the pill names while the agent
+  // review waits for it.
+  const review = useAppStore((state) =>
+    task?.pr == null || state.app === null ? "" : independentReviewName(state.app, task.pr),
+  );
   if (task === null) {
     return (
       <LocationHeader
@@ -107,7 +113,7 @@ export function TaskHeader({ task }: TaskHeaderProps) {
       />
     );
   }
-  const stepper = stepperOf(task, now, chosen);
+  const stepper = stepperOf(task, now, chosen, review);
   return (
     <LocationHeader
       hasStepper

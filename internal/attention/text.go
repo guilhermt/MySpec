@@ -492,6 +492,8 @@ func prBlockPhrase(reason task.PRBlockReason) string {
 		return "the push failed"
 	case task.PRBlockOpenFailed:
 		return "opening the pull request failed"
+	case task.PRBlockReceiveFailed:
+		return "the worktree couldn't receive the commits of the pull request"
 	case task.PRBlockGitFailed:
 		return "git failed"
 	default:

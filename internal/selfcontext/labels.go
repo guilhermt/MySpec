@@ -73,6 +73,7 @@ var prStatusLabels = map[flow.PRStatus]string{
 	flow.PRReviewing:        "Reviewing the pull request",
 	flow.PRAddressingReview: "Addressing the review",
 	flow.PRWaitingChecks:    "Waiting for checks",
+	flow.PRWaitingReview:    "Waiting for the review of the review center",
 	flow.PRAwaitingDecision: "Waiting for your decision",
 	flow.PRInReview:         "In review",
 	flow.PRReadyToApprove:   "Ready to approve",

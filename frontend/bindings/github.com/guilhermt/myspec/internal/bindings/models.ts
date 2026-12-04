@@ -2150,6 +2150,24 @@ export interface Image {
 }
 
 /**
+ * IndependentReview is the review of the pull request of a task that runs in
+ * the review center, on its own.
+ */
+export interface IndependentReview {
+    "id": string;
+
+    /**
+     * the pull request
+     */
+    "number": number;
+
+    /**
+     * between Apply approved and the push of its commit
+     */
+    "working": boolean;
+}
+
+/**
  * Leftover is what git could not remove when a task or a review was deleted:
  * each part, with what git said, and the clone it belongs to.
  */
@@ -2895,9 +2913,10 @@ export interface PullLabel {
 export interface PullRequest {
     /**
      * Status is preparing, blocked, drafting, draft_ready, awaiting_reply,
-     * opening, reviewing, addressing_review, waiting_checks, awaiting_decision,
-     * in_review, ready_to_approve, committing, pushing, done, trouble, merged,
-     * pr_closed, closing, closed or diverged, a string for the same reason as State.Theme.
+     * opening, reviewing, addressing_review, waiting_checks, waiting_review,
+     * awaiting_decision, in_review, ready_to_approve, committing, pushing, done,
+     * trouble, merged, pr_closed, closing, closed or diverged, a string for the
+     * same reason as State.Theme.
      */
     "status": string;
 
@@ -2953,6 +2972,12 @@ export interface PullRequest {
      * closed.
      */
     "implementerStarted": boolean;
+
+    /**
+     * IndependentReview is the active review of the pull request in the review
+     * center; nil when it has none.
+     */
+    "independentReview": IndependentReview | null;
     "prNumber": number;
     "prUrl": string;
 
@@ -3646,6 +3671,15 @@ export interface ReviewSummary {
      * the author is the account of gh
      */
     "own": boolean;
+
+    /**
+     * TaskID and TaskName are the active task the pull request belongs to, ""
+     * when it belongs to none; TaskWorking says that task works on the code of
+     * the branch, which keeps Apply approved of the review waiting.
+     */
+    "taskId": string;
+    "taskName": string;
+    "taskWorking": boolean;
 
     /**
      * Mode is publish or apply, a string for the same reason as State.Theme.

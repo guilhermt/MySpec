@@ -522,6 +522,52 @@ describe("reviewRequestOf, Approve the rest", () => {
   });
 });
 
+describe("reviewRequestOf, the task that owns the pull request", () => {
+  const applyOf = (found: ReviewSummary) =>
+    reviewRequestOf(found, NOW, null)?.actions.find((button) => button.action === "apply");
+  const task = { taskId: "task-1", taskName: "add-cache", taskWorking: true };
+
+  it("holds Apply approved back while the task fixes the code", () => {
+    const found = waiting(situation("review_report", "waiting", "apply"), {
+      mode: "apply",
+      passes: [decided(["approved"])],
+      ...task,
+    });
+
+    expect(applyOf(found)?.disabledReason).toBe("Task add-cache is fixing the code");
+  });
+
+  it("holds it back on the findings to decide once every finding is decided", () => {
+    const found = waiting(situation("review_report", "waiting", "decide"), {
+      mode: "apply",
+      passes: [decided(["approved", "discarded"])],
+      ...task,
+    });
+
+    expect(applyOf(found)?.disabledReason).toBe("Task add-cache is fixing the code");
+  });
+
+  it("lets the findings left to decide speak first", () => {
+    const found = waiting(situation("review_report", "waiting", "decide"), {
+      mode: "apply",
+      ...task,
+    });
+
+    expect(applyOf(found)?.disabledReason).toBe("Decide 2 more");
+  });
+
+  it("holds nothing back while the task rests", () => {
+    const found = waiting(situation("review_report", "waiting", "apply"), {
+      mode: "apply",
+      passes: [decided(["approved"])],
+      ...task,
+      taskWorking: false,
+    });
+
+    expect(applyOf(found)?.disabledReason).toBeUndefined();
+  });
+});
+
 describe("reviewRequestOf, the situations of the conversation", () => {
   const asked = { status: "awaiting_reply", passes: [makeReviewPass({ recorded: false })] };
 

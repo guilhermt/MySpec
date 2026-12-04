@@ -22,11 +22,15 @@ func New(deps Deps) *Service {
 		log:          deps.Log,
 		onChange:     deps.OnChange,
 
+		independent:  deps.IndependentReview,
 		renderPrompt: deps.RenderPrompt,
 		locks:        map[string]*taskLock{},
 	}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
+	}
+	if s.independent == nil {
+		s.independent = func(string, int) (IndependentReview, bool) { return IndependentReview{}, false }
 	}
 	return s
 }

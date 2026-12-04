@@ -142,6 +142,7 @@ Um item sem situação mostra o que roda ou onde está. A gravidade ordena esses
 | PR com a passada do review, revisor trabalhando | Spinner | `PR review · pass K` | O relógio | Agente |
 | PR com o implementador aplicando (`addressing_review`) | Spinner | `PR review · Implementer` no `Manual`, `PR review · Implementer · round R` no `Agent` | O relógio | Agente |
 | PR com as mudanças sendo commitadas | Spinner | `PR review · committing` | — | Agente |
+| PR esperando o review do centro de review (`waiting_review`) | Spinner | `Waiting for the review of <ref>` / `Waiting for <ref>`, com `<ref>` o nome do review (`web#1284`) | — | Agente |
 | PR esperando os checks (`waiting_checks`) | Círculo tracejado | `PR review · checks a/b`; antes da primeira leitura, `PR review · checking GitHub`, com o brilho | `GitHub` | GitHub |
 | Task que o app encerra (`closing`) | Spinner | `Closing` | — | Agente |
 | Review, passada rodando | Spinner | `Pass K` | O relógio | Agente |

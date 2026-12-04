@@ -168,6 +168,7 @@ type Worktrees interface {
 	Rewind(ctx context.Context, wt worktree.Worktree, rev string) error
 	Push(ctx context.Context, wt worktree.Worktree, branch string) error
 	Pushed(ctx context.Context, wt worktree.Worktree, branch string) (bool, error)
+	Receive(ctx context.Context, wt worktree.Worktree, branch string) (bool, error)
 	Merging(ctx context.Context, wt worktree.Worktree) (bool, error)
 	Close(ctx context.Context, wt worktree.Worktree, base string, policy worktree.BranchPolicy) task.CloseResult
 	Purge(ctx context.Context, taskID string) ([]worktree.Leftover, bool)
@@ -190,6 +191,10 @@ type Deps struct {
 	// OnChange says that the in-memory state of a step changed, which is what
 	// the phases of a preparation are; it may be nil.
 	OnChange func(taskID string)
+	// IndependentReview is the active review of the review center over the
+	// pull request number of a repository, which the PR stage of its task keeps
+	// off the code while it works on it; it may be nil.
+	IndependentReview func(repositoryID string, number int) (IndependentReview, bool)
 }
 
 // MaxCorrections is how many times the app corrects an invalid plan on its
@@ -224,6 +229,7 @@ type Service struct {
 	log          *slog.Logger
 	onChange     func(taskID string)
 
+	independent  func(repositoryID string, number int) (IndependentReview, bool)
 	renderPrompt func(stage prompts.Stage, vars prompts.Vars) (string, error)
 
 	mu     sync.Mutex

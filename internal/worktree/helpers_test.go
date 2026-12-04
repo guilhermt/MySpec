@@ -300,3 +300,17 @@ func runGit(t *testing.T, dir string, args ...string) (string, error) {
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
+
+// pushFromElsewhere commits a file in another worktree of the same clone, at
+// the head of the branch of wt on origin, and pushes it there, as the review of
+// the review center does: origin/branch moves ahead of wt. It returns the
+// commit pushed.
+func pushFromElsewhere(t *testing.T, wt worktree.Worktree, file, content string) string {
+	t.Helper()
+
+	other := filepath.Join(t.TempDir(), "elsewhere")
+	gittest.Run(t, wt.RepoPath, "worktree", "add", "--detach", other, "origin/"+wt.Branch)
+	gittest.Commit(t, other, file, content, "Change "+file+" elsewhere")
+	gittest.Run(t, other, "push", "origin", "HEAD:refs/heads/"+wt.Branch)
+	return headOf(t, other, "HEAD")
+}
