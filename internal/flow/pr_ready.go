@@ -145,6 +145,12 @@ func (s *Service) askPassWorkAgain(ctx context.Context, d divergence.Divergence)
 	if err = s.fixerAtRest(ctx, d.ItemID); err != nil {
 		return fmt.Errorf("ask again about the pass of task %s: %w", d.ItemID, err)
 	}
+	if s.reviewWorking(t, run) {
+		return fmt.Errorf("ask again about the pass of task %s: %w", d.ItemID, ErrReviewWorking)
+	}
+	if run, err = s.receiveForCode(ctx, t, run); err != nil {
+		return fmt.Errorf("ask again about the pass of task %s: %w", d.ItemID, err)
+	}
 	if err = s.tasks.MarkPRPassSent(ctx, d.ItemID, pass.Pass); err != nil {
 		return err
 	}
@@ -166,6 +172,13 @@ func (s *Service) askPassWorkAgain(ctx context.Context, d divergence.Divergence)
 // adoptPassWork takes the pass as applied although no file changed: the user
 // decided the findings needed nothing. The caller holds the lock of the task.
 func (s *Service) adoptPassWork(ctx context.Context, d divergence.Divergence) error {
+	t, run, err := s.prOf(d.ItemID)
+	if err != nil {
+		return err
+	}
+	if s.reviewWorking(t, run) {
+		return fmt.Errorf("adopt the pass of task %s: %w", d.ItemID, ErrReviewWorking)
+	}
 	if err := s.tasks.SetPRPassChanged(ctx, d.ItemID, d.Facts.Pass); err != nil {
 		return err
 	}

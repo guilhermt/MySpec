@@ -160,11 +160,15 @@ export function findingsNotes(pr: PullRequest): { notes: string[]; tooltip: stri
   return { notes, tooltip: tooltips.join(" ") };
 }
 
-/** findingsBar is the bar of the findings of the pull request in a form. */
+/**
+ * findingsBar is the bar of the findings of the pull request in a form. held is why the task can't
+ * work on the code right now, from codeHeldReason, which keeps Apply approved disabled.
+ */
 export function findingsBar(
   pr: PullRequest,
   form: FindingsForm,
   fallback: ReviewFallback = "",
+  held?: string,
 ): Bar {
   const place = passPlace(pr);
   if (form === "text") {
@@ -191,7 +195,7 @@ export function findingsBar(
       ].join(" · "),
       progressTooltip: tooltip,
       status: statusOf("Ready to apply", place),
-      actions: [applyFindingsButton()],
+      actions: [applyFindingsButton(held)],
       focus: "primary",
     };
   }
@@ -207,7 +211,7 @@ export function findingsBar(
       NEXT_TO_DECIDE,
       // Approve the rest has nothing to approve once every finding is decided.
       ...(left > 0 ? [approveRestButton<TaskRequestAction>(left)] : []),
-      applyFindingsButton(left > 0 ? `Decide ${left} more` : undefined),
+      applyFindingsButton(left > 0 ? `Decide ${left} more` : held),
     ],
     focus: "finding",
   };

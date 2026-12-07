@@ -253,6 +253,18 @@ describe("findingsBar", () => {
     expect(bar.actions[1]?.tooltip).toBe("Approve the 1 finding not decided yet");
   });
 
+  it("holds Apply approved back while the review of the review center fixes the code", () => {
+    const held = "The review of web#1284 is fixing the code";
+    const decided = pr("awaiting_decision", [report(["approved", "discarded"])]);
+
+    expect(findingsBar(decided, "decide", "", held).actions[1]?.disabledReason).toBe(held);
+    expect(findingsBar(decided, "apply", "", held).actions[0]?.disabledReason).toBe(held);
+    expect(
+      findingsBar(pr("awaiting_decision", [report(["approved", ""])]), "decide", "", held)
+        .actions[2]?.disabledReason,
+    ).toBe("Decide 1 more");
+  });
+
   it("leaves Approve the rest out and Apply approved enabled when every finding is decided", () => {
     const bar = findingsBar(pr("awaiting_decision", [report(["approved", "discarded"])]), "decide");
 

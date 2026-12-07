@@ -274,6 +274,17 @@ export function approveButton<A extends string>(
   return button;
 }
 
+// heldButton keeps a button that works on the code disabled while held says why, unless the button
+// already has a reason of its own.
+function heldButton<A extends string>(
+  button: RequestButton<A>,
+  held: string | undefined,
+): RequestButton<A> {
+  return held === undefined || button.disabledReason !== undefined
+    ? button
+    : { ...button, disabledReason: held };
+}
+
 /** approveRestButton approves at once the findings with no decision, on the bar of either review; it has no key. */
 export function approveRestButton<A extends string>(left: number): RequestButton<A> {
   return {
@@ -487,6 +498,7 @@ function prBar(
   want: Want,
   repository: Repository | null,
   editedDraft: PrDraft | null,
+  held: string | undefined,
 ): Bar {
   switch (want.kind) {
     case "draft":
@@ -517,7 +529,7 @@ function prBar(
         place,
         progress: joined(notes),
         status: statusOf(label, place),
-        actions: [openInEditor(), approveButton("approvePR", pr.review)],
+        actions: [openInEditor(), heldButton(approveButton("approvePR", pr.review), held)],
       };
     }
     case "findings":
@@ -525,6 +537,7 @@ function prBar(
         pr,
         want.form === "decide" || want.form === "apply" ? want.form : "text",
         fallback,
+        held,
       );
     case "merge":
       return mergeBar(pr, want, repository);
@@ -551,6 +564,7 @@ function barOf(
   want: Want,
   repository: Repository | null,
   editedDraft: PrDraft | null,
+  held: string | undefined,
 ): Bar | null {
   switch (want.kind) {
     case "step_review":
@@ -574,7 +588,14 @@ function barOf(
     default:
       return task.pr === null
         ? null
-        : prBar(task.pr, asReviewFallback(task.prReviewFallback), want, repository, editedDraft);
+        : prBar(
+            task.pr,
+            asReviewFallback(task.prReviewFallback),
+            want,
+            repository,
+            editedDraft,
+            held,
+          );
   }
 }
 
@@ -745,15 +766,19 @@ function pausedWant(task: TaskSummary, step: Step | null): Want | null {
   }
 }
 
-/** pausedRequestOf is the paused half: what the state of the step or the PR asks for, quiet, without a chip. */
+/**
+ * pausedRequestOf is the paused half: what the state of the step or the PR asks for, quiet, without
+ * a chip. held is why the task can't work on the code of its pull request, from codeHeldReason.
+ */
 export function pausedRequestOf(
   task: TaskSummary,
   step: Step | null,
   repository: Repository | null = null,
   editedDraft: PrDraft | null = null,
+  held?: string,
 ): TaskRequestModel | null {
   const want = pausedWant(task, step);
-  const bar = want === null ? null : barOf(task, step, want, repository, editedDraft);
+  const bar = want === null ? null : barOf(task, step, want, repository, editedDraft, held);
   return bar === null ? null : { ...clean(bar), form: "quiet", glyph: "paused", situationId: null };
 }
 
@@ -765,6 +790,7 @@ function situationRequestOf(
   pending: PendingRequest | null,
   repository: Repository | null,
   editedDraft: PrDraft | null,
+  held: string | undefined,
 ): TaskRequestModel | null {
   const kind = asSituationKind(situation.kind);
   switch (kind) {
@@ -799,6 +825,7 @@ function situationRequestOf(
         { kind: kind as RequestKind, form: kind === "findings" && form === "" ? "text" : form },
         repository,
         editedDraft,
+        held,
       );
       return bar === null ? null : drawn(situation, bar);
     }
@@ -808,7 +835,8 @@ function situationRequestOf(
 /**
  * taskRequestOf is the request bar of the task screen: the situation of the conversation on screen
  * (not paused), or what the state of the step or the PR asks for (paused); null for everything
- * else. pending is the card the conversation on screen holds pending.
+ * else. pending is the card the conversation on screen holds pending; held is why the task can't
+ * work on the code of its pull request, from codeHeldReason.
  */
 export function taskRequestOf(
   task: TaskSummary,
@@ -818,15 +846,16 @@ export function taskRequestOf(
   repository: Repository | null = null,
   editedDraft: PrDraft | null = null,
   pending: PendingRequest | null = null,
+  held?: string,
 ): TaskRequestModel | null {
   if (isPaused(task)) {
-    return pausedRequestOf(task, step, repository, editedDraft);
+    return pausedRequestOf(task, step, repository, editedDraft, held);
   }
   const situation = screenSituationOf(task, step, tab);
   const request =
     situation === null
       ? null
-      : situationRequestOf(situation, task, step, pending, repository, editedDraft);
+      : situationRequestOf(situation, task, step, pending, repository, editedDraft, held);
   if (situation === null || request === null) {
     return null;
   }
@@ -905,6 +934,7 @@ const PR_BLOCK_WORDS: Record<PRBlockReason, string> = {
   no_worktree: "no worktree",
   push_failed: "push failed",
   open_failed: "opening failed",
+  receive_failed: "receive failed",
 };
 
 /** SESSION_WORDS are the short words of what a conversation asks, on the bar of the other one. */

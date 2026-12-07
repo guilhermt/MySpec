@@ -28,6 +28,9 @@ func (s *Service) RetryPush(_ context.Context, id string) error {
 	if stored.Phase != prreview.PhasePushing {
 		return fmt.Errorf("retry push of review %s: %w", id, ErrNotPushing)
 	}
+	if s.taskWorking(stored) {
+		return fmt.Errorf("retry push of review %s: %w", id, ErrTaskWorking)
+	}
 	s.setPassBlocked(id, "")
 	s.notify(id)
 	s.spawnPush(id)

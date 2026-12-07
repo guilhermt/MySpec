@@ -185,6 +185,52 @@ func TestAReviewOfAPullRequestOfTheUserCanApplyTheFindings(t *testing.T) {
 	}
 }
 
+func TestThePullRequestOfATaskCanHaveAReviewOfItsOwn(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.ownTaskPR(prNumber)
+	id := f.start(t)
+
+	stored, _ := f.reviews.Get(id)
+	if stored.Own || stored.Mode != prreview.ModePublish {
+		t.Errorf("review = %+v, want a review in publish mode of a pull request of another person", stored)
+	}
+	state := f.state(t, id)
+	if state.Task == nil || state.Task.TaskID != "task-1" || state.Task.Name != "add-cache" {
+		t.Errorf("task = %+v, want the task the pull request belongs to", state.Task)
+	}
+
+	_, err := f.service.Start(t.Context(), reviewflow.StartParams{
+		RepositoryID: repoID, Number: prNumber, Mode: prreview.ModePublish,
+	})
+	wantErrIs(t, err, prreview.ErrActiveExists)
+}
+
+func TestTheReviewOfAPullRequestOfATaskOfAnotherPersonCanApplyTheFindings(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.ownTaskPR(prNumber)
+	id := f.startMode(t, prreview.ModeApply, "")
+
+	stored, _ := f.reviews.Get(id)
+	if stored.Own || stored.Mode != prreview.ModeApply {
+		t.Errorf("review = %+v, want apply mode on a pull request of another person", stored)
+	}
+}
+
+func TestAReviewOutsideATaskHasNoTask(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	id := f.start(t)
+
+	if task := f.state(t, id).Task; task != nil {
+		t.Errorf("task = %+v, want none", task)
+	}
+}
+
 func TestStartingAReviewIsRefusedWhenThePullRequestCannotBeReviewed(t *testing.T) {
 	t.Parallel()
 
@@ -239,13 +285,6 @@ func TestStartingAReviewIsRefusedWhenThePullRequestCannotBeReviewed(t *testing.T
 				f.pulls.seed(forked)
 			},
 			errIs: reviewflow.ErrFork,
-		},
-		{
-			name: "a pull request of a task of the product",
-			setup: func(_ *testing.T, f *fixture) {
-				f.ownTaskPR(prNumber)
-			},
-			errIs: reviewflow.ErrTaskPullRequest,
 		},
 		{
 			name: "a pull request that already has a review",

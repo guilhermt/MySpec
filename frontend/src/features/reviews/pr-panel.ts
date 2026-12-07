@@ -13,16 +13,24 @@ import type { PullCard, PullRequestRow, ReviewSummary, State, TaskSummary } from
 import { asMergeable, asPullRequestAction } from "@/lib/wails";
 import { age, ageLong, fullTime, readClock } from "@/lib/when";
 
+/** PanelTask is the task that owns a pull request; task is null when it left the state. */
+export interface PanelTask {
+  task: TaskSummary | null;
+  taskId: string;
+}
+
 /**
  * PanelAction is what the panel of a pull request offers, by the case of the
  * pull request. A clone names the repository to clone, and message is what gh
- * said when the last clone failed.
+ * said when the last clone failed. The pull request of a task offers its task
+ * and Start review, disabled with its reason when the clone is missing (null
+ * enables it); its review, when it has one, comes with the task.
  */
 export type PanelAction =
   | { kind: "start"; primary: true; reason: string | null }
   | { kind: "start-own"; reason: string }
-  | { kind: "review"; review: ReviewSummary }
-  | { kind: "task"; task: TaskSummary | null; taskId: string }
+  | { kind: "review"; review: ReviewSummary; task: PanelTask | null }
+  | ({ kind: "task"; start: { disabledReason: string | null } } & PanelTask)
   | { kind: "fork" }
   | { kind: "clone-missing"; reason: string }
   | {
@@ -77,19 +85,35 @@ function startAction(row: PullRequestRow, reading: ChecksReading): PanelAction {
   };
 }
 
+// panelTask is the task that owns the pull request of the row, null outside a task.
+function panelTask(row: PullRequestRow, app: State): PanelTask | null {
+  if (row.taskId === "") {
+    return null;
+  }
+  return {
+    task: (app.tasks ?? []).find((candidate) => candidate.id === row.taskId) ?? null,
+    taskId: row.taskId,
+  };
+}
+
 function actionOf(row: PullRequestRow, app: State, reading: ChecksReading): PanelAction {
   const repository = findRepository(app, row.repositoryId);
   switch (asPullRequestAction(row.action)) {
     case "open_review": {
       const review = (app.reviews ?? []).find((candidate) => candidate.id === row.reviewId);
       // A review that left the state before the list was read again offers the start, which the Go refuses in words.
-      return review === undefined ? startAction(row, reading) : { kind: "review", review };
+      return review === undefined
+        ? startAction(row, reading)
+        : { kind: "review", review, task: panelTask(row, app) };
     }
     case "open_task":
       return {
         kind: "task",
         task: (app.tasks ?? []).find((candidate) => candidate.id === row.taskId) ?? null,
         taskId: row.taskId,
+        start: {
+          disabledReason: repository?.missing === true ? cloneMissingReason(row, app) : null,
+        },
       };
     case "fork":
       return { kind: "fork" };
@@ -118,7 +142,7 @@ export function panelReason(action: PanelAction): string | null {
     case "review":
       return null;
     case "task":
-      return "The review of this pull request happens in its task.";
+      return "The review of this pull request happens in its task. Start review runs an independent one, which can publish a comment or apply its findings.";
     case "fork":
       return FORK_REASON;
     case "clone-missing":

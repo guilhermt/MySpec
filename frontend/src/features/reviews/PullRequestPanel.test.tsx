@@ -175,19 +175,72 @@ describe("PullRequestPanel", () => {
       });
     });
 
-    it("shows the block of the task with Open task, and says the review happens there", async () => {
-      const { user } = panel({
-        row: { taskId: "task-1", action: "open_task" },
-        app: { tasks: [makeTask({ id: "task-1", name: "rate-limit" })] },
+    describe("of the pull request of a task", () => {
+      const task = makeTask({ id: "task-1", name: "rate-limit" });
+
+      it("shows the block of the task with Open task, and says the review happens there", async () => {
+        const { user } = panel({
+          row: { taskId: "task-1", action: "open_task" },
+          app: { tasks: [task] },
+        });
+
+        expect(screen.getByText("rate-limit")).toBeInTheDocument();
+        expect(
+          screen.getByText(
+            "The review of this pull request happens in its task. Start review runs an independent one, which can publish a comment or apply its findings.",
+          ),
+        ).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Open task" }));
+
+        expect(useAppStore.getState().location).toEqual({ kind: "task", id: "task-1" });
       });
 
-      expect(screen.getByText("rate-limit")).toBeInTheDocument();
-      expect(
-        screen.getByText("The review of this pull request happens in its task."),
-      ).toBeInTheDocument();
-      await user.click(screen.getByRole("button", { name: "Open task" }));
+      it("offers Start review, secondary and without a key, which opens the dialog", async () => {
+        const { user } = panel({
+          row: { taskId: "task-1", action: "open_task" },
+          app: { tasks: [task] },
+        });
 
-      expect(useAppStore.getState().location).toEqual({ kind: "task", id: "task-1" });
+        const start = screen.getByRole("button", { name: "Start review" });
+        expect(start).toHaveAttribute("data-variant", "secondary");
+        expect(start).toHaveTextContent(/^Start review$/);
+        await user.click(start);
+
+        expect(useAppStore.getState().startReview).toEqual({
+          repositoryId: "repo-1",
+          number: 1302,
+        });
+      });
+
+      it("dashes Start review with the reason when the clone is missing", () => {
+        panel({
+          row: { taskId: "task-1", action: "open_task" },
+          repository: { missing: true, path: "/home/dev/code/api" },
+          app: { tasks: [task] },
+        });
+
+        const start = screen.getByRole("button", { name: /^Start review/ });
+        expect(start).toHaveAttribute("aria-disabled", "true");
+        expect(start).toHaveAccessibleDescription("The clone at ~/code/api is missing.");
+      });
+
+      it("shows the block of its review, then the block of the task", async () => {
+        const { user } = panel({
+          row: { reviewId: "review-1", taskId: "task-1", action: "open_review" },
+          app: { reviews: [makeReviewSummary({ id: "review-1" })], tasks: [task] },
+        });
+
+        const review = screen.getByRole("button", { name: "Open review" });
+        const open = screen.getByRole("button", { name: "Open task" });
+        expect(
+          review.compareDocumentPosition(open) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        expect(open).toHaveAttribute("data-variant", "secondary");
+        expect(screen.queryByRole("button", { name: /^Start review/ })).not.toBeInTheDocument();
+        await user.click(open);
+
+        expect(useAppStore.getState().location).toEqual({ kind: "task", id: "task-1" });
+      });
     });
 
     describe("with the clone missing", () => {

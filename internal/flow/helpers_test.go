@@ -1650,13 +1650,17 @@ type memWorktrees struct {
 	cleanErr  error
 	pushErr   error
 	removeErr error
-	merging   bool          // whether a merge is in progress in every worktree
-	notPushed bool          // whether the head is said to be missing from the remote
-	pushedErr error         // what reading whether the head is on the remote fails with
-	pushes    []string      // the branches pushed, in order
-	block     chan struct{} // when set, Ensure waits on it or on the context
-	linger    chan struct{} // when set, a cancelled Ensure waits on it before it returns
-	hold      chan struct{} // when set, Close waits on it after it recorded the call
+	merging   bool     // whether a merge is in progress in every worktree
+	notPushed bool     // whether the head is said to be missing from the remote
+	pushedErr error    // what reading whether the head is on the remote fails with
+	pushes    []string // the branches pushed, in order
+	// remoteHead is the head origin has for the branch, which Receive brings
+	// the worktree to when it differs from it; "" for none.
+	remoteHead string
+	receiveErr error         // what every Receive fails with
+	block      chan struct{} // when set, Ensure waits on it or on the context
+	linger     chan struct{} // when set, a cancelled Ensure waits on it before it returns
+	hold       chan struct{} // when set, Close waits on it after it recorded the call
 
 	closeResult task.CloseResult // what every closing answers with
 	closeCalls  []closeCall      // the closings the flow asked for, in order
@@ -2014,6 +2018,39 @@ func (m *memWorktrees) Pushed(_ context.Context, wt worktree.Worktree, branch st
 		return false, m.pushedErr
 	}
 	return !m.notPushed, nil
+}
+
+func (m *memWorktrees) Receive(_ context.Context, wt worktree.Worktree, branch string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.receiveErr != nil {
+		m.calls = append(m.calls, "receive:"+wt.TaskID+":"+branch)
+		return false, m.receiveErr
+	}
+	if m.remoteHead == "" || m.remoteHead == m.status.Head {
+		return false, nil
+	}
+	m.calls = append(m.calls, "receive:"+wt.TaskID+":"+branch)
+	m.status.Head = m.remoteHead
+	return true, nil
+}
+
+// setRemoteHead is the head origin has for the branch of every worktree, ahead
+// of it when it differs from the head of the worktree.
+func (m *memWorktrees) setRemoteHead(head string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.remoteHead = head
+}
+
+// failReceive makes every Receive fail with err.
+func (m *memWorktrees) failReceive(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.receiveErr = err
 }
 
 func (m *memWorktrees) Merging(_ context.Context, wt worktree.Worktree) (bool, error) {
@@ -2621,6 +2658,32 @@ type fixture struct {
 	reviews      *memReviews
 	gh           *memGH
 	divergences  *divergence.Service
+	independent  *memIndependent
+}
+
+// memIndependent is the review of the review center over the pull request of
+// every task, as a test sets it: none until it does.
+type memIndependent struct {
+	mu     sync.Mutex
+	review *flow.IndependentReview
+}
+
+func (m *memIndependent) get(string, int) (flow.IndependentReview, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.review == nil {
+		return flow.IndependentReview{}, false
+	}
+	return *m.review, true
+}
+
+// set is the review every pull request has from now on; nil for none.
+func (m *memIndependent) set(review *flow.IndependentReview) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.review = review
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -2634,15 +2697,17 @@ func newFixture(t *testing.T) *fixture {
 		reviews:      newReviews(),
 		gh:           newGH(),
 		divergences:  divergence.New(divergence.Deps{Store: &memDivergenceStore{rows: map[string]divergence.Row{}}}),
+		independent:  &memIndependent{},
 	}
 	f.service = flow.New(flow.Deps{
-		Tasks:        f.tasks,
-		Sessions:     f.sessions,
-		Worktrees:    f.worktrees,
-		Repositories: f.repositories,
-		Review:       f.reviews,
-		GH:           f.gh,
-		Divergences:  f.divergences,
+		IndependentReview: f.independent.get,
+		Tasks:             f.tasks,
+		Sessions:          f.sessions,
+		Worktrees:         f.worktrees,
+		Repositories:      f.repositories,
+		Review:            f.reviews,
+		GH:                f.gh,
+		Divergences:       f.divergences,
 		RenderPrompt: func(stage prompts.Stage, vars prompts.Vars) (string, error) {
 			switch stage {
 			case prompts.StageCommit:

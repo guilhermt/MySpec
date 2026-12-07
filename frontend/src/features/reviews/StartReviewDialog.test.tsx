@@ -151,10 +151,22 @@ describe("StartReviewDialog", () => {
   });
 
   describe("the mode", () => {
-    it("is offered only for a pull request of the user", () => {
+    it("is offered only for a pull request of the user or of a task", () => {
       dialog();
 
       expect(screen.queryByRole("button", { name: /^Mode/ })).not.toBeInTheDocument();
+    });
+
+    it("is offered for the pull request of a task by another author, who stays the author", async () => {
+      vi.mocked(api.startReview).mockResolvedValue("review-1");
+      const { user } = dialog({ own: false, author: "lnakamura", taskId: "task-1" });
+
+      expect(screen.getByText(/lnakamura/)).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: /^Mode · Publish/ }));
+      await user.click(screen.getByRole("radio", { name: "Apply" }));
+      await user.click(screen.getByRole("button", { name: /^Start review/ }));
+
+      expect(api.startReview).toHaveBeenCalledWith(expect.objectContaining({ mode: "apply" }));
     });
 
     it("opens behind Mode · Publish, with the focus on the one chosen and what it does", async () => {

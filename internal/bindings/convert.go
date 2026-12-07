@@ -425,6 +425,7 @@ func fromPullRequest(pr *flow.PullRequest) *PullRequest {
 		ReviewRound:        pr.Round,
 		Implementer:        fromAgentSession(pr.FixerStage, pr.Fixer),
 		ImplementerStarted: pr.FixerStarted,
+		IndependentReview:  fromIndependentReview(pr.IndependentReview),
 
 		SessionStage:   pr.SessionStage,
 		SessionStatus:  string(summary.Status),
@@ -445,6 +446,15 @@ func fromPullRequest(pr *flow.PullRequest) *PullRequest {
 		PendingCount:   summary.PendingCount,
 		LastError:      summary.LastError,
 	}
+}
+
+// fromIndependentReview converts the review of the review center over the pull
+// request of a task, keeping nil for none.
+func fromIndependentReview(ir *flow.IndependentReview) *IndependentReview {
+	if ir == nil {
+		return nil
+	}
+	return &IndependentReview{ID: ir.ID, Number: ir.Number, Working: ir.Working}
 }
 
 // prFallback is why the agent review of the pull request fell back to Manual;
@@ -1702,13 +1712,14 @@ func fromPullRequestRow(
 }
 
 // rowAction is what the button of a row does: a pull request the product
-// already has an item for opens it, and one the app cannot review says why.
+// already has an item for opens it, its active review before its task, and one
+// the app cannot review says why.
 func rowAction(row PullRequestRow, pr pulls.PullRequest, repo Repository) string {
 	switch {
-	case row.TaskID != "":
-		return actionOpenTask
 	case row.ReviewID != "":
 		return actionOpenReview
+	case row.TaskID != "":
+		return actionOpenTask
 	case pr.Fork:
 		return actionFork
 	case !repo.Cloned:
@@ -1859,7 +1870,14 @@ func FromReviews(
 		if state.SessionOpen {
 			sessionStage = session.ReviewStage
 		}
+		taskID, taskName, taskWorking := "", "", false
+		if state.Task != nil {
+			taskID, taskName, taskWorking = state.Task.TaskID, state.Task.Name, state.Task.WorkingOnCode
+		}
 		converted[i] = ReviewSummary{
+			TaskID:           taskID,
+			TaskName:         taskName,
+			TaskWorking:      taskWorking,
 			ID:               stored.ID,
 			RepositoryID:     stored.RepositoryID,
 			Repository:       byID[stored.RepositoryID].FullName,

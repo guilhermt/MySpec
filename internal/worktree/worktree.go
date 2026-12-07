@@ -99,6 +99,9 @@ var (
 	ErrNoTaskWorktree = errors.New("worktree: the task has no worktree yet")
 	// ErrConflict: the commit of a step conflicts with the branch of the task.
 	ErrConflict = errors.New("worktree: the commit of the step conflicts with the branch of the task")
+	// ErrReceiveFailed: the branch of a worktree couldn't fast-forward to the
+	// commits of origin, which a change of the worktree usually holds back.
+	ErrReceiveFailed = errors.New("worktree: the branch couldn't take the commits of origin")
 )
 
 // StepDirName is the folder and the branch of the place of a step, the

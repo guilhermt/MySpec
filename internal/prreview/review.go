@@ -218,6 +218,17 @@ func ParseDecision(value string) (Decision, error) { return prreport.ParseDecisi
 // Archived reports whether the review left the list for the history.
 func (r Review) Archived() bool { return !r.ArchivedAt.IsZero() }
 
+// WorkingOnCode says the review is between Apply approved and the push of its
+// commit: the agent changes, commits or pushes the code of the branch.
+func (r Review) WorkingOnCode() bool {
+	switch r.Phase {
+	case PhaseApplying, PhaseCommitting, PhasePushing:
+		return true
+	default:
+		return false
+	}
+}
+
 // ReportPath is the report the agent writes for one pass.
 func (r Review) ReportPath(pass int) string {
 	return filepath.Join(r.ArtifactsDir, ReportFile(pass))

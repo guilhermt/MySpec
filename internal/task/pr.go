@@ -47,12 +47,15 @@ const (
 	PRBlockNoWorktree PRBlockReason = "no_worktree"
 	PRBlockPushFailed PRBlockReason = "push_failed" // git refused the push of the branch for a reason other than the remote being ahead
 	PRBlockOpenFailed PRBlockReason = "open_failed" // gh refused to open the pull request
+	// PRBlockReceiveFailed: the worktree couldn't fast-forward to the commits
+	// pushed to the pull request from outside the task.
+	PRBlockReceiveFailed PRBlockReason = "receive_failed"
 )
 
 // prBlockReasons lists every reason the PR stage may be blocked for.
 var prBlockReasons = []PRBlockReason{
 	PRBlockGHMissing, PRBlockGHAuth, PRBlockGHFailed, PRBlockGitFailed, PRBlockNoWorktree,
-	PRBlockPushFailed, PRBlockOpenFailed,
+	PRBlockPushFailed, PRBlockOpenFailed, PRBlockReceiveFailed,
 }
 
 // PRState is where GitHub says the pull request is.

@@ -247,7 +247,8 @@ func (a *App) itemCounts(repositoryID string) (active, archived int) {
 }
 
 // taskPullRequests are the pull requests the active tasks of the product own,
-// which are reviewed in the task and never on their own.
+// which are reviewed in the task and can also have a review of their own in the
+// review center, kept off the code while the task works on it.
 func (a *App) taskPullRequests() []reviewflow.TaskPR {
 	var prs []reviewflow.TaskPR
 	for _, t := range a.tasks.List() {
@@ -258,9 +259,58 @@ func (a *App) taskPullRequests() []reviewflow.TaskPR {
 		if !ok || run.PR.Number == 0 {
 			continue
 		}
-		prs = append(prs, reviewflow.TaskPR{TaskID: t.ID, RepositoryID: t.RepositoryID, Number: run.PR.Number})
+		prs = append(prs, reviewflow.TaskPR{
+			TaskID: t.ID, RepositoryID: t.RepositoryID, Number: run.PR.Number, Name: t.Name,
+			WorkingOnCode: a.flow.WorkingOnCode(t.ID),
+		})
 	}
 	return prs
+}
+
+// independentReview is the active review of the review center over a pull
+// request, which keeps the PR stage of its task off the code while it works on
+// it.
+func (a *App) independentReview(repositoryID string, number int) (flow.IndependentReview, bool) {
+	active, ok := a.prReviews.ActiveOf(repositoryID, number)
+	if !ok {
+		return flow.IndependentReview{}, false
+	}
+	return flow.IndependentReview{ID: active.ID, Number: active.Number, Working: active.WorkingOnCode()}, true
+}
+
+// checkTaskOfReview evaluates the task whose pull request a review that
+// changed is about: the end of the work of the review on the code is what lets
+// the agent loop of the task go on, and what its state shows. A review that
+// ended is still in the history; one that was deleted is nowhere, and then
+// every task with a pull request is evaluated, because any of them may be the
+// one that waited for it.
+func (a *App) checkTaskOfReview(id string) {
+	var about *prreview.Review
+	if stored, ok := a.prReviews.Lookup(id); ok {
+		about = &stored
+	}
+	for _, taskID := range tasksOfReview(a.tasks.List(), a.tasks.PRRun, about) {
+		a.flow.Check(taskID)
+	}
+}
+
+// tasksOfReview is the tasks in the PR stage whose pull request a review is
+// about, or every one with a pull request when the review is unknown (nil).
+func tasksOfReview(
+	tasks []task.Task, prRun func(id string) (task.PRRun, bool), review *prreview.Review,
+) []string {
+	var ids []string
+	for _, t := range tasks {
+		if t.Stage != task.StagePR || (review != nil && t.RepositoryID != review.RepositoryID) {
+			continue
+		}
+		run, found := prRun(t.ID)
+		if !found || run.PR.Number == 0 || (review != nil && run.PR.Number != review.Number) {
+			continue
+		}
+		ids = append(ids, t.ID)
+	}
+	return ids
 }
 
 // hasConversation says whether an id names an item of another kind with a

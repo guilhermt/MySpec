@@ -60,7 +60,18 @@ describe("prPanelModel", () => {
     const model = panel({ reviewId: review.id, action: "open_review" }, { reviews: [review] });
 
     expect(model.meta.state).toBeNull();
-    expect(model.action).toEqual({ kind: "review", review });
+    expect(model.action).toEqual({ kind: "review", review, task: null });
+  });
+
+  it("offers the task with the review of the pull request of a task", () => {
+    const review = makeReviewSummary();
+    const task = makeTask({ id: "task-1" });
+    const model = panel(
+      { reviewId: review.id, taskId: "task-1", action: "open_review" },
+      { reviews: [review], tasks: [task] },
+    );
+
+    expect(model.action).toEqual({ kind: "review", review, task: { task, taskId: "task-1" } });
   });
 
   it.each<[string, Partial<PullRequestRow>, Partial<Repository>, PanelAction]>([
@@ -124,18 +135,33 @@ describe("prPanelModel", () => {
     expect(panel(overrides, {}, repository).action).toEqual(action);
   });
 
-  it("offers the task a pull request belongs to", () => {
+  it("offers the task a pull request belongs to, and Start review", () => {
     const task = makeTask({ id: "task-1" });
 
     expect(panel({ taskId: "task-1", action: "open_task" }, { tasks: [task] }).action).toEqual({
       kind: "task",
       task,
       taskId: "task-1",
+      start: { disabledReason: null },
     });
     expect(panel({ taskId: "task-2", action: "open_task" }).action).toEqual({
       kind: "task",
       task: null,
       taskId: "task-2",
+      start: { disabledReason: null },
+    });
+  });
+
+  it("holds Start review back on the pull request of a task whose clone is missing", () => {
+    const action = panel(
+      { taskId: "task-1", action: "open_task" },
+      {},
+      { missing: true, path: "~/code/web" },
+    ).action;
+
+    expect(action).toMatchObject({
+      kind: "task",
+      start: { disabledReason: "The clone at ~/code/web is missing." },
     });
   });
 
@@ -207,10 +233,10 @@ describe("panelReason", () => {
       },
       "The first pass waits for the checks: 2 not finished.",
     ],
-    [{ kind: "review", review: makeReviewSummary() }, null],
+    [{ kind: "review", review: makeReviewSummary(), task: null }, null],
     [
-      { kind: "task", task: null, taskId: "task-1" },
-      "The review of this pull request happens in its task.",
+      { kind: "task", task: null, taskId: "task-1", start: { disabledReason: null } },
+      "The review of this pull request happens in its task. Start review runs an independent one, which can publish a comment or apply its findings.",
     ],
     [{ kind: "fork" }, "Pull requests from forks can't be reviewed yet."],
     [

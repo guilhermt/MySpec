@@ -1,4 +1,5 @@
 import { useNow } from "@/features/attention/useNow";
+import { codeHeldReason } from "@/features/task/pr-status";
 import {
   type OtherConversationModel,
   type OtherStepModel,
@@ -45,7 +46,10 @@ export function useTaskRequest(task: TaskSummary, tab: StepTab): TaskRequestView
     stage === "" ? undefined : state.transcripts[sessionKey(task.id, stage)]?.entries,
   );
   const pending = entries === undefined ? null : pendingRequestOf(entries);
-  const request = taskRequestOf(task, step, tab, now, repository, edited, pending);
+  const held = useAppStore((state) =>
+    task.pr === null || state.app === null ? undefined : codeHeldReason(state.app, task.pr),
+  );
+  const request = taskRequestOf(task, step, tab, now, repository, edited, pending, held);
   return {
     request,
     other: request === null ? otherConversationOf(task, step, tab, now) : null,

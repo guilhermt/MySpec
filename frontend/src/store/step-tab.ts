@@ -57,7 +57,8 @@ export function firstPRTab(task: TaskSummary, pr: PullRequest): StepTab {
     return implementer !== null ? "implementer" : "reviewer";
   }
   const status = asPRStatus(pr.status);
-  return pr.implementer !== null && (status === "addressing_review" || status === "committing")
+  return pr.implementer !== null &&
+    (status === "addressing_review" || status === "waiting_review" || status === "committing")
     ? "implementer"
     : "reviewer";
 }

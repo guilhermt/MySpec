@@ -263,6 +263,18 @@ describe("the line 2 of a task with a situation", () => {
       "PR blocked · 7/7",
     ],
     [
+      "a PR whose worktree couldn't receive the commits of the review",
+      { kind: "pr_blocked", group: "error", place: PR_PLACE },
+      {
+        pr: makePullRequest({
+          status: "blocked",
+          block: { reason: "receive_failed", detail: "" },
+        }),
+      },
+      "PR blocked · receive failed · 7/7",
+      "PR blocked · 7/7",
+    ],
+    [
       "a draft",
       { kind: "draft", place: PR_PLACE },
       {},
@@ -888,6 +900,21 @@ describe("the line of an item without a situation", () => {
       "word",
     ],
     [
+      "a PR waiting for the review of the review center, not in the state",
+      taskWith({
+        stage: "pr",
+        pr: makePullRequest({
+          status: "waiting_review",
+          prNumber: 7,
+          independentReview: { id: "review-9", number: 7, working: true },
+        }),
+      }),
+      "app",
+      "Waiting for the review of #7",
+      "Waiting for #7",
+      null,
+    ],
+    [
       "a task the app closes",
       taskWith({ stage: "pr", pr: makePullRequest({ status: "closing", prNumber: 7 }) }),
       "app",
@@ -917,6 +944,23 @@ describe("the line of an item without a situation", () => {
 
     expect(row).toMatchObject({ tone, waiting: false, line2: { long, short } });
     expect(row.clock?.kind ?? null).toBe(clock);
+  });
+
+  it("names the review of the review center a PR waits for as the Reviews view does", () => {
+    const review = makeReviewSummary({ id: "review-1", repository: "dev/web", number: 7 });
+    const task = taskWith({
+      stage: "pr",
+      pr: makePullRequest({
+        status: "waiting_review",
+        prNumber: 7,
+        independentReview: { id: "review-1", number: 7, working: true },
+      }),
+    });
+
+    expect(taskRow(makeState({ reviews: [review] }), task, NOW).line2).toEqual({
+      long: "Waiting for the review of web#7",
+      short: "Waiting for web#7",
+    });
   });
 
   it("shimmers the line of a PR until a reading of GitHub lists a check, and only then", () => {

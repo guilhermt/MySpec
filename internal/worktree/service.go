@@ -418,8 +418,9 @@ func (s *Service) Push(ctx context.Context, wt Worktree, branch string) error {
 }
 
 // Pushed reports whether the remote has the commit the worktree is at, as
-// origin/branch last said: false when HEAD is empty or the remote lacks the
-// branch. It asks no network.
+// origin/branch last said: the head is origin/branch or one of its ancestors,
+// so a head behind commits pushed from elsewhere is pushed too. False when
+// HEAD is empty or the remote lacks the branch. It asks no network.
 func (s *Service) Pushed(ctx context.Context, wt Worktree, branch string) (bool, error) {
 	unlock := s.lockRepo(wt.RepoPath)
 	defer unlock()
@@ -436,8 +437,52 @@ func (s *Service) Pushed(ctx context.Context, wt Worktree, branch string) (bool,
 		if err != nil {
 			return false, err
 		}
-		return remote != "" && remote == status.Head, nil
+		if remote == "" {
+			return false, nil
+		}
+		if remote == status.Head {
+			return true, nil
+		}
+		return s.git.IsAncestor(ctx, wt.Path, status.Head, remote)
 	})
+}
+
+// Receive brings into the branch of a worktree the commits origin/branch has
+// that it lacks, such as the ones the review of the review center pushed from
+// another worktree of the same clone: a fast-forward only, without the
+// network. It does nothing when origin lacks the branch, is at the head, is
+// behind it or has diverged from it, and reports whether the branch moved.
+func (s *Service) Receive(ctx context.Context, wt Worktree, branch string) (bool, error) {
+	unlock := s.lockRepo(wt.RepoPath)
+	defer unlock()
+
+	status, err := ask(ctx, CommandTimeout, func(ctx context.Context) (git.Status, error) {
+		return s.git.Status(ctx, wt.Path)
+	})
+	if err != nil {
+		return false, err
+	}
+	remoteHead, err := ask(ctx, CommandTimeout, func(ctx context.Context) (string, error) {
+		return s.git.RemoteHead(ctx, wt.Path, branch)
+	})
+	if err != nil || remoteHead == "" || remoteHead == status.Head {
+		return false, err
+	}
+	behind, err := ask(ctx, CommandTimeout, func(ctx context.Context) (bool, error) {
+		return s.git.IsAncestor(ctx, wt.Path, status.Head, remoteHead)
+	})
+	if err != nil || !behind {
+		return false, err
+	}
+
+	if err = do(ctx, CommandTimeout, func(ctx context.Context) error {
+		return s.git.MergeFastForward(ctx, wt.Path, remote+"/"+branch)
+	}); err != nil {
+		return false, fmt.Errorf("%w: %w", ErrReceiveFailed, err)
+	}
+
+	s.log.Info("worktree received", "item", wt.TaskID, "path", wt.Path, "head", remoteHead)
+	return true, nil
 }
 
 // Merging reports whether a merge is under way in the worktree.

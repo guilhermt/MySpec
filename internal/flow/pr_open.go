@@ -362,6 +362,94 @@ func (s *Service) pushed(ctx context.Context, wt worktree.Worktree, ref string) 
 	return ok
 }
 
+// receive brings into the worktree of a task the commits that went up to its
+// pull request from outside the task, such as the fixes of the review of the
+// review center: a fast-forward to origin, without the network. A branch git
+// won't move blocks the stage. It reports whether the branch moved and whether
+// the worktree may go on.
+func (s *Service) receive(
+	ctx context.Context, t task.Task, wt worktree.Worktree, run task.PRRun,
+) (moved, ok bool) {
+	moved, err := s.worktrees.Receive(ctx, wt, cmp.Or(run.PR.Head, wt.Branch))
+	if err != nil {
+		if ctx.Err() == nil {
+			s.blockPR(t.ID, task.PRBlockReceiveFailed, gitSaid(err))
+		}
+		return false, false
+	}
+	if moved {
+		s.log.Info("pull request received", "task", t.ID, "head", s.headOf(ctx, wt))
+	}
+	return moved, true
+}
+
+// receiveForCode receives the commits of the pull request before the task
+// works on the code of its branch. The head received is the commit covered
+// from then on, so that the commit the work ends with, or its absence, is
+// measured from where the implementer starts. It answers with the run as
+// recorded, and ErrReceiveFailed once the stage is blocked.
+func (s *Service) receiveForCode(ctx context.Context, t task.Task, run task.PRRun) (task.PRRun, error) {
+	wt, ok := s.worktrees.Get(t.ID)
+	if !ok {
+		return run, nil
+	}
+	moved, ok := s.receive(ctx, t, wt, run)
+	if !ok {
+		return run, ErrReceiveFailed
+	}
+	if !moved {
+		return run, nil
+	}
+	return s.coverReceived(ctx, t, wt, run)
+}
+
+// coverReceived records the head the worktree received as the commit the last
+// pass covered.
+func (s *Service) coverReceived(
+	ctx context.Context, t task.Task, wt worktree.Worktree, run task.PRRun,
+) (task.PRRun, error) {
+	head := s.headOf(ctx, wt)
+	if head == "" {
+		return run, nil
+	}
+	return s.tasks.SetPRReviewed(ctx, t.ID, head, run.ReportedPass)
+}
+
+// receiveWork tries again the receiving that blocked the PR stage of a task,
+// and evaluates the task once the commits are in. A pass that was due before
+// the receiving is still due; otherwise the head received is covered. It runs
+// on the goroutine of the stage; a receiving that fails again blocks the stage
+// again.
+func (s *Service) receiveWork(ctx context.Context, id string) {
+	t, ok := s.prTask(ctx, id)
+	if !ok {
+		return
+	}
+	wt, ok := s.worktrees.Get(id)
+	if !ok {
+		s.blockPR(id, task.PRBlockNoWorktree, noWorktreeDetail)
+		return
+	}
+	run, ok := s.tasks.PRRun(id)
+	if !ok {
+		return
+	}
+	covered := run.ReviewedCommit != "" && s.headOf(ctx, wt) == run.ReviewedCommit
+	moved, ok := s.receive(ctx, t, wt, run)
+	if !ok {
+		return
+	}
+	if moved && covered {
+		// The branch was on the commit the last pass covered: the commits
+		// received are covered as at the start of the work on the code, and a
+		// decision still open stays the user's.
+		if _, err := s.coverReceived(ctx, t, wt, run); err != nil {
+			s.log.Error("record reviewed pull request failed", "task", id, "error", err)
+		}
+	}
+	s.Check(id)
+}
+
 // pushAllowed says whether the app may push the commit of a task now. It may
 // not push one the remote refused until the user asks for it to be checked
 // again; letting it push spends that request.

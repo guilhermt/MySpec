@@ -509,7 +509,7 @@ func TestReviewingAgainStartsAPassOverTheSamePullRequest(t *testing.T) {
 	f.sessions.goIdle("task-1")
 	before := f.tasks.inspectCount()
 	f.service.Check("task-1")
-	f.waitEvaluations(t, before+1)
+	f.waitEvaluated(t, "task-1", before)
 	if run, _ := f.tasks.prRun("task-1"); run.Status != task.PRReviewing {
 		t.Errorf("status = %q, want reviewing until the report of the new pass is in", run.Status)
 	}

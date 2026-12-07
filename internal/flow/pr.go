@@ -39,6 +39,7 @@ const (
 	PRReviewing        PRStatus = "reviewing"         // the agent is reviewing
 	PRAddressingReview PRStatus = "addressing_review" // the implementer works on findings: the approved ones, or a report of the agent review
 	PRWaitingChecks    PRStatus = "waiting_checks"    // the pass waits for the checks of the head to finish
+	PRWaitingReview    PRStatus = "waiting_review"    // agent mode: the loop waits for the review of the review center that works on the code of the pull request
 	PRAwaitingDecision PRStatus = "awaiting_decision" // a report with changes, nothing changed yet
 	PRInReview         PRStatus = "in_review"         // the applied changes are being reviewed
 	PRReadyToApprove   PRStatus = "ready_to_approve"
@@ -106,6 +107,18 @@ type PullRequest struct {
 	Fixer      session.Summary
 	// FixerStarted says the implementer has a conversation, open or closed.
 	FixerStarted bool
+
+	// IndependentReview is the active review of the pull request in the review
+	// center; nil when it has none.
+	IndependentReview *IndependentReview
+}
+
+// IndependentReview is the review of the pull request of a task that runs in
+// the review center, on its own.
+type IndependentReview struct {
+	ID      string
+	Number  int  // the pull request
+	Working bool // between Apply approved and the push of its commit
 }
 
 // noWorktreeDetail is what blocks a task whose worktree the app no longer
@@ -183,6 +196,10 @@ func (s *Service) prState(t task.Task, run task.PRRun, art task.PRArtifacts) Pul
 	pr.FixerStarted = slices.ContainsFunc(s.sessions.Conversations(t.ID), func(c session.Conversation) bool {
 		return c.Stage == session.PRFixStage
 	})
+	ir, found := s.independentReview(t, run)
+	if found {
+		pr.IndependentReview = &ir
+	}
 	facts := prFacts{
 		idle:      pr.Session.Idle && pr.SessionStage != "",
 		paused:    pausedAtRest(pr.Session) && pr.SessionStage != "",
@@ -192,6 +209,7 @@ func (s *Service) prState(t task.Task, run task.PRRun, art task.PRArtifacts) Pul
 		fixerBusy: fixerWorking(fixer, fixerOpen),
 		headMoved: read && snap.Head != "" && snap.Head != run.ReviewedCommit,
 	}
+	facts.heldByReview = found && ir.Working && facts.agent
 	// A divergence shows once the session of the stage rests: one that works
 	// still has the floor.
 	facts.diverged = pr.Divergence != nil && (facts.idle || facts.paused || pr.SessionStage == "")
@@ -246,6 +264,9 @@ type prFacts struct {
 	agent     bool         // the agent reviews the pull request
 	fixerBusy bool         // the implementer is open and not at rest
 	headMoved bool         // the branch is on a commit no report covered
+	// heldByReview: agent mode, the independent review works on the code, and
+	// the loop waits for it.
+	heldByReview bool
 }
 
 // prStatus turns what the app recorded, the artifacts on disk, what else it
@@ -341,8 +362,14 @@ func reviewingStatus(
 		// The reviewer works: on the report of the pass, or on its rewrite.
 		return PRReviewing
 	case facts.agent && pass.Clean && changed && !facts.headMoved:
+		if facts.heldByReview {
+			return PRWaitingReview
+		}
 		return PRCommitting // transient: the evaluation that follows has the changes committed
 	case facts.agent:
+		if facts.heldByReview {
+			return PRWaitingReview
+		}
 		// Transient: the evaluation that follows hands the report over, falls back,
 		// asks the pass after a commit, or ends the review.
 		return PRReviewing
@@ -832,7 +859,8 @@ func (s *Service) evaluateReview(ctx context.Context, t task.Task, run task.PRRu
 	if !ok {
 		return
 	}
-	if run.PR.Number > 0 && !s.pushed(ctx, wt, cmp.Or(run.PR.Head, wt.Branch)) && s.pushAllowed(ctx, t.ID, wt) {
+	if run.PR.Number > 0 && !s.pushed(ctx, wt, cmp.Or(run.PR.Head, wt.Branch)) && !s.reviewWorking(t, run) &&
+		s.pushAllowed(ctx, t.ID, wt) {
 		// The commit of the task is not on the pull request yet: the app pushes it.
 		if _, err := s.tasks.SetPRRun(ctx, t.ID, task.PRPushing, nil); err != nil {
 			s.log.Error("record pushing pull request failed", "task", t.ID, "error", err)
@@ -952,6 +980,9 @@ func (s *Service) reopenReviewer(ctx context.Context, t task.Task, wt worktree.W
 // one that follows a review undone: it waits for the checks, and then starts
 // the conversation of the reviewer, or asks the one that exists.
 func (s *Service) firstPass(ctx context.Context, t task.Task, wt worktree.Worktree, run task.PRRun, exists bool) {
+	if _, ok := s.receive(ctx, t, wt, run); !ok {
+		return
+	}
 	checks := s.takeChecks(t.ID)
 	if checks == nil {
 		// A wait that could not be recorded is begun again by the evaluation
@@ -981,6 +1012,14 @@ func (s *Service) passDue(ctx context.Context, t task.Task, wt worktree.Worktree
 		// Any other divergence, such as a rejected push, leaves the head off the
 		// remote: neither the checks nor a pass are read of it.
 		return
+	}
+	// The pass covers the commits the review of the review center pushed too.
+	moved, ok := s.receive(ctx, t, wt, run)
+	if !ok {
+		return
+	}
+	if moved {
+		head = s.headOf(ctx, wt)
 	}
 	checks := s.takeChecks(t.ID)
 	if checks == nil {
@@ -1510,6 +1549,12 @@ var (
 	ErrPRNotBlocked  = errors.New("flow: the pull request stage is not blocked")
 	ErrNotClosable   = errors.New("flow: task is not waiting to be closed")
 	ErrPRNotMerged   = errors.New("flow: the pull request has not been merged")
+	// ErrReviewWorking: the review of the review center works on the code of
+	// the same branch, from Apply approved to the push of its commit.
+	ErrReviewWorking = errors.New("flow: the review of the pull request in the review center is working on its code")
+	// ErrReceiveFailed: the worktree of the task couldn't fast-forward to the
+	// commits pushed to its pull request from outside the task.
+	ErrReceiveFailed = errors.New("flow: the worktree couldn't receive the commits pushed to the pull request")
 )
 
 // prOf is the task a user operation acts on with the run of its PR stage. The
@@ -1622,10 +1667,16 @@ func (s *Service) ApprovePR(ctx context.Context, id string) error {
 	if err = s.fixerAtRest(ctx, id); err != nil {
 		return fmt.Errorf("approve the review of task %s: %w", id, err)
 	}
+	if s.reviewWorking(t, run) {
+		return fmt.Errorf("approve the review of task %s: %w", id, ErrReviewWorking)
+	}
 
 	message, err := s.renderPrompt(prompts.StageCommit, commitVars(t))
 	if err != nil {
 		return err
+	}
+	if run, err = s.receiveForCode(ctx, t, run); err != nil {
+		return fmt.Errorf("approve the review of task %s: %w", id, err)
 	}
 	if _, err := s.tasks.SetPRRun(ctx, id, task.PRCommitting, nil); err != nil {
 		return err
@@ -1807,6 +1858,16 @@ func (s *Service) RetryPR(ctx context.Context, id string) error {
 	}
 	// What failed is what is repeated: the opening, with the draft the user
 	// approved, or the whole preparation of the stage.
+	if run.Block != nil && run.Block.Reason == task.PRBlockReceiveFailed && run.PR.Number > 0 {
+		// The worktree did not take the commits of the pull request: only the
+		// receiving is repeated, and the review goes on from where it was.
+		if _, err := s.tasks.SetPRRun(ctx, id, task.PRReviewing, nil); err != nil {
+			return err
+		}
+		s.log.Info("pull request retried", "task", id)
+		s.spawnPRWork(id, s.receiveWork)
+		return nil
+	}
 	if run.Block != nil && run.Block.Reason == task.PRBlockPushFailed && run.PR.Number > 0 {
 		// The commit of the review did not go up: only the push is repeated.
 		if _, err := s.tasks.SetPRRun(ctx, id, task.PRPushing, nil); err != nil {
