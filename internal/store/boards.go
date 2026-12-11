@@ -232,15 +232,11 @@ func applyLinks(ctx context.Context, tx *sql.Tx, boardID string, links []board.L
 	const forget = `DELETE FROM deploy_repositories WHERE repository_id = ? AND board_id <> ?`
 	const link = `UPDATE repositories SET board_id = ? WHERE id = ?`
 	const path = `UPDATE repositories SET path = ? WHERE id = ? AND path = ''`
-	const insert = `INSERT INTO repositories (` + repositoryColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?)`
 
 	for _, l := range links {
 		if l.RepositoryID == "" {
-			// A repository the board registers starts without review instructions.
-			_, err := tx.ExecContext(ctx, insert,
-				l.NewID, l.Owner, l.Name, l.Path, boardID, "", formatTime(l.CreatedAt))
-			if err != nil {
-				return fmt.Errorf("insert repository %s/%s of board %s: %w", l.Owner, l.Name, boardID, err)
+			if err := insertRepository(ctx, tx, l, boardID); err != nil {
+				return err
 			}
 			continue
 		}
@@ -257,6 +253,19 @@ func applyLinks(ctx context.Context, tx *sql.Tx, boardID string, links []board.L
 		if _, err := tx.ExecContext(ctx, path, l.Path, l.RepositoryID); err != nil {
 			return fmt.Errorf("set clone of repository %s: %w", l.RepositoryID, err)
 		}
+	}
+	return nil
+}
+
+// insertRepository registers the new repository of link. A repository starts
+// without review instructions. boardID "" leaves it without a board.
+func insertRepository(ctx context.Context, tx *sql.Tx, l board.Link, boardID string) error {
+	const stmt = `INSERT INTO repositories (` + repositoryColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?)`
+
+	_, err := tx.ExecContext(ctx, stmt,
+		l.NewID, l.Owner, l.Name, l.Path, nullString(boardID), "", formatTime(l.CreatedAt))
+	if err != nil {
+		return fmt.Errorf("insert repository %s/%s: %w", l.Owner, l.Name, err)
 	}
 	return nil
 }
