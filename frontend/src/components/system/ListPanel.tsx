@@ -17,7 +17,8 @@ export interface ListPanelProps {
   label: string;
   number: string;
   repository: string;
-  url: string;
+  /** url is the page of the item on GitHub; without it, the panel has no Open on GitHub. */
+  url?: string | undefined;
   onOpenExternal: (url: string) => void;
   onClose: () => void;
   /** scrollKey resets the body's scroll to the top when it changes: another card. */
@@ -68,20 +69,22 @@ export function ListPanel({
           {` · ${repository}`}
         </span>
         {/* The button is named for the card and the tooltip says the way, so it is a Button, not an IconButton. */}
-        <Tooltip
-          content="Open on GitHub"
-          {...(openShortcut !== undefined ? { shortcut: openShortcut } : {})}
-        >
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={`Open ${number} on GitHub`}
-            className="w-(--size-control-sm) px-0"
-            onClick={() => onOpenExternal(url)}
+        {url !== undefined && url !== "" && (
+          <Tooltip
+            content="Open on GitHub"
+            {...(openShortcut !== undefined ? { shortcut: openShortcut } : {})}
           >
-            <Icon icon={ICONS.external} />
-          </Button>
-        </Tooltip>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`Open ${number} on GitHub`}
+              className="w-(--size-control-sm) px-0"
+              onClick={() => onOpenExternal(url)}
+            >
+              <Icon icon={ICONS.external} />
+            </Button>
+          </Tooltip>
+        )}
         <IconButton icon={ICONS.close} label="Close" shortcut="Esc" size="sm" onClick={onClose} />
       </div>
       <ScrollArea

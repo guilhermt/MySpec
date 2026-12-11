@@ -1,6 +1,7 @@
 import type { KeyNoticeText } from "@/components/system/KeyNotice";
 import { type RowTone, taskRow, waitSuffix } from "@/features/sidebar/sidebar-tree";
 import { referenceOf } from "@/features/task/card-panel";
+import { isBoardRead, isLocalBoard } from "@/lib/boards";
 import { displayPath } from "@/lib/paths";
 import { findRepository } from "@/lib/repositories";
 import type { Board, BoardCard, CardDependency, DiscussionSummary, State } from "@/lib/wails";
@@ -355,8 +356,8 @@ export function unsatisfied(card: BoardCard): CardDependency[] {
  * isCheckable tells whether a card can go into a discussion: it has a
  * repository, and that repository is one the board manages.
  */
-export function isCheckable(card: BoardCard, app: State | null, boardId: string): boolean {
-  return card.repositoryId !== "" && findRepository(app, card.repositoryId)?.boardId === boardId;
+export function isCheckable(card: BoardCard, board: Pick<Board, "repositoryIds">): boolean {
+  return card.repositoryId !== "" && (board.repositoryIds ?? []).includes(card.repositoryId);
 }
 
 /** startable tells whether S acts on a card: Start task, Clone and continue or Add to board. */
@@ -561,7 +562,7 @@ export function cardRowModel(card: BoardCard, ctx: RowContext): CardRowModel {
     dependency,
     task,
     canStart: startable(card),
-    canDiscuss: isCheckable(card, ctx.app, ctx.board.id),
+    canDiscuss: isCheckable(card, ctx.board),
     label,
   };
 }
@@ -593,6 +594,10 @@ export function startNotice(
     }
     case "closed":
       return { title, reason: "The issue is closed." };
+    case "done":
+      return { title, reason: "the card is done." };
+    case "epic":
+      return { title, reason: "an epic isn't implemented itself." };
     case "other_board":
       return { title, reason: `${card.repository} belongs to the board ${card.otherBoard}.` };
     case "clone_missing": {
@@ -615,8 +620,7 @@ function outOfBoardNotice(card: BoardCard): KeyNoticeText {
 /** discussNotice is why D does nothing, null when it acts: on the selection, or on the card. */
 export function discussNotice(
   card: BoardCard | null,
-  app: State,
-  boardId: string,
+  board: Pick<Board, "repositoryIds">,
   opts: { outOfReading: boolean; selecting: boolean; selected: number },
 ): KeyNoticeText | null {
   if (opts.selecting) {
@@ -630,17 +634,20 @@ export function discussNotice(
   if (opts.outOfReading) {
     return { title: `#${card.number} can't go into a discussion`, reason: NOT_IN_READING };
   }
-  return isCheckable(card, app, boardId) ? null : outOfBoardNotice(card);
+  return isCheckable(card, board) ? null : outOfBoardNotice(card);
 }
 
 /** selectNotice is why Space does not select a card, null when it does. */
-export function selectNotice(card: BoardCard, app: State, boardId: string): KeyNoticeText | null {
-  return isCheckable(card, app, boardId) ? null : outOfBoardNotice(card);
+export function selectNotice(
+  card: BoardCard,
+  board: Pick<Board, "repositoryIds">,
+): KeyNoticeText | null {
+  return isCheckable(card, board) ? null : outOfBoardNotice(card);
 }
 
 /** newDiscussionNotice is why N does nothing, null when it acts. */
-export function newDiscussionNotice(board: Board): KeyNoticeText | null {
-  return board.readAt === ""
+export function newDiscussionNotice(board: Pick<Board, "kind" | "readAt">): KeyNoticeText | null {
+  return !isBoardRead(board)
     ? { title: "No discussion yet", reason: "The board hasn't been read yet." }
     : null;
 }
@@ -658,7 +665,7 @@ export type ReadingView =
  * failure, and a board never read is a skeleton until it fails.
  */
 export function readingView(board: Board, filtered: readonly BoardCard[]): ReadingView {
-  if (board.readAt === "") {
+  if (!isBoardRead(board)) {
     return board.failure !== null && !board.reading
       ? { kind: "never-read-failed" }
       : { kind: "skeleton" };
@@ -671,5 +678,5 @@ export function readingView(board: Board, filtered: readonly BoardCard[]): Readi
 
 /** showsFailureStrip tells whether the strip of the failure shows above the list: a stored reading and a failure. */
 export function showsFailureStrip(board: Board): boolean {
-  return board.readAt !== "" && board.failure !== null;
+  return !isLocalBoard(board) && board.readAt !== "" && board.failure !== null;
 }

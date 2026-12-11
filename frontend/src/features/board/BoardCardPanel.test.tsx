@@ -51,6 +51,7 @@ function Harness({
       onClose={vi.fn()}
       onOpenCard={onOpenCard ?? vi.fn()}
       onDiscuss={onDiscuss ?? vi.fn()}
+      onDeleted={vi.fn()}
     />
   );
 }

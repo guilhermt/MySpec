@@ -5,8 +5,15 @@ import { EMPTY_FILTERS } from "@/features/board/board-view";
 import { boardViewKey } from "@/lib/ui-storage";
 import { api, type Board, type State } from "@/lib/wails";
 import { useAppStore } from "@/store/app-store";
+import { boardScene, NOTES_ID } from "@/test/board-scenes";
 import { renderWithStore } from "@/test/render";
-import { makeBoard, makeBoardCard, makeRepository, makeState } from "@/test/wails-mock";
+import {
+  makeBoard,
+  makeBoardCard,
+  makeLocalBoard,
+  makeRepository,
+  makeState,
+} from "@/test/wails-mock";
 
 /** SKELETON_BARS is how many bars the skeleton of a board never read has. */
 const SKELETON_BARS = 4;
@@ -424,5 +431,123 @@ describe("BoardView", () => {
       expect(stripOf("GitHub limits.")).toHaveTextContent("Reading…");
       expect(screen.getByRole("treeitem", { name: /#12/ })).toBeInTheDocument();
     });
+  });
+});
+
+describe("BoardView of a local board", () => {
+  const NOTE = makeBoardCard({
+    key: "local-board-1#4",
+    repository: "dev/web",
+    number: 4,
+    title: "Write the notes",
+    url: "",
+    action: "start",
+  });
+  const KEPT = makeBoardCard({
+    key: "local-board-1#5",
+    repository: "dev/web",
+    number: 5,
+    title: "Keep the notes",
+    url: "",
+    action: "start",
+    deleteBlocked: "#5 has a task.",
+  });
+
+  function localView(board: Partial<Board> = {}) {
+    return renderWithStore(<BoardView boardId="local-board-1" />, {
+      state: makeState({
+        repositories: [makeRepository({ boardId: "", localBoardIds: ["Notes"] })],
+        boards: [makeLocalBoard({ repositoryIds: ["repo-1"], cards: [NOTE, KEPT], ...board })],
+      }),
+      ui: { location: { kind: "board", id: "local-board-1" } },
+    });
+  }
+
+  it("does not read the board as it opens", () => {
+    localView();
+
+    expect(api.refreshBoard).not.toHaveBeenCalled();
+  });
+
+  it("has no reading age, no Refresh and no way to GitHub", async () => {
+    const { user } = localView();
+
+    expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    expect(await screen.findByRole("menuitem", { name: /^Select cards to discuss/ })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Open on GitHub" })).not.toBeInTheDocument();
+  });
+
+  it("starts a discussion at once: a local board is never unread", () => {
+    localView();
+
+    expect(screen.getByRole("button", { name: "New discussion" })).toBeEnabled();
+  });
+
+  it("filters by repository and status only", () => {
+    localView();
+
+    expect(screen.queryByRole("button", { name: "Assigned to me" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tree", { name: "Cards of Notes, by status" })).toBeInTheDocument();
+  });
+
+  it("says where the first card comes from when the board is empty", () => {
+    localView({ cards: [] });
+
+    expect(screen.getByText("This board has no cards yet.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Cards come from discussions: start one to write the first."),
+    ).toBeInTheDocument();
+  });
+
+  it("opens a card with no way to GitHub, and deletes it from the panel", async () => {
+    const { user } = localView();
+
+    await user.click(screen.getByRole("treeitem", { name: /^#4 / }));
+    const panel = await screen.findByRole("complementary", { name: "Card #4" });
+
+    expect(within(panel).queryByRole("button", { name: /on GitHub/ })).not.toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Delete card…" }));
+    await user.click(await screen.findByRole("button", { name: "Delete card" }));
+
+    expect(api.deleteCard).toHaveBeenCalledWith("local-board-1", 4);
+    await waitFor(() =>
+      expect(screen.queryByRole("complementary", { name: "Card #4" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("dashes Delete card… with its reason when the card isn't empty", async () => {
+    const { user } = localView();
+
+    await user.click(screen.getByRole("treeitem", { name: /^#5 / }));
+    const panel = await screen.findByRole("complementary", { name: "Card #5" });
+    const button = within(panel).getByRole("button", { name: "Delete card…" });
+
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    await user.click(button);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("the scenes of a local board", () => {
+  const draw = (name: "local" | "local-empty") =>
+    renderWithStore(<BoardView boardId={NOTES_ID} />, {
+      state: boardScene(name).state,
+      ui: { location: { kind: "board", id: NOTES_ID } },
+    });
+
+  it("has cards in every section, the one that is done folded", () => {
+    draw("local");
+
+    const tree = screen.getByRole("tree", { name: "Cards of Launch notes, by status" });
+    expect(within(tree).getByRole("treeitem", { name: /^#1 / })).toBeInTheDocument();
+    expect(within(tree).getByRole("treeitem", { name: /^#3 / })).toBeInTheDocument();
+    expect(within(tree).getByRole("treeitem", { name: /^Done, 1 card/ })).toBeInTheDocument();
+  });
+
+  it("has no cards yet", () => {
+    draw("local-empty");
+
+    expect(screen.getByText("This board has no cards yet.")).toBeInTheDocument();
   });
 });

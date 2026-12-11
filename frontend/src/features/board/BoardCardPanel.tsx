@@ -13,6 +13,7 @@ import { cardPanelModel, outOfReadingText } from "@/features/board/card-panel";
 import type { StartCard } from "@/features/board/useStartCard";
 import { Markdown } from "@/features/chat/Markdown";
 import { taskRow } from "@/features/sidebar/sidebar-tree";
+import { isLocalBoard } from "@/lib/boards";
 import type { Board, BoardCard, TaskSummary } from "@/lib/wails";
 import { openExternal } from "@/store/actions";
 import { useAppStore, useRepository } from "@/store/app-store";
@@ -29,6 +30,8 @@ export interface BoardCardPanelProps {
   onOpenCard: (key: string) => void;
   /** onDiscuss opens a discussion of this card alone. */
   onDiscuss: () => void;
+  /** onDeleted runs once the card of a local board is deleted, and the dialog is closing. */
+  onDeleted: () => void;
   /** panelRef is the panel, which the board reads to tell whether the focus is inside it. */
   panelRef?: Ref<HTMLElement>;
 }
@@ -60,6 +63,7 @@ export function BoardCardPanel({
   onClose,
   onOpenCard,
   onDiscuss,
+  onDeleted,
   panelRef,
 }: BoardCardPanelProps) {
   const app = useAppStore((state) => state.app);
@@ -70,6 +74,7 @@ export function BoardCardPanel({
   const pendingStart = useAppStore((state) => state.pendingStart);
   const repository = useRepository(card.repositoryId);
   const children = useMemo(() => epicChildren(board.cards ?? []), [board.cards]);
+  const local = isLocalBoard(board);
   // Add to board, once done, leaves the focus on the primary the reading brings for the card.
   const focusAfterAdd = useRef(false);
 
@@ -108,7 +113,7 @@ export function BoardCardPanel({
       label={`Card #${card.number}`}
       number={model.head.number}
       repository={model.head.repository}
-      url={card.url}
+      {...(local ? {} : { url: card.url })}
       onOpenExternal={(url) => void openExternal(url)}
       onClose={onClose}
       scrollKey={card.key}
@@ -143,6 +148,7 @@ export function BoardCardPanel({
             focusAfterAdd.current = true;
           }}
           onDiscuss={onDiscuss}
+          onDeleted={onDeleted}
         />
         {model.dependencies.map((dependency) => (
           <DependencyNotice key={dependency.key} model={dependency} outlined />
@@ -200,7 +206,11 @@ export function BoardCardPanel({
           ) : (
             <Markdown
               className="card-body ui-headings"
-              images={{ kind: "card", issue: model.issue }}
+              images={
+                local
+                  ? { kind: "local-card", boardId: board.id }
+                  : { kind: "card", issue: model.issue }
+              }
             >
               {model.body}
             </Markdown>

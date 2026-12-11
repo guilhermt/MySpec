@@ -12,6 +12,7 @@ import {
   filtersActive,
   NO_STATUS,
 } from "@/features/board/board-view";
+import { isLocalBoard } from "@/lib/boards";
 import { findRepository } from "@/lib/repositories";
 import type { Board } from "@/lib/wails";
 import { useAppStore } from "@/store/app-store";
@@ -40,6 +41,7 @@ export function BoardFilterBar({
   barRef,
 }: BoardFilterBarProps) {
   const app = useAppStore((state) => state.app);
+  const local = isLocalBoard(board);
   const set = (change: Partial<BoardFilters>) => onChange({ ...filters, ...change });
 
   const groups: FilterGroup[] = [
@@ -52,14 +54,18 @@ export function BoardFilterBar({
           : [{ value: id, label: repository.fullName, checked: filters.repository === id }];
       }),
     },
-    {
-      label: "Assignee",
-      items: assigneesOf(board).map((login) => ({
-        value: login,
-        label: login === board.viewer ? `${login} · you` : login,
-        checked: filters.assignee === login,
-      })),
-    },
+    ...(local
+      ? []
+      : [
+          {
+            label: "Assignee",
+            items: assigneesOf(board).map((login) => ({
+              value: login,
+              label: login === board.viewer ? `${login} · you` : login,
+              checked: filters.assignee === login,
+            })),
+          },
+        ]),
     ...(board.hasStatus
       ? [
           {
@@ -128,7 +134,7 @@ export function BoardFilterBar({
         onArrowDown={onSearchDown}
         className="w-[calc(var(--space-16)*4)] min-w-[calc(var(--space-16)*3)] shrink @max-[620px]/list:w-[calc(var(--space-16)*3)]"
       />
-      {board.viewer === "" ? (
+      {local ? null : board.viewer === "" ? (
         mine
       ) : (
         <Tooltip content={`Only the cards assigned to ${board.viewer}`}>{mine}</Tooltip>
@@ -141,7 +147,7 @@ export function BoardFilterBar({
         </div>
       )}
       <FilterMenu
-        tooltip="Repository, assignee, status"
+        tooltip={local ? "Repository, status" : "Repository, assignee, status"}
         groups={groups}
         onPick={pick}
         active={chips.length}

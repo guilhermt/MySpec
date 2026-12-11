@@ -37,6 +37,7 @@ import {
 import { CardTree, type CardTreeHandle } from "@/features/board/CardTree";
 import { useBoardViewMemory } from "@/features/board/useBoardViewMemory";
 import { useStartCard } from "@/features/board/useStartCard";
+import { isBoardRead, isLocalBoard } from "@/lib/boards";
 import { FLASH_MS } from "@/lib/situations";
 import { cn } from "@/lib/utils";
 import type { Board, BoardCard } from "@/lib/wails";
@@ -59,10 +60,14 @@ export interface BoardViewProps {
 export function BoardView({ boardId }: BoardViewProps) {
   const board = useBoard(boardId);
 
-  // Opening a board reads it again; the stored reading shows meanwhile.
+  const local = board !== null && isLocalBoard(board);
+  // Opening a board of GitHub reads it again; the stored reading shows meanwhile. A local board is
+  // always as it is.
   useEffect(() => {
-    void refreshBoard(boardId);
-  }, [boardId]);
+    if (!local) {
+      void refreshBoard(boardId);
+    }
+  }, [boardId, local]);
 
   if (board === null) {
     return <section className="min-h-0 flex-1" />;
@@ -166,7 +171,7 @@ function BoardScreen({ board }: { board: Board }) {
     return (card: BoardCard) => cardRowModel(card, ctx);
   }, [app, board, now, children, cloneKey, cloneState]);
 
-  const checkable = (card: BoardCard) => isCheckable(card, app, board.id);
+  const checkable = (card: BoardCard) => isCheckable(card, board);
   const setFilters = (filters: BoardFilters) => setMemory((current) => ({ ...current, filters }));
   const toggleSection = (id: string) =>
     setMemory((current) => ({
@@ -199,6 +204,17 @@ function BoardScreen({ board }: { board: Board }) {
     if (inPanel) {
       focusRow(openKey);
     }
+  };
+  // afterDelete closes the panel of a card deleted from the board and puts the focus on the row that
+  // follows it, or the one before when it was the last.
+  const afterDelete = (key: string) => {
+    const index = rows.findIndex((row) => row.kind === "card" && row.card.key === key);
+    const near = [...rows.slice(index + 1), ...rows.slice(0, Math.max(index, 0)).reverse()].find(
+      (row) => row.kind === "card",
+    );
+    setOpenKey(null);
+    setOpenCard(null);
+    requestAnimationFrame(() => focusRow(near?.kind === "card" ? near.card.key : null));
   };
   // revealCard opens a card of the reading in the panel with its section expanded; the focus goes to
   // its row once it is drawn, or, with fromRequest, to the panel when a filter hides the row.
@@ -260,7 +276,7 @@ function BoardScreen({ board }: { board: Board }) {
     requestAnimationFrame(() => focusRow(null));
   };
   const toggleChecked = (card: BoardCard, anchor: Element | null) => {
-    const text = app === null ? null : selectNotice(card, app, board.id);
+    const text = selectNotice(card, board);
     if (text !== null) {
       notice.show(anchor ?? treeRef.current ?? document.body, text);
       return;
@@ -348,7 +364,7 @@ function BoardScreen({ board }: { board: Board }) {
       event.preventDefault();
       const outOfReadingCard =
         rowCard === undefined && panelCard !== null && !cardKeys.has(panelCard.key);
-      const text = discussNotice(card, app, board.id, {
+      const text = discussNotice(card, board, {
         outOfReading: outOfReadingCard,
         selecting,
         selected: checked.length,
@@ -378,7 +394,7 @@ function BoardScreen({ board }: { board: Board }) {
       if (selecting) {
         toggleChecked(rowCard, rowElement);
       } else {
-        const text = selectNotice(rowCard, app, board.id);
+        const text = selectNotice(rowCard, board);
         if (text !== null) {
           notice.show(anchor, text);
         } else {
@@ -392,14 +408,13 @@ function BoardScreen({ board }: { board: Board }) {
   };
 
   const view = readingView(board, filtered);
-  const selectDisabledReason =
-    board.readAt === ""
-      ? "the board hasn't been read yet"
-      : selecting
-        ? "already selecting"
-        : !filtered.some(checkable)
-          ? "no card to select"
-          : null;
+  const selectDisabledReason = !isBoardRead(board)
+    ? "the board hasn't been read yet"
+    : selecting
+      ? "already selecting"
+      : !filtered.some(checkable)
+        ? "no card to select"
+        : null;
 
   let content: React.ReactNode = null;
   if (view.kind === "skeleton") {
@@ -407,7 +422,7 @@ function BoardScreen({ board }: { board: Board }) {
   } else if (view.kind === "never-read-failed") {
     content = <NeverReadFailed board={board} />;
   } else if (view.kind === "no-cards") {
-    content = <NoCards onNewDiscussion={() => discuss([])} />;
+    content = <NoCards local={isLocalBoard(board)} onNewDiscussion={() => discuss([])} />;
   } else if (view.kind === "no-match") {
     content = (
       <NoMatch board={board} filters={memory.filters} onClear={() => setFilters(EMPTY_FILTERS)} />
@@ -438,7 +453,7 @@ function BoardScreen({ board }: { board: Board }) {
     .flatMap((card) => (card === undefined ? [] : [`#${card.number}`]))
     .join(" ");
   const bar =
-    board.readAt !== "" && cards.length > 0 ? (
+    isBoardRead(board) && cards.length > 0 ? (
       selecting ? (
         <div
           ref={barRef}
@@ -501,6 +516,7 @@ function BoardScreen({ board }: { board: Board }) {
               onClose={closePanel}
               onOpenCard={(key) => revealCard(key, false)}
               onDiscuss={() => discuss([openCard.key])}
+              onDeleted={() => afterDelete(openCard.key)}
               panelRef={panelRef}
             />
           )

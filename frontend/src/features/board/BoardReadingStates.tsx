@@ -82,18 +82,26 @@ export function NeverReadFailed({ board }: { board: Board }) {
 }
 
 /** NoCards is a board that was read and has no issues. */
-export function NoCards({ onNewDiscussion }: { onNewDiscussion: () => void }) {
+export function NoCards({
+  local = false,
+  onNewDiscussion,
+}: {
+  /** local is a board kept in MySpec, whose cards come from discussions. */
+  local?: boolean;
+  onNewDiscussion: () => void;
+}) {
   return (
     <EmptyState
-      title="This board has no issues."
+      title={local ? "This board has no cards yet." : "This board has no issues."}
       action={
         <Button variant="secondary" size="sm" onClick={onNewDiscussion}>
           New discussion
         </Button>
       }
     >
-      Cards appear after a reading finds open issues, or issues closed in the last 14 days. A
-      discussion publishes new cards here.
+      {local
+        ? "Cards come from discussions: start one to write the first."
+        : "Cards appear after a reading finds open issues, or issues closed in the last 14 days. A discussion publishes new cards here."}
     </EmptyState>
   );
 }

@@ -18,6 +18,7 @@ import { divergenceText } from "@/lib/divergences";
 import { decidedCounts, findingViewsOf } from "@/lib/findings";
 import { modelLabel } from "@/lib/models";
 import { baseName, type ChecksReading, checksSummary, prBaseName } from "@/lib/pull-requests";
+import { andList } from "@/lib/sentence";
 import { counted, lowerFirst } from "@/lib/situations";
 import { asLifecycleStage, stageLabel } from "@/lib/stages";
 import type {
@@ -542,16 +543,6 @@ function authorsOf(commits: readonly { author: string }[]): string {
   return andList([
     ...new Set(commits.map((commit) => commit.author).filter((name) => name !== "")),
   ]);
-}
-
-// andList joins some items the way a sentence does: "a", "a and b", "a, b and c".
-function andList(items: readonly string[]): string {
-  const rest = [...items];
-  const last = rest.pop();
-  if (last === undefined) {
-    return "";
-  }
-  return rest.length === 0 ? last : `${rest.join(", ")} and ${last}`;
 }
 
 // NEW_COMMITS_SHOWN is how many commits the line of new commits lists.

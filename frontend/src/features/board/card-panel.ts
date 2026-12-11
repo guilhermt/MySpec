@@ -7,14 +7,16 @@ import {
   unsatisfied,
 } from "@/features/board/board-view";
 import { referenceOf } from "@/features/task/card-panel";
-import { NOT_CONFIRMED, prStateLabel, stateLabel } from "@/lib/boards";
+import { isLocalBoard, NOT_CONFIRMED, prStateLabel, stateLabel } from "@/lib/boards";
 import { displayPath } from "@/lib/paths";
 import { findRepository } from "@/lib/repositories";
+import { andList } from "@/lib/sentence";
 import {
   asIssueState,
   asPullRequestState,
   type Board,
   type BoardCard,
+  type CardDeletion,
   type CardDependency,
   type State,
 } from "@/lib/wails";
@@ -39,6 +41,11 @@ export interface PanelActions {
   reason: { text: string; tone: "neutral" | "error" } | null;
   /** discussReason is why Discuss is dashed, for its aria-describedby. */
   discussReason: string | null;
+  /**
+   * deleteCard is Delete card…, the secondary and dangerous action of a card of a local board: null on
+   * a board of GitHub, dashed with the reason when the card isn't empty.
+   */
+  deleteCard: { blocked: string } | null;
 }
 
 /** DependencyNoticeModel is a dependency not satisfied, as the panel warns of it. */
@@ -101,7 +108,8 @@ export interface CardPanelContext {
 
 // panelActions is the table of the actions of a card: one row for each case.
 function panelActions(card: BoardCard, ctx: CardPanelContext): PanelActions {
-  const checkable = isCheckable(card, ctx.app, ctx.board.id);
+  const checkable = isCheckable(card, ctx.board);
+  const local = isLocalBoard(ctx.board);
   const notIn = `${card.repository} isn't a repository of this board.`;
   const build = (
     primary: PrimaryAction | null,
@@ -114,6 +122,7 @@ function panelActions(card: BoardCard, ctx: CardPanelContext): PanelActions {
     discuss: { disabled: discussDisabled },
     reason,
     discussReason: discussDisabled ? notIn : null,
+    deleteCard: local ? { blocked: card.deleteBlocked } : null,
   });
   const neutral = (text: string) => ({ text, tone: "neutral" as const });
   if (ctx.outOfReading) {
@@ -155,7 +164,19 @@ function panelActions(card: BoardCard, ctx: CardPanelContext): PanelActions {
       return build(
         { kind: "add" },
         true,
-        neutral(`${card.repository} isn't managed by this board. Start task adds it first.`),
+        neutral(
+          local
+            ? `${card.repository} isn't on this board. Start task adds it first.`
+            : `${card.repository} isn't managed by this board. Start task adds it first.`,
+        ),
+      );
+    case "done":
+      return build(null, !checkable, neutral("The card is done."));
+    case "epic":
+      return build(
+        null,
+        !checkable,
+        neutral("An epic isn't implemented itself: start tasks from its cards."),
       );
     case "other_board":
       return build(
@@ -375,4 +396,26 @@ export function cardPanelModel(card: BoardCard, ctx: CardPanelContext): CardPane
 export function outOfReadingText(board: Board, now: number): string {
   const when = readMoment(board.readAt, now);
   return `It left the board, or its issue closed more than 14 days ago. The reading of ${when} doesn't have it, so a task or a discussion can't start from it.`;
+}
+
+/** deleteCardSentence is what deleting a card of a local board does to the rest of the app. */
+export function deleteCardSentence(number: number): string {
+  return `#${number} leaves the board. Archived tasks of the card keep it as it was.`;
+}
+
+/**
+ * deleteCardLines are the lines of what deleting a card changes on the board: the dependencies
+ * that go and the cards that lose their epic. Only those that exist.
+ */
+export function deleteCardLines(number: number, deletion: CardDeletion): string[] {
+  const dependents = deletion.dependents ?? [];
+  const children = deletion.children ?? [];
+  return [
+    ...(dependents.length > 0
+      ? [`Dependencies on #${number} are removed from ${andList(dependents)}.`]
+      : []),
+    ...(children.length > 0
+      ? [`Its cards stay on the board without an epic: ${andList(children)}.`]
+      : []),
+  ];
 }

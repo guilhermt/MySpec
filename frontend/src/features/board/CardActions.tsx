@@ -4,6 +4,7 @@ import { ICONS } from "@/components/system/icons";
 import { Tooltip } from "@/components/system/Tooltip";
 import { AddToBoardDialog } from "@/features/board/AddToBoardDialog";
 import type { PanelActions, PrimaryAction } from "@/features/board/card-panel";
+import { DeleteCardDialog } from "@/features/board/DeleteCardDialog";
 import type { StartCard } from "@/features/board/useStartCard";
 import { messageOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,8 @@ export interface CardActionsProps {
   onAdded: () => void;
   /** onDiscuss opens a discussion of this card alone. */
   onDiscuss: () => void;
+  /** onDeleted runs once the card of a local board is deleted. */
+  onDeleted: () => void;
 }
 
 const REASON = "text-(length:--text-meta) leading-(--leading-meta)";
@@ -37,11 +40,13 @@ export function CardActions({
   stripId,
   onAdded,
   onDiscuss,
+  onDeleted,
 }: CardActionsProps) {
   const root = useRef<HTMLDivElement>(null);
   const reasonId = `card-reason-${card.key}`;
   const discussReasonId = `card-discuss-reason-${card.key}`;
   const [pathError, setPathError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   // Change path… that worked moves the focus to the primary the card gets.
   const focusAfterPath = useRef(false);
   const { primary, reason } = actions;
@@ -139,6 +144,22 @@ export function CardActions({
     </Button>
   );
 
+  // Delete card… is the way back of a local card, dashed with its reason while the card isn't empty.
+  const deleteBlocked = actions.deleteCard?.blocked ?? "";
+  const deleteReasonId = `card-delete-reason-${card.key}`;
+  const deleteButton =
+    actions.deleteCard === null ? null : deleteBlocked !== "" ? (
+      <Tooltip content={deleteBlocked}>
+        <Button size="sm" disabled reasonId={deleteReasonId}>
+          Delete card…
+        </Button>
+      </Tooltip>
+    ) : (
+      <Button size="sm" onClick={() => setDeleting(true)}>
+        Delete card…
+      </Button>
+    );
+
   return (
     <div ref={root} data-panel-actions="" className="flex flex-col gap-(--space-2)">
       <div className="flex flex-wrap items-center gap-(--space-2)">
@@ -153,7 +174,13 @@ export function CardActions({
         ) : (
           discuss
         )}
+        {deleteButton}
       </div>
+      {deleteBlocked !== "" && (
+        <span id={deleteReasonId} className="sr-only">
+          {deleteBlocked}
+        </span>
+      )}
       {actions.discussReason !== null && (
         <span id={discussReasonId} className="sr-only">
           {actions.discussReason}
@@ -176,6 +203,15 @@ export function CardActions({
         <p role="alert" className={cn(REASON, "break-words text-state-error")}>
           {pathError}
         </p>
+      )}
+      {actions.deleteCard !== null && (
+        <DeleteCardDialog
+          boardId={board.id}
+          number={card.number}
+          open={deleting}
+          onOpenChange={setDeleting}
+          onDeleted={onDeleted}
+        />
       )}
       <AddToBoardDialog
         boardId={board.id}
