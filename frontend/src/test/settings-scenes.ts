@@ -1,6 +1,6 @@
 /**
  * The scenes of Settings: the acme world of the board scenes with the volume of the real database,
- * 3 boards, 12 repositories, 9 models with 6 changed from the factory and 9 prompts, at the same moment
+ * 3 boards of GitHub and the local board Notes, 12 repositories, 9 models with 6 changed from the factory and 9 prompts, at the same moment
  * as the other scenes. Mobile App is read at 11:30, and Internal Tools yesterday at noon. The scene
  * tests draw the screens from them.
  */
@@ -27,10 +27,13 @@ import {
   api,
   makeArchivedTask,
   makeBoard,
+  makeBoardCard,
   makeBoardPreview,
   makeBoardRemoval,
   makeBoardRepositoryOption,
   makeHistorySummary,
+  makeLocalBoard,
+  makeLocalBoardRemoval,
   makeMachine,
   makeMigration,
   makeModelCatalog,
@@ -81,6 +84,11 @@ export const SETTINGS_VARIATIONS: Record<SettingsSceneName, readonly string[]> =
     "empty",
     "edit-failed",
     "remove-failed",
+    "add-local",
+    "add-local-refused",
+    "edit-local",
+    "remove-local",
+    "local-only",
   ],
   "settings-repos": [
     "",
@@ -331,6 +339,40 @@ const repositoryOf = (entry: SceneRepository): Repository => {
   });
 };
 
+/** LOCAL_ID is the local board of the scenes, kept only in MySpec. */
+export const LOCAL_ID = "board-local-notes";
+
+/** LOCAL_REPOSITORIES are the repositories of the local board Notes, which two boards of GitHub also manage. */
+const LOCAL_REPOSITORIES = ["acme/api", "acme/billing", "acme/docs"];
+
+/** localBoardOf is the local board Notes: 16 cards in the three statuses, from 3 repositories. */
+const localBoardOf = (): Board => {
+  const counts = [
+    ["todo", "Todo", 3],
+    ["in_progress", "In progress", 1],
+    ["done", "Done", 12],
+  ] as const;
+  const cards = counts.flatMap(([statusId, status, count]) =>
+    Array.from({ length: count }, (_, index) =>
+      makeBoardCard({
+        key: `#${statusId}-${index + 1}`,
+        number: index + 1,
+        repository: LOCAL_REPOSITORIES[index % LOCAL_REPOSITORIES.length] ?? "",
+        repositoryId: repositoryId(LOCAL_REPOSITORIES[index % LOCAL_REPOSITORIES.length] ?? ""),
+        statusId,
+        status,
+        final: statusId === "done",
+      }),
+    ),
+  );
+  return makeLocalBoard({
+    id: LOCAL_ID,
+    title: "Notes",
+    repositoryIds: LOCAL_REPOSITORIES.map(repositoryId),
+    cards,
+  });
+};
+
 // ---------------- Models ----------------
 
 const OPUS = "claude-opus-5-5[1m]";
@@ -404,15 +446,21 @@ const listings = (): PromptListing[] =>
 
 const sceneState = (overrides: Partial<State> = {}): State =>
   makeState({
-    repositories: REPOSITORIES.map(repositoryOf),
-    boards: BOARDS.map((board) =>
-      boardOf(
-        board,
-        REPOSITORIES.filter((entry) => entry.board === board.id).map((entry) =>
-          repositoryId(entry.fullName),
+    repositories: REPOSITORIES.map((entry) => ({
+      ...repositoryOf(entry),
+      localBoardIds: LOCAL_REPOSITORIES.includes(entry.fullName) ? ["Notes"] : [],
+    })),
+    boards: [
+      ...BOARDS.map((board) =>
+        boardOf(
+          board,
+          REPOSITORIES.filter((entry) => entry.board === board.id).map((entry) =>
+            repositoryId(entry.fullName),
+          ),
         ),
       ),
-    ),
+      localBoardOf(),
+    ],
     modelDefaults: modelDefaults(),
     modelFactory: makeModelDefaults(),
     modelCatalog: makeModelCatalog(),
@@ -729,6 +777,38 @@ function boardsScene(variation: string): SettingsSceneSetup {
         },
       };
     }
+    case "local-only":
+      return { ...base, state: sceneState({ boards: [localBoardOf()] }) };
+    case "add-local":
+      return { ...base, after: (user) => user.click(button("Add local board")) };
+    case "add-local-refused":
+      return {
+        ...base,
+        after: async (user) => {
+          api.addLocalBoard.mockResolvedValue({
+            id: "",
+            nameError: "Another board is already named Notes.",
+          });
+          await user.click(button("Add local board"));
+          await user.type(screen.getByRole("textbox", { name: "Name" }), "Notes");
+          await user.click(screen.getByRole("checkbox", { name: /acme\/api/ }));
+          await user.click(button(/^Add local board/));
+          await screen.findByText("Another board is already named Notes.");
+        },
+      };
+    case "edit-local":
+      return { ...base, after: (user) => user.click(button("Edit Notes")) };
+    case "remove-local":
+      return {
+        ...base,
+        after: async (user) => {
+          api.previewRemoveLocalBoard.mockResolvedValue(
+            makeLocalBoardRemoval({ cards: 16, discussions: 2 }),
+          );
+          await user.click(button("Remove Notes"));
+          await screen.findByText(/^Its 16 cards are deleted/);
+        },
+      };
     case "edit-reading":
       return {
         ...base,

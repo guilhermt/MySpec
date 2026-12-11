@@ -181,10 +181,14 @@ export function consequence(option: BoardRepositoryOption, repository: Repositor
     return "";
   }
   const deploys = option.deploys ? ` ${ITS_DEPLOYS}` : "";
-  return `${releaseConsequence(release, repository)}${deploys}`;
+  return `${releaseConsequence(release, repository, option.localBoards)}${deploys}`;
 }
 
-function releaseConsequence(release: "no_board" | "leave", repository: Repository | null): string {
+function releaseConsequence(
+  release: "no_board" | "leave",
+  repository: Repository | null,
+  localBoards: number,
+): string {
   if (release === "leave") {
     return "Leaves MySpec: it has no clone, tasks or reviews.";
   }
@@ -200,18 +204,24 @@ function releaseConsequence(release: "no_board" | "leave", repository: Repositor
       ? [pluralize(repository.archivedTasks, "archived task")]
       : []),
     ...(reviews > 0 ? [pluralize(reviews, "review")] : []),
+    ...(localBoards > 0 ? [pluralize(localBoards, "local board")] : []),
   ];
   if (has.length === 0) {
     return "Moves to No board.";
   }
-  // One closing only, for what weighs most: the tasks, else the reviews, else the clone.
+  // One closing only, for what weighs most: the tasks, else the reviews. With local boards the clone
+  // needs none, and when they are all there is, they keep it.
   const closing =
     tasks > 0
-      ? "Its tasks keep working."
+      ? " Its tasks keep working."
       : reviews > 0
-        ? "Its reviews keep working."
-        : "Nothing on disk changes.";
-  return `Moves to No board: it has ${listOf(has)}. ${closing}`;
+        ? " Its reviews keep working."
+        : localBoards === 0
+          ? " Nothing on disk changes."
+          : has.length === 1
+            ? " Its local boards keep it."
+            : "";
+  return `Moves to No board: it has ${listOf(has)}.${closing}`;
 }
 
 /** footerSum is "acme/docs moves to No board, and acme/billing leaves MySpec."; "" with nothing unchecked. */

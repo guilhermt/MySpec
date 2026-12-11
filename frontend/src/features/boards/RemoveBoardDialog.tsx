@@ -6,6 +6,7 @@ import { removalLines, removalSentence } from "@/features/boards/boards-page";
 import { messageOf } from "@/lib/errors";
 import type { Board, BoardRemoval } from "@/lib/wails";
 import { previewRemoveBoard, removeBoard } from "@/store/actions";
+import { useRepositories } from "@/store/app-store";
 
 /** Preview is the reading of what removing the board does, as the dialog holds it. */
 type Preview =
@@ -32,6 +33,7 @@ export function RemoveBoardDialog({
   onOpenChange,
   onRemoved,
 }: RemoveBoardDialogProps) {
+  const repositories = useRepositories();
   const [preview, setPreview] = useState<Preview>({ status: "reading" });
   const [removing, setRemoving] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -72,7 +74,8 @@ export function RemoveBoardDialog({
     }
   };
 
-  const lines = preview.status === "ready" ? removalLines(board, preview.removal) : [];
+  const lines =
+    preview.status === "ready" ? removalLines(board, preview.removal, repositories) : [];
 
   return (
     <Dialog
