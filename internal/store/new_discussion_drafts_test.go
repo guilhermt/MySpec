@@ -115,12 +115,3 @@ func TestNewDiscussionDraftsLeaveWithTheirBoard(t *testing.T) {
 		t.Errorf("NewDiscussionDrafts() mismatch (-want +got):\n%s", diff)
 	}
 }
-
-func TestNewDiscussionDraftsPutRefusesAnUnknownBoard(t *testing.T) {
-	t.Parallel()
-	s := newStore(t)
-
-	if err := s.PutNewDiscussionDraft(t.Context(), newNewDiscussionDraft("draft-a", "nowhere")); err == nil {
-		t.Error("PutNewDiscussionDraft() = nil, want an error for a board the app lacks")
-	}
-}

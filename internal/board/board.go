@@ -164,9 +164,9 @@ func (r *Reading) ModuleOptionID(name string) (string, bool) {
 	if r.Module == nil {
 		return "", false
 	}
-	folded := fold(strings.TrimSpace(name))
+	folded := Fold(strings.TrimSpace(name))
 	for _, o := range r.Module.Options {
-		if strings.EqualFold(fold(strings.TrimSpace(o.Name)), folded) {
+		if strings.EqualFold(Fold(strings.TrimSpace(o.Name)), folded) {
 			return o.ID, true
 		}
 	}

@@ -47,3 +47,11 @@ func TestSuggestNameIsTheNumberAndTheSlugOfTheTitle(t *testing.T) {
 		})
 	}
 }
+
+func TestFoldIsLowerCaseWithoutAccents(t *testing.T) {
+	t.Parallel()
+
+	if got, want := board.Fold("Ação ÚNICA"), "acao unica"; got != want {
+		t.Errorf("Fold() = %q, want %q", got, want)
+	}
+}

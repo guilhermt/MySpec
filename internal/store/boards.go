@@ -116,9 +116,13 @@ func (r *BoardsRepo) UpdateBoard(ctx context.Context, b board.Board, links []boa
 
 // DeleteBoard applies the releases, then removes the board, in one
 // transaction. The reading goes with the board, and a repository left behind
-// loses its board.
+// loses its board. The drafts of the New discussion dialog have no foreign key
+// to a board, so they are deleted here.
 func (r *BoardsRepo) DeleteBoard(ctx context.Context, id string, releases []board.Release) error {
-	const stmt = `DELETE FROM boards WHERE id = ?`
+	const (
+		dropDrafts = `DELETE FROM new_discussion_drafts WHERE board_id = ?`
+		stmt       = `DELETE FROM boards WHERE id = ?`
+	)
 
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -128,6 +132,9 @@ func (r *BoardsRepo) DeleteBoard(ctx context.Context, id string, releases []boar
 
 	if err = applyReleases(ctx, tx, releases); err != nil {
 		return err
+	}
+	if _, err = tx.ExecContext(ctx, dropDrafts, id); err != nil {
+		return fmt.Errorf("delete drafts of board %s: %w", id, err)
 	}
 	if _, err = tx.ExecContext(ctx, stmt, id); err != nil {
 		return fmt.Errorf("delete board %s: %w", id, err)

@@ -447,6 +447,40 @@ func TestTasksWithACardRoundTrip(t *testing.T) {
 	}
 }
 
+func TestTasksWithALocalCardRoundTrip(t *testing.T) {
+	t.Parallel()
+	s := newStoreWithRepositories(t)
+
+	const boardID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+	tk := newTask("task-1", webRepo, "one", fixedTime)
+	tk.Card = newCard(7)
+	tk.Card.BoardID, tk.Card.URL, tk.Card.Local = boardID, "", true
+	tk.Card.Epic = &task.CardEpic{BoardID: boardID, Owner: "Dev", Name: "Web", Number: 3, Title: "Auth"}
+	if err := s.Tasks.Insert(t.Context(), tk); err != nil {
+		t.Fatalf("Insert() = %v, want nil", err)
+	}
+
+	got, err := s.Tasks.Get(t.Context(), tk.ID)
+	if err != nil {
+		t.Fatalf("Get() = %v, want nil", err)
+	}
+	if diff := cmp.Diff(tk, got); diff != "" {
+		t.Errorf("Get() mismatch (-want +got):\n%s", diff)
+	}
+
+	update := *tk.Card
+	update.Title = "Renamed"
+	if err = s.Tasks.UpdateCard(t.Context(), tk.ID, update); err != nil {
+		t.Fatalf("UpdateCard() = %v, want nil", err)
+	}
+	if got, err = s.Tasks.Get(t.Context(), tk.ID); err != nil {
+		t.Fatalf("Get() after UpdateCard = %v, want nil", err)
+	}
+	if diff := cmp.Diff(&update, got.Card); diff != "" {
+		t.Errorf("Get() card after UpdateCard mismatch (-want +got):\n%s", diff)
+	}
+}
+
 func TestTasksWithoutACardHaveNone(t *testing.T) {
 	t.Parallel()
 	s := newStoreWithRepositories(t)

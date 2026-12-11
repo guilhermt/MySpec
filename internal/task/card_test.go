@@ -2,6 +2,7 @@ package task_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -271,5 +272,153 @@ func TestUpdateCardsFailsWhenTheCardCannotBeStored(t *testing.T) {
 	got, _ := f.service.Get(created.ID)
 	if got.Card.Title != "Add login" {
 		t.Errorf("card title = %q, want it unchanged", got.Card.Title)
+	}
+}
+
+const localBoardID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+
+// newLocalCard is the card of a local board.
+func newLocalCard(number int) task.Card {
+	return task.Card{
+		BoardID: localBoardID,
+		Owner:   "Dev",
+		Name:    "Web",
+		Number:  number,
+		Title:   "Add login",
+		Body:    "A login screen.",
+		Status:  "Todo",
+		State:   task.IssueOpen,
+		ReadAt:  base,
+		Local:   true,
+	}
+}
+
+func TestTheKeyOfALocalCardIsItsBoardAndNumber(t *testing.T) {
+	t.Parallel()
+
+	c := newLocalCard(7)
+	c.Epic = &task.CardEpic{BoardID: localBoardID, Owner: "Dev", Name: "Web", Number: 3}
+
+	if got, want := c.Key(), localBoardID+"#7"; got != want {
+		t.Errorf("Card.Key() = %q, want %q", got, want)
+	}
+	if got, want := c.Epic.Key(), localBoardID+"#3"; got != want {
+		t.Errorf("CardEpic.Key() = %q, want %q", got, want)
+	}
+	if got, want := c.Reference(), "#7"; got != want {
+		t.Errorf("Reference() = %q, want %q", got, want)
+	}
+	if got, want := task.LocalCardKey(localBoardID, 7), localBoardID+"#7"; got != want {
+		t.Errorf("LocalCardKey() = %q, want %q", got, want)
+	}
+}
+
+func TestParseLocalCardKey(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		key        string
+		wantBoard  string
+		wantNumber int
+		wantOK     bool
+	}{
+		{name: "a local card", key: localBoardID + "#12", wantBoard: localBoardID, wantNumber: 12, wantOK: true},
+		{name: "a card of GitHub", key: "dev/web#12"},
+		{name: "no number", key: localBoardID + "#"},
+		{name: "number zero", key: localBoardID + "#0"},
+		{name: "negative number", key: localBoardID + "#-1"},
+		{name: "number with a sign", key: localBoardID + "#+1"},
+		{name: "number with leading zero", key: localBoardID + "#012"},
+		{name: "not a number", key: localBoardID + "#x"},
+		{name: "no hash", key: localBoardID},
+		{name: "upper case board", key: strings.ToUpper(localBoardID) + "#1"},
+		{name: "empty", key: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			board, number, ok := task.ParseLocalCardKey(tt.key)
+			if board != tt.wantBoard || number != tt.wantNumber || ok != tt.wantOK {
+				t.Errorf("ParseLocalCardKey(%q) = %q, %d, %v, want %q, %d, %v",
+					tt.key, board, number, ok, tt.wantBoard, tt.wantNumber, tt.wantOK)
+			}
+		})
+	}
+}
+
+func TestMarkdownOfALocalCardHasNoLink(t *testing.T) {
+	t.Parallel()
+
+	c := newLocalCard(7)
+	want := "### Add login\n\n- Card: #7\n\nA login screen."
+	if diff := cmp.Diff(want, c.Markdown()); diff != "" {
+		t.Errorf("Markdown() mismatch (-want +got):\n%s", diff)
+	}
+
+	c.Body = " "
+	want = "### Add login\n\n- Card: #7\n\n_The card has no description._"
+	if diff := cmp.Diff(want, c.Markdown()); diff != "" {
+		t.Errorf("Markdown() without a body mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestCreateKeepsTheLocalCardOfTheTask(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	card := newLocalCard(7)
+	card.Epic = &task.CardEpic{BoardID: localBoardID, Owner: "Dev", Name: "Web", Number: 3, Title: "Auth"}
+
+	created := f.createWithCard(t, "add-login", card)
+
+	if diff := cmp.Diff(&card, f.repo.get(t, created.ID).Card); diff != "" {
+		t.Errorf("stored card mismatch (-want +got):\n%s", diff)
+	}
+	want := map[string]task.CardTaskIDs{localBoardID + "#7": {Active: created.ID}}
+	if diff := cmp.Diff(want, f.service.CardTasks()); diff != "" {
+		t.Errorf("CardTasks() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestCardWorkIsWhatTheTasksOfALocalCardDid(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.createWithCard(t, "github-card", newCard(1))
+
+	// A card with an archived task, then an active one with a pull request.
+	first := f.createWithCard(t, "first", newLocalCard(7))
+	if _, err := f.service.SetPRDetails(t.Context(), first.ID, task.PRDetails{
+		Number: 20, URL: "https://github.com/acme/api/pull/20", State: task.PRStateClosed, CheckedAt: prCheckedAt,
+	}); err != nil {
+		t.Fatalf("SetPRDetails() = %v, want nil", err)
+	}
+	if _, err := f.service.Archive(t.Context(), first.ID); err != nil {
+		t.Fatalf("Archive() = %v, want nil", err)
+	}
+	second := f.createWithCard(t, "second", newLocalCard(7))
+	if _, err := f.service.SetPRDetails(t.Context(), second.ID, task.PRDetails{
+		Number: 21, URL: "https://github.com/acme/api/pull/21", State: task.PRStateMerged, CheckedAt: prCheckedAt,
+	}); err != nil {
+		t.Fatalf("SetPRDetails() = %v, want nil", err)
+	}
+	// A card whose only task is active, without a pull request.
+	f.createWithCard(t, "third", newLocalCard(8))
+
+	repo := f.repositories[repoID]
+	want := map[string]task.CardWork{
+		localBoardID + "#7": {
+			Active: true, Merged: true, Archived: true,
+			PullRequests: []task.CardPR{
+				{Owner: repo.Owner, Name: repo.Name, Number: 21, URL: "https://github.com/acme/api/pull/21", State: task.PRStateMerged},
+				{Owner: repo.Owner, Name: repo.Name, Number: 20, URL: "https://github.com/acme/api/pull/20", State: task.PRStateClosed},
+			},
+		},
+		localBoardID + "#8": {Active: true},
+	}
+	if diff := cmp.Diff(want, f.service.CardWork()); diff != "" {
+		t.Errorf("CardWork() mismatch (-want +got):\n%s", diff)
 	}
 }

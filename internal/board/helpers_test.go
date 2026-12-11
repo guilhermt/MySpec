@@ -70,6 +70,7 @@ type fixture struct {
 	clones    map[string]repository.Identity // what Identify answers, by path
 	tasks     map[string]int                 // the active tasks of each repository, by id
 	archived  map[string]int                 // the archived tasks of each repository, by id
+	local     map[string]int                 // the local boards of each repository, by id
 	ids       int                            // how many ids NewID gave
 	removed   []string                       // the ids OnRemove heard of
 	links     atomic.Int32                   // how many times OnLinks was called
@@ -103,6 +104,7 @@ func newFixture(t *testing.T, stored board.Stored) *fixture {
 		clones:   map[string]repository.Identity{},
 		tasks:    map[string]int{},
 		archived: map[string]int{},
+		local:    map[string]int{},
 	}
 	f.service = board.New(board.Deps{
 		Store:        f.store,
@@ -111,6 +113,7 @@ func newFixture(t *testing.T, stored board.Stored) *fixture {
 		Identify:     f.identify,
 		Counts:       func(id string) (int, int) { return f.tasks[id], f.archived[id] },
 		TaskCards:    func(string) []string { return f.taskCards },
+		LocalBoards:  func(id string) int { return f.local[id] },
 		Now:          func() time.Time { return base },
 		Log:          slog.New(slog.NewJSONHandler(f.logs, nil)),
 		NewID:        f.newID,

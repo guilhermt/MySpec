@@ -466,6 +466,53 @@ func (s *Service) CardTasks() map[string]CardTaskIDs {
 	return out
 }
 
+// CardWork is what the tasks of each card of a local board did, keyed by
+// Card.Key. It covers only the tasks whose card is local.
+func (s *Service) CardWork() map[string]CardWork {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	out := map[string]CardWork{}
+	// s.tasks is in creation order and s.archived newest first: the pull
+	// requests go active tasks first, then archived ones, newest first.
+	for i := len(s.tasks) - 1; i >= 0; i-- {
+		t := s.tasks[i]
+		if t.Card == nil || !t.Card.Local {
+			continue
+		}
+		key := t.Card.Key()
+		w := out[key]
+		w.Active = true
+		if s.prRuns[t.ID].PR.State == PRStateMerged {
+			w.Merged = true
+		}
+		w.PullRequests = s.appendCardPR(w.PullRequests, t)
+		out[key] = w
+	}
+	for _, t := range s.archived {
+		if t.Card == nil || !t.Card.Local {
+			continue
+		}
+		key := t.Card.Key()
+		w := out[key]
+		w.Archived = true
+		w.PullRequests = s.appendCardPR(w.PullRequests, t)
+		out[key] = w
+	}
+	return out
+}
+
+// appendCardPR adds the pull request of t to prs when it has one. The caller
+// holds s.mu.
+func (s *Service) appendCardPR(prs []CardPR, t Task) []CardPR {
+	pr := s.prRuns[t.ID].PR
+	if pr.Number <= 0 {
+		return prs
+	}
+	repo, _ := s.repositories(t.RepositoryID)
+	return append(prs, CardPR{Owner: repo.Owner, Name: repo.Name, Number: pr.Number, URL: pr.URL, State: pr.State})
+}
+
 // Archive takes a task out of the active list and into the history. Only an
 // active task is archived, and there is no way back.
 func (s *Service) Archive(ctx context.Context, id string) (Task, error) {
