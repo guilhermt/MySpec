@@ -13,9 +13,11 @@ prompts/<nome>.md                      só os prompts editados pelo usuário
 sounds/chime.wav                       o som das notificações
 hooks/<sessão>.json                    o estado do contrato de git e GitHub de cada sessão aberta
 card-images/<id>                       o cache das imagens dos corpos dos cards
+local-boards/<board>/images/<uuid>.<ext>  as imagens dos corpos dos cards de um board local
 tasks/<dono>/<nome>/<task>/            os artefatos de cada task
 reviews/<dono>/<nome>/pr-<n>-<id>/     os artefatos de cada review de pull request
-discussions/<dono do board>/<n>/<id>/  os artefatos de cada discussão
+discussions/<dono do board>/<n>/<id>/  os artefatos de cada discussão de um board do GitHub
+discussions/local/<board>/<id>/        os artefatos de cada discussão de um board local
 worktrees/<dono>/<nome>/<task>/        a worktree de cada task
 worktrees/<dono>/<nome>/<task>_step-<n>/  o lugar de cada step ativo
 worktrees/<dono>/<nome>/pr_<n>/        a worktree de cada review de pull request ativo
@@ -57,7 +59,7 @@ O relatório no disco é do agente e o produto nunca o reescreve; tudo o que é 
 
 ### Discussões
 
-`discussions` guarda uma discussão por linha: o board, sem chave estrangeira, e o título dele como estava na criação, para que a discussão sobreviva ao board e continue no histórico, o título, o texto que o usuário escreveu, o modo (`mode`, `refine` ou `register`, fixado na criação), o contexto inicial, a pasta de artefatos, se um artefato de rascunhos legível já foi gravado, a revisão da leitura dele, que avança a cada leitura que abre ou revisa uma rodada, se o app já pediu ao agente que corrigisse um `drafts.md` ilegível (`drafts_corrected`, que a próxima leitura legível apaga) e, numa discussão arquivada, quando foi. `discussion_cards` guarda os cards de entrada, em ordem, com repositório, número, título e link.
+`discussions` guarda uma discussão por linha: o board, sem chave estrangeira, o tipo dele (`board_kind`, `github` ou `local`, fixado na criação), e o título dele como estava na criação, para que a discussão sobreviva ao board e continue no histórico, o título, o texto que o usuário escreveu, o modo (`mode`, `refine` ou `register`, fixado na criação), o contexto inicial, a pasta de artefatos, se um artefato de rascunhos legível já foi gravado, a revisão da leitura dele, que avança a cada leitura que abre ou revisa uma rodada, se o app já pediu ao agente que corrigisse um `drafts.md` ilegível (`drafts_corrected`, que a próxima leitura legível apaga) e, numa discussão arquivada, quando foi. `discussion_cards` guarda os cards de entrada, em ordem, com repositório, número, título e link.
 
 `discussion_drafts` guarda um rascunho por linha, pelo id que o artefato lhe dá, ou `user-epic-<n>` num épico criado pelo usuário: a posição, o tipo, `new`, `update` ou `epic`, a origem, `agent` ou `user`, o repositório da issue, o card que uma atualização reescreve, e, em pares, o que o artefato diz e o que o usuário deixou, para o título, o corpo, o módulo e o épico. Guarda ainda a decisão, `approved` ou `discarded`, a revisão, que avança a cada vez que o artefato muda aquele rascunho, a rodada, `round`, a leitura do artefato que o mudou por último dentro da rodada, `revised_reading`, e se uma leitura tirou a aprovação dele, `approval_cleared`, os avisos em JSON, a razão da última publicação que falhou, e o que foi publicado: o desfecho, `created` ou `updated`, o número, o link e o node id da issue, o item dela no board, se o status, o módulo e a issue pai já foram definidos, se a issue está no GitHub com alguma imagem do corpo ainda por anexar (`images_pending`, uma publicação com `--attach` que parou no meio), e quando a publicação terminou. `discussion_dependencies` guarda as dependências de cada rascunho, em ordem, cada uma um id de rascunho ou `dono/nome#número`, com se o artefato a nomeia ou o usuário a acrescentou, se o GitHub já tem a relação de bloqueio e por que ela foi deixada de lado, `discarded` ou `unavailable`, com o que o `gh` disse.
 
@@ -65,9 +67,22 @@ A rodada reúne os rascunhos de uma leitura do artefato e as revisões deles, e 
 
 O artefato no disco é do agente e o produto nunca o reescreve; tudo o que é do usuário ou do produto sobre ele fica nessas tabelas. Os passos de uma publicação são gravados um a um, porque é assim que **Retry** continua de onde parou sem criar nada duas vezes.
 
+### Boards locais
+
+Um board local vive só no banco e na pasta `local-boards/`, e nada dele vai ao GitHub. Quatro tabelas o guardam, e a numeração e as relações são dados, não derivação:
+
+- `local_boards` guarda o board: o id, o título e `next_number`, o número que o próximo card recebe, que só avança, então o número de um card apagado nunca volta;
+- `local_board_repositories` liga o board aos repositórios que ele administra, com `ON DELETE CASCADE` nos dois lados: remover o board ou o repositório do app tira a ligação. Um repositório está em qualquer número de boards locais;
+- `local_cards` guarda um card por linha, com a chave `(board_id, número)`: o repositório como `owner` e `name`, sem chave estrangeira, para o card continuar no board quando o repositório sai dele, o título, o corpo, o status guardado (`todo`, `in_progress` ou `done`), o épico, que é o número de outro card do mesmo board, e `epic_draft`, que marca o card gravado de um rascunho de épico, um épico mesmo sem filhos. O status guardado de um épico nunca é lido: o do épico é derivado dos filhos;
+- `local_card_dependencies` guarda de que cards um card depende, na ordem em que as discussões as acrescentaram. As duas pontas apontam para `local_cards` com `ON DELETE CASCADE`, então apagar um card retira as dependências que apontam para ele.
+
+`task_cards.local` diz que o card de uma task é de um board local: o `board_id` é o id do board local, o número é o do card no board e o endereço é vazio. O card fica na task como estava quando o card ou o board somem. A chave de um card local é `<id do board>#<número>`, que nunca colide com `dono/nome#N`.
+
+As imagens do corpo de um card local ficam em `local-boards/<board>/images/<uuid>.<ext>`, e o corpo as referencia como `images/<uuid>.<ext>`, a forma de uma imagem de rascunho. A gravação de uma discussão copia o arquivo da pasta da discussão para a pasta do board, e criar uma task ou uma discussão de um card copia a imagem para a pasta do item com o mesmo nome, então o corpo do card continua válido lá. As imagens de um card apagado ficam na pasta do board até a remoção do board, que apaga a pasta.
+
 ### Rascunhos do diálogo New discussion
 
-`new_discussion_drafts` guarda um rascunho por linha do diálogo **New discussion**: o board, com chave estrangeira e `ON DELETE CASCADE`, que leva os rascunhos junto com ele, o título e o texto como o usuário os digitou, e quando o rascunho foi criado e quando foi salvo pela última vez. Não tem relação com `discussion_drafts`, os rascunhos de cards que o agente de uma discussão escreve.
+`new_discussion_drafts` guarda um rascunho por linha do diálogo **New discussion**: o board, de qualquer tipo e por isso sem chave estrangeira (remover o board apaga os rascunhos dele), o título e o texto como o usuário os digitou, e quando o rascunho foi criado e quando foi salvo pela última vez. Não tem relação com `discussion_drafts`, os rascunhos de cards que o agente de uma discussão escreve.
 
 ### Deploys
 
@@ -128,7 +143,7 @@ O relatório abre com um cabeçalho `---` com `status`, `clean` ou `changes`, e 
 
 ### Artefatos de uma discussão
 
-Os artefatos de uma discussão ficam em `discussions/<dono do board>/<número do board>/<id>/`, com os oito primeiros caracteres do id da discussão, para que duas discussões do mesmo board tenham cada uma a sua pasta. A pasta é criada com `0700` e guarda:
+Os artefatos de uma discussão ficam em `discussions/<dono do board>/<número do board>/<id>/` num board do GitHub e em `discussions/local/<id do board>/<id>/` num board local, com os oito primeiros caracteres do id da discussão, para que duas discussões do mesmo board tenham cada uma a sua pasta. A pasta é criada com `0700` e guarda:
 
 ```
 context.md          o contexto inicial, escrito pelo app quando a discussão nasce
