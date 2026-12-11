@@ -63,7 +63,7 @@ import {
   type TaskMode,
 } from "@/lib/wails";
 import { cloneRepository, createTask } from "@/store/actions";
-import { useAppStore, useModelCatalog, useOpenTaskId } from "@/store/app-store";
+import { useAppStore, useBoard, useModelCatalog, useOpenTaskId } from "@/store/app-store";
 
 const NO_MODELS: readonly StageModel[] = [];
 const NO_KEYS: readonly string[] = [];
@@ -179,7 +179,8 @@ function NewTaskFields({ origin }: NewTaskFieldsProps) {
   // The choices hold every stage, so an adjustment to a stage both modes have
   // survives a change of mode; the list and its summary show the mode's own.
   const modelStages = modelStagesOf(mode);
-  const refresh = useCardRefresh(origin?.boardId ?? "", origin?.card ?? null);
+  const originBoard = useBoard(origin?.boardId ?? "");
+  const refresh = useCardRefresh(origin?.boardId ?? "", origin?.card ?? null, originBoard);
   const cardImages = useCardImages(
     origin?.boardId ?? "",
     origin === null ? NO_KEYS : [origin.card.key],

@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { screenStepOf } from "@/features/task/step-status";
 import { readStoredPreference } from "@/features/theme/theme";
-import { boardOfRepository, findBoard } from "@/lib/boards";
+import { boardOfRepository, findBoard, isBoardRead } from "@/lib/boards";
 import type { RequestFocus } from "@/lib/focus";
 import { type Attachment, revokeAttachments } from "@/lib/images";
 import {
@@ -1836,7 +1836,7 @@ export function useBoardCard(boardId: string, key: string): BoardCardReading {
       if (board === null) {
         return { board: "missing", card: null };
       }
-      if (board.readAt === "") {
+      if (!isBoardRead(board)) {
         return { board: "unread", card: null };
       }
       return { board: "read", card: (board.cards ?? []).find((card) => card.key === key) ?? null };

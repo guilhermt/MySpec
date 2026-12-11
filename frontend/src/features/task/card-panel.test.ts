@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { cardViewOf, noticeOf, referenceOf, relationsOf } from "@/features/task/card-panel";
+import {
+  cardReference,
+  cardViewOf,
+  noticeOf,
+  referenceOf,
+  relationsOf,
+} from "@/features/task/card-panel";
 import type { BoardCard } from "@/lib/wails";
 import type { BoardCardReading } from "@/store/app-store";
 import { makeBoardCard, makeTaskCard } from "@/test/wails-mock";
@@ -265,5 +271,43 @@ describe("cardViewOf", () => {
       body: "Email and password.",
     });
     expect(view.relations).toEqual(relationsOf(read, NO_KEYS));
+  });
+});
+
+describe("a card of a local board", () => {
+  const kept = makeTaskCard({
+    boardId: "local-1",
+    key: "#4",
+    number: 4,
+    local: true,
+    url: "",
+    epic: {
+      key: "#3",
+      repository: "dev/api",
+      number: 3,
+      title: "Accounts",
+      url: "",
+      state: "open",
+    },
+  });
+
+  it.each([
+    ["missing", { board: "missing", card: null }, "The board of this card was removed."],
+    ["unread", { board: "unread", card: null }, null],
+    ["read but without the card", { board: "read", card: null }, null],
+  ] as const)("says only that the board is gone: %s", (_name, reading, expected) => {
+    expect(noticeOf(reading as BoardCardReading, true)).toBe(expected);
+  });
+
+  it("names the card #n, and its epic #n whatever the repository", () => {
+    const view = cardViewOf(kept, null, NO_KEYS);
+
+    expect(cardReference(view)).toBe("#4");
+    expect(view.local).toBe(true);
+    expect(view.relations[0]?.items[0]?.number).toBe("#3");
+  });
+
+  it("keeps owner/name#n for a card of GitHub", () => {
+    expect(cardReference(cardViewOf(makeTaskCard(), null, NO_KEYS))).toBe("dev/web#12");
   });
 });

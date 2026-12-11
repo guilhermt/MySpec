@@ -21,6 +21,7 @@ import {
   makeArchivedTask,
   makeBoard,
   makeDiscussion,
+  makeLocalBoard,
   makeRepository,
   makeReviewSummary,
   makeState,
@@ -374,5 +375,29 @@ describe("goneOutcome and goneTitle", () => {
   ] as const)("reads what became of %o", (location, outcome, title) => {
     expect(goneOutcome(leftApp, location)).toBe(outcome);
     expect(goneTitle(location, outcome)).toBe(title);
+  });
+});
+
+describe("breadcrumbOf a task of a local card", () => {
+  const local = makeLocalBoard({ id: "local-1", title: "Notes" });
+  const app = makeState({
+    boards: [makeBoard({ id: "board-1", title: "Roadmap" }), local],
+    repositories: [makeRepository({ id: "repo-1", boardId: "board-1" })],
+    tasks: [
+      makeTask({ id: "on-local", card: makeTaskCard({ boardId: "local-1", local: true }) }),
+      makeTask({ id: "gone", card: makeTaskCard({ boardId: "removed", local: true }) }),
+    ],
+  });
+
+  it("names the local board of the card, not the board of the repository", () => {
+    expect(breadcrumbOf(app, { kind: "task", id: "on-local" })).toEqual([
+      { label: "Notes", location: { kind: "board", id: "local-1" } },
+    ]);
+  });
+
+  it("says No board when the board of the card was removed", () => {
+    expect(breadcrumbOf(app, { kind: "task", id: "gone" })).toEqual([
+      { label: "No board", location: null },
+    ]);
   });
 });

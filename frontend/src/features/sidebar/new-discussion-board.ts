@@ -1,5 +1,5 @@
 import { defaultDiscussionBoard } from "@/features/discussion/new-discussion";
-import { boardOfRepository, findBoard } from "@/lib/boards";
+import { boardOfTask, findBoard, isBoardRead } from "@/lib/boards";
 import type { Location } from "@/lib/locations";
 import type { State } from "@/lib/wails";
 
@@ -30,7 +30,7 @@ export function discussionTarget(app: State | null, location: Location): Discuss
   if (app === null || only === undefined) {
     return NO_BOARD;
   }
-  if (!boards.some((board) => board.readAt !== "")) {
+  if (!boards.some((board) => isBoardRead(board))) {
     return NOT_READ;
   }
   const here = placeBoard(app, location);
@@ -51,7 +51,7 @@ function placeBoard(app: State, location: Location): string | null {
       return findBoard(app, location.id)?.id ?? null;
     case "task": {
       const task = app.tasks?.find((candidate) => candidate.id === location.id);
-      return task === undefined ? null : (boardOfRepository(app, task.repositoryId)?.id ?? null);
+      return task === undefined ? null : (boardOfTask(app, task)?.id ?? null);
     }
     case "discussion": {
       const discussion = app.discussions?.find((candidate) => candidate.id === location.id);

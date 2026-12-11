@@ -1,4 +1,5 @@
 import { discussionRow, type ItemRow, reviewRow, taskRow } from "@/features/sidebar/sidebar-tree";
+import { isBoardRead, isLocalBoard } from "@/lib/boards";
 import { breadcrumbOf, isActiveItem, type Location, locationExists } from "@/lib/locations";
 import { cloneMissingText, findRepository, shortName } from "@/lib/repositories";
 import { compareSituations } from "@/lib/situations";
@@ -216,6 +217,9 @@ function namesOf(repositories: readonly Repository[]): string {
 
 // readingOf is what the right edge of a board says of its reading.
 function readingOf(board: Board, now: number): BoardLineModel["reading"] {
+  if (isLocalBoard(board)) {
+    return { text: "Local board", tone: "quiet", shimmer: false };
+  }
   const shimmer = board.reading;
   if (board.readAt === "" && board.reading) {
     return { text: "reading…", tone: "quiet", shimmer };
@@ -240,12 +244,11 @@ export function boardLines(app: State, now: number): BoardLineModel[] {
   return (app.boards ?? []).map((board) => {
     const repositories = repositoriesOf(app, board.repositoryIds ?? []);
     const count = openCards(board);
-    const cards =
-      board.readAt === ""
-        ? ""
-        : count === 0
-          ? "No open cards"
-          : `${count} open ${plural(count, "card", "cards")}`;
+    const cards = !isBoardRead(board)
+      ? ""
+      : count === 0
+        ? "No open cards"
+        : `${count} open ${plural(count, "card", "cards")}`;
     const names = namesOf(repositories);
     const reading = readingOf(board, now);
     return {

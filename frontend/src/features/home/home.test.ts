@@ -6,6 +6,7 @@ import {
   makeBoard,
   makeBoardCard,
   makeDiscussion,
+  makeLocalBoard,
   makePullRequestRow,
   makeRepository,
   makeReviewCenter,
@@ -466,6 +467,30 @@ describe("noBoardLine", () => {
           error: "",
         },
       ],
+    });
+  });
+});
+
+describe("boardLines of a local board", () => {
+  it("says Local board and counts the open cards", () => {
+    const board = makeLocalBoard({
+      id: "local-1",
+      title: "Notes",
+      repositoryIds: ["web"],
+      cards: [
+        makeBoardCard({ key: "#1", number: 1, statusId: "todo" }),
+        makeBoardCard({ key: "#2", number: 2, statusId: "done", final: true }),
+      ],
+    });
+    const state = makeState({
+      boards: [board],
+      repositories: [makeRepository({ id: "web", fullName: "acme/web" })],
+    });
+
+    expect(boardLines(state, NOW)[0]).toMatchObject({
+      summary: "1 open card · web",
+      reading: { text: "Local board", tone: "quiet", shimmer: false },
+      label: "Notes, 1 open card, Local board",
     });
   });
 });
