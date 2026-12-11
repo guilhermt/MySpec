@@ -56,6 +56,9 @@ type Deps struct {
 	Now      func() time.Time // defaults to time.Now
 	NewID    func() string    // defaults to uuid.NewString
 	OnChange func()           // after any change to the list or a discussion; may be nil
+	// LocalImagesDir is the folder of the images of a local board; nil treats
+	// every discussion as one of a GitHub board.
+	LocalImagesDir func(boardID string) string
 }
 
 // Service owns the discussions, active and archived, the drafts of each one
@@ -68,6 +71,8 @@ type Service struct {
 	newID    func() string
 	onChange func()
 
+	localImagesDir func(boardID string) string
+
 	mu          sync.Mutex
 	discussions []Discussion       // active, in creation order
 	archived    []Discussion       // by archived_at, newest first
@@ -77,13 +82,14 @@ type Service struct {
 // New builds a Service from deps.
 func New(deps Deps) *Service {
 	s := &Service{
-		store:    deps.Store,
-		dataDir:  deps.DataDir,
-		log:      deps.Log,
-		now:      deps.Now,
-		newID:    deps.NewID,
-		onChange: deps.OnChange,
-		drafts:   map[string][]Draft{},
+		store:          deps.Store,
+		dataDir:        deps.DataDir,
+		log:            deps.Log,
+		now:            deps.Now,
+		newID:          deps.NewID,
+		onChange:       deps.OnChange,
+		localImagesDir: deps.LocalImagesDir,
+		drafts:         map[string][]Draft{},
 	}
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
@@ -123,8 +129,26 @@ func (s *Service) Sync(ctx context.Context) error {
 
 	s.mu.Lock()
 	s.discussions, s.archived, s.drafts = active, archived, drafts
+	for id, of := range s.drafts {
+		s.setDrafts(id, of)
+	}
 	s.mu.Unlock()
 	return nil
+}
+
+// setDrafts replaces the cached drafts of a discussion, marking each one as
+// of a local board when the discussion is. The caller holds s.mu.
+func (s *Service) setDrafts(id string, drafts []Draft) {
+	local := false
+	if index := indexOf(s.discussions, id); index >= 0 {
+		local = s.discussions[index].Local()
+	} else if index := indexOf(s.archived, id); index >= 0 {
+		local = s.archived[index].Local()
+	}
+	for i := range drafts {
+		drafts[i].Local = local
+	}
+	s.drafts[id] = drafts
 }
 
 // List returns copies of the active discussions in creation order.
@@ -189,8 +213,11 @@ type CreateParams struct {
 	Text           string
 	Mode           Mode // "" for ModeRefine
 	InitialContext string
-	Cards          []InputCard
-	Images         []images.Upload // the images of the initial context, in the order they reach the agent
+	// BoardKind is BoardGitHub when empty. A local board has no BoardOwner and
+	// no BoardNumber.
+	BoardKind BoardKind
+	Cards     []InputCard
+	Images    []images.Upload // the images of the initial context, in the order they reach the agent
 }
 
 // Create validates, creates the artifact folder with the initial context in it
@@ -207,6 +234,10 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Discussion, error
 	if text == "" && len(p.Cards) == 0 {
 		return Discussion{}, fmt.Errorf("create discussion: %w", ErrNothingToDiscuss)
 	}
+	kind := p.BoardKind
+	if kind == "" {
+		kind = BoardGitHub
+	}
 	mode, modeErr := ParseMode(string(p.Mode))
 	if modeErr != nil {
 		return Discussion{}, fmt.Errorf("create discussion: %w", modeErr)
@@ -221,6 +252,7 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Discussion, error
 	d := Discussion{
 		ID:             s.newID(),
 		BoardID:        p.BoardID,
+		BoardKind:      kind,
 		BoardTitle:     p.BoardTitle,
 		Title:          title,
 		Text:           text,
@@ -230,7 +262,11 @@ func (s *Service) Create(ctx context.Context, p CreateParams) (Discussion, error
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
-	d.ArtifactsDir = ArtifactsDir(s.dataDir, p.BoardOwner, p.BoardNumber, d.ID)
+	if d.Local() {
+		d.ArtifactsDir = LocalArtifactsDir(s.dataDir, p.BoardID, d.ID)
+	} else {
+		d.ArtifactsDir = ArtifactsDir(s.dataDir, p.BoardOwner, p.BoardNumber, d.ID)
+	}
 
 	// The folder is named after the discussion, so it is ours: a failed insert
 	// takes it with it.
@@ -271,6 +307,13 @@ func (s *Service) writeContext(d Discussion) error {
 	return nil
 }
 
+// DraftImages are the images of a body of a draft of the discussion, checked
+// where the discussion keeps them: its own folder and, for a discussion of a
+// local board, the images folder of the board.
+func (s *Service) DraftImages(d Discussion, body string) []BodyImage {
+	return d.DraftImagesIn(body, s.localImagesDir)
+}
+
 // RecordDrafts reconciles the drafts of the artifact with what is stored: what
 // the agent did not change keeps the edits and the decisions it had, what it
 // changed is replaced, and a published draft never moves. Recorded says what
@@ -283,7 +326,10 @@ func (s *Service) RecordDrafts(ctx context.Context, id string, a Artifact) (Reco
 
 	stored := s.Drafts(id)
 	drafts, rec := reconcile(id, stored, a, d.DraftsRevision+1,
-		func(body string) bool { return ImagesError(d.DraftImages(body)) != nil })
+		func(body string) bool { return ImagesError(s.DraftImages(d, body)) != nil })
+	for i := range drafts {
+		drafts[i].Local = d.Local()
+	}
 	rec.Changed = !equalDrafts(stored, drafts)
 	if !rec.Changed && d.DraftsRead {
 		return Recorded{Round: rec.Round}, nil
@@ -302,7 +348,7 @@ func (s *Service) RecordDrafts(ctx context.Context, id string, a Artifact) (Reco
 	}
 
 	s.mu.Lock()
-	s.drafts[id] = drafts
+	s.setDrafts(id, drafts)
 	s.mu.Unlock()
 	s.save(d)
 
@@ -327,7 +373,7 @@ func (s *Service) SetDraftText(ctx context.Context, id, draftID, title, body str
 			return fmt.Errorf("set text of draft %s of discussion %s: %w", draftID, id, ErrEmptyText)
 		}
 		d.Title, d.Body = title, body
-		if ImagesError(disc.DraftImages(body)) != nil {
+		if ImagesError(s.DraftImages(disc, body)) != nil {
 			unapprove(d)
 		}
 		return nil
@@ -402,7 +448,7 @@ func (s *Service) SetDraftEpic(ctx context.Context, id, draftID, value string) e
 		return err
 	}
 	s.mu.Lock()
-	s.drafts[id] = drafts
+	s.setDrafts(id, drafts)
 	s.mu.Unlock()
 	s.changed()
 	return nil
@@ -491,7 +537,7 @@ func (s *Service) Decide(ctx context.Context, id, draftID string, decision Decis
 			return fmt.Errorf("approve draft %s of discussion %s: %w", draftID, id, ErrUntitled)
 		}
 		if decided == DecisionApproved {
-			if err := ImagesError(disc.DraftImages(d.Body)); err != nil {
+			if err := ImagesError(s.DraftImages(disc, d.Body)); err != nil {
 				return fmt.Errorf("approve draft %s of discussion %s: %w", draftID, id, err)
 			}
 		}
@@ -518,7 +564,7 @@ func (s *Service) SaveDraftImage(id, draftID string, data []byte) (images.Image,
 	if draft.Published.Started() {
 		return images.Image{}, fmt.Errorf("save image of draft %s of discussion %s: %w", draftID, id, ErrPublished)
 	}
-	if len(data) > images.MaxPublishSize {
+	if !d.Local() && len(data) > images.MaxPublishSize {
 		return images.Image{}, fmt.Errorf("save image of draft %s of discussion %s: %w", draftID, id, images.ErrTooLargeToPublish)
 	}
 	saved, err := images.Save(d.ArtifactsDir, []images.Upload{{Image: images.Image{Origin: images.OriginUser}, Data: data}})
@@ -578,7 +624,7 @@ func (s *Service) GroupIntoEpic(ctx context.Context, id string, draftIDs []strin
 	}
 
 	s.mu.Lock()
-	s.drafts[id] = drafts
+	s.setDrafts(id, drafts)
 	s.mu.Unlock()
 
 	s.log.Info("discussion drafts grouped", "discussion", id, "draft", epic.ID, "cards", len(members))
@@ -662,7 +708,7 @@ func (s *Service) ClearPublishErrors(ctx context.Context, id string, draftIDs []
 	}
 
 	s.mu.Lock()
-	s.drafts[id] = drafts
+	s.setDrafts(id, drafts)
 	s.mu.Unlock()
 	s.changed()
 	return nil
@@ -790,6 +836,9 @@ func cardWriters(active, archived []Discussion, drafts map[string][]Draft) map[s
 				continue
 			}
 			key := task.IssueKey(draft.Owner, draft.Name, draft.Published.Number)
+			if d.Local() {
+				key = task.LocalCardKey(d.BoardID, draft.Published.Number)
+			}
 			best, found := writers[key]
 			when := draft.Published.At
 			if !found || when.After(best.at) || (when.Equal(best.at) && d.CreatedAt.After(best.discussion.CreatedAt)) {
@@ -818,6 +867,100 @@ func (s *Service) CardWriters() map[string]Writer {
 		converted[key] = Writer{ID: w.discussion.ID, Title: w.discussion.Title, Archived: w.archived}
 	}
 	return converted
+}
+
+// CardUseKind is how an active discussion holds a card of a local board.
+type CardUseKind string
+
+// The ways a discussion holds a card, in the order that decides which one a
+// card reports.
+const (
+	CardUseInput     CardUseKind = "input"     // the card is an input of the discussion
+	CardUseUpdate    CardUseKind = "update"    // an update draft of the card is not published yet
+	CardUseReference CardUseKind = "reference" // an unpublished draft names the card as its epic or a dependency
+)
+
+var cardUseKinds = []CardUseKind{CardUseInput, CardUseUpdate, CardUseReference}
+
+// CardUse is why a card of a local board can't be deleted: the first use of
+// it by an active discussion, in this order of kinds.
+type CardUse struct {
+	Kind       CardUseKind
+	Discussion string // the title of the discussion
+}
+
+// LocalCardUses is, for each card number of a local board, the first use of
+// it by the active discussions of the board: by kind, then by discussion, the
+// oldest first. A card nothing holds is not in the map.
+func (s *Service) LocalCardUses(boardID string) map[int]CardUse {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	uses := map[int]CardUse{}
+	for _, kind := range cardUseKinds {
+		for _, d := range s.discussions {
+			if !d.Local() || d.BoardID != boardID {
+				continue
+			}
+			for _, number := range cardNumbersHeld(d, s.drafts[d.ID], kind) {
+				if _, taken := uses[number]; !taken {
+					uses[number] = CardUse{Kind: kind, Discussion: d.Title}
+				}
+			}
+		}
+	}
+	return uses
+}
+
+// cardNumbersHeld are the cards of a local board a discussion holds in one way.
+func cardNumbersHeld(d Discussion, drafts []Draft, kind CardUseKind) []int {
+	var numbers []int
+	if kind == CardUseInput {
+		for _, c := range d.Cards {
+			numbers = append(numbers, c.Number)
+		}
+		return numbers
+	}
+	for _, draft := range drafts {
+		if draft.Published.Started() || draft.Decision == DecisionDiscarded {
+			continue
+		}
+		switch kind {
+		case CardUseUpdate:
+			if draft.Kind == KindUpdate && draft.Card != nil {
+				numbers = append(numbers, draft.Card.Number)
+			}
+		case CardUseReference:
+			if ref, ok := draft.EpicRef(); ok && ref.Local {
+				numbers = append(numbers, ref.Number)
+			}
+			for _, dep := range draft.Dependencies {
+				if dep.Local {
+					numbers = append(numbers, dep.Number)
+				}
+			}
+		case CardUseInput:
+		}
+	}
+	return numbers
+}
+
+// ReloadDrafts reads the drafts of an active discussion again from the store
+// and replaces the cached ones. A write that goes through the store on its own,
+// like the publication on a local board, calls it afterwards.
+func (s *Service) ReloadDrafts(ctx context.Context, id string) error {
+	if _, ok := s.Get(id); !ok {
+		return fmt.Errorf("reload drafts of discussion %s: %w", id, ErrNotFound)
+	}
+	drafts, err := s.store.Drafts(ctx, id)
+	if err != nil {
+		return fmt.Errorf("reload drafts of discussion %s: %w", id, err)
+	}
+	s.mu.Lock()
+	s.setDrafts(id, drafts)
+	s.mu.Unlock()
+	s.changed()
+	return nil
 }
 
 // editDraft rewrites one draft of an active discussion with what the user

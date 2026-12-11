@@ -40,6 +40,15 @@ func ParseKind(value string) (Kind, error) {
 	return Kind(value), nil
 }
 
+// BoardKind is the kind of the board a discussion belongs to.
+type BoardKind string
+
+// The kinds of board a discussion belongs to.
+const (
+	BoardGitHub BoardKind = "github" // a board of GitHub Projects; cards are issues
+	BoardLocal  BoardKind = "local"  // a board kept only in MySpec; cards are named #number
+)
+
 // Mode is how the agent conducts a discussion.
 type Mode string
 
@@ -123,39 +132,60 @@ type InputCard struct {
 	Number int
 	Title  string
 	URL    string
+	// Board is the id of the local board of a card of a local board; "" for an
+	// issue on GitHub.
+	Board string
 }
 
-// Key identifies the issue of the card: owner/name#number, in lower case.
-func (c InputCard) Key() string { return task.IssueKey(c.Owner, c.Name, c.Number) }
+// Key identifies the card: owner/name#number in lower case for an issue, the
+// key of the card on its board for a card of a local board.
+func (c InputCard) Key() string {
+	if c.Board != "" {
+		return task.LocalCardKey(c.Board, c.Number)
+	}
+	return task.IssueKey(c.Owner, c.Name, c.Number)
+}
 
-// Reference is the card as GitHub names it: owner/name#number.
+// Reference is the card as the discussion names it: owner/name#number for an
+// issue, #number for a card of a local board.
 func (c InputCard) Reference() string {
+	if c.Board != "" {
+		return "#" + strconv.Itoa(c.Number)
+	}
 	return c.Owner + "/" + c.Name + "#" + strconv.Itoa(c.Number)
 }
 
 // refFullName is an issue as a draft names it: owner/name#number.
 var refFullName = regexp.MustCompile(`^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#(\d+)$`)
 
+// refLocalCard is a card of the local board of a discussion: #number.
+var refLocalCard = regexp.MustCompile(`^#(\d+)$`)
+
 // refDraftID is the id of a draft of the discussion.
 var refDraftID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 // Ref names what a draft points at: another draft of the discussion, by id, or
-// an issue on GitHub. Exactly one of Draft and the issue fields is set.
+// an issue on GitHub, or a card of the local board. Exactly one of Draft and the
+// issue fields is set.
 type Ref struct {
 	Draft  string
 	Owner  string
 	Name   string
 	Number int
+	Local  bool // a card of the local board, #number, with Owner and Name empty
 }
 
 // IsDraft reports whether the reference points at a draft of the discussion.
 func (r Ref) IsDraft() bool { return r.Draft != "" }
 
 // String is the reference as a draft writes it: the draft id, or
-// owner/name#number.
+// owner/name#number, or #number for a card of the local board.
 func (r Ref) String() string {
 	if r.IsDraft() {
 		return r.Draft
+	}
+	if r.Local {
+		return "#" + strconv.Itoa(r.Number)
 	}
 	return r.Owner + "/" + r.Name + "#" + strconv.Itoa(r.Number)
 }
@@ -166,11 +196,14 @@ func (r Ref) Key() string {
 	if r.IsDraft() {
 		return "draft:" + r.Draft
 	}
+	if r.Local {
+		return "#" + strconv.Itoa(r.Number)
+	}
 	return task.IssueKey(r.Owner, r.Name, r.Number)
 }
 
-// ParseRef reads a reference: owner/name#number of an issue, or the id of a
-// draft of the discussion.
+// ParseRef reads a reference: owner/name#number of an issue, #number of a card
+// of the local board, or the id of a draft of the discussion.
 func ParseRef(value string) (Ref, bool) {
 	value = strings.TrimSpace(value)
 	if m := refFullName.FindStringSubmatch(value); m != nil {
@@ -179,6 +212,13 @@ func ParseRef(value string) (Ref, bool) {
 			return Ref{}, false
 		}
 		return Ref{Owner: m[1], Name: m[2], Number: number}, true
+	}
+	if m := refLocalCard.FindStringSubmatch(value); m != nil {
+		number, err := strconv.Atoi(m[1])
+		if err != nil || number <= 0 {
+			return Ref{}, false
+		}
+		return Ref{Local: true, Number: number}, true
 	}
 	if refDraftID.MatchString(value) {
 		return Ref{Draft: value}, true
@@ -248,6 +288,7 @@ type Draft struct {
 	Warnings           []string // what a publication or a rewrite said
 	PublishError       string   // why the last publication failed; "" otherwise
 	Published          Publication
+	Local              bool // the discussion is of a local board; set when loading
 }
 
 // IsCard reports whether the draft is a card, which an epic is not.
@@ -270,8 +311,9 @@ func (d Draft) Loose() bool { return d.IsCard() && !d.InEpicDraft() }
 // FullName is the repository of the issue of the draft, as GitHub names it.
 func (d Draft) FullName() string { return d.Owner + "/" + d.Name }
 
-// Reference is the issue of the draft as GitHub names it: the one it published,
-// or the card an update rewrites. It is "" before either.
+// Reference is the issue of the draft as GitHub names it, or #number on a local
+// board: the one it published, or the card an update rewrites. It is "" before
+// either.
 func (d Draft) Reference() string {
 	number := d.Published.Number
 	if number == 0 && d.Card != nil {
@@ -279,6 +321,9 @@ func (d Draft) Reference() string {
 	}
 	if number == 0 {
 		return ""
+	}
+	if d.Local {
+		return "#" + strconv.Itoa(number)
 	}
 	return d.FullName() + "#" + strconv.Itoa(number)
 }
@@ -333,6 +378,7 @@ var Fields = []string{"title", "body", "repository", "module", "epic", "dependen
 type Discussion struct {
 	ID             string
 	BoardID        string
+	BoardKind      BoardKind
 	BoardTitle     string // as it was when the discussion was created
 	Title          string
 	Text           string // what the user wrote when creating it; "" for none
@@ -350,6 +396,9 @@ type Discussion struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 }
+
+// Local reports whether the discussion is of a local board.
+func (d Discussion) Local() bool { return d.BoardKind == BoardLocal }
 
 // Archived reports whether the discussion left the list for the history.
 func (d Discussion) Archived() bool { return !d.ArchivedAt.IsZero() }
@@ -383,11 +432,20 @@ const EpicTitleMaxLen = 256
 // ArtifactsDir is where the artifacts of a discussion live: one folder per
 // board, as GitHub names it, and one per discussion.
 func ArtifactsDir(dataDir, boardOwner string, boardNumber int, id string) string {
-	short := id
-	if len(short) > idPrefixLen {
-		short = short[:idPrefixLen]
+	return filepath.Join(dataDir, discussionsDirName, boardOwner, strconv.Itoa(boardNumber), shortID(id))
+}
+
+// LocalArtifactsDir is where the artifacts of a discussion of a local board
+// live: one folder per board, by its id, and one per discussion.
+func LocalArtifactsDir(dataDir, boardID, id string) string {
+	return filepath.Join(dataDir, discussionsDirName, "local", boardID, shortID(id))
+}
+
+func shortID(id string) string {
+	if len(id) > idPrefixLen {
+		return id[:idPrefixLen]
 	}
-	return filepath.Join(dataDir, discussionsDirName, boardOwner, strconv.Itoa(boardNumber), short)
+	return id
 }
 
 // The ways an action on a discussion or on a draft is refused.
