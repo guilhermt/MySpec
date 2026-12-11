@@ -1,6 +1,7 @@
+import type { CardLinkView } from "@/components/system/draft-views";
 import type { MarkerBody, MarkerView } from "@/features/chat/markers";
 import { holdStands } from "@/features/discussion/discussion-status";
-import { cardEntries, isBlocked } from "@/features/discussion/drafts-card";
+import { cardEntries, isBlocked, type LocalBoard } from "@/features/discussion/drafts-card";
 import { contextCharacters } from "@/features/discussion/new-discussion";
 import { draftTitle, publishedOutcome } from "@/lib/drafts";
 import { imagesPart } from "@/lib/images";
@@ -23,6 +24,8 @@ export interface DiscussionInput {
   drafts: readonly Draft[];
   text: string;
   cards: readonly DiscussionCard[];
+  /** local is the local board the discussion writes on; null for a discussion of GitHub. */
+  local?: LocalBoard;
   /** documents is whether the screen has the Documents panel, which a document of the discussion opens in. */
   documents: boolean;
 }
@@ -56,7 +59,7 @@ export interface DraftRowView {
   /** status is the right side: "Created billing#479", "Publishing…", "Next", "Waits for the epic", "Discarded · not published", "Not decided", the reason of a failure… */
   status: string;
   tone: "normal" | "quiet" | "error";
-  link: { label: string; url: string } | null;
+  link: CardLinkView | null;
 }
 
 /** END is the key of what comes before the card of the drafts, when no marker of the next round is there. */
@@ -273,7 +276,7 @@ export function unreadableLineOf(marker: MarkerEntry): MarkerView {
 }
 
 // holdWord is what an approved draft that waits says on the right of its row.
-function holdWord(draft: Draft): string {
+function holdWord(draft: Draft, local: LocalBoard): string {
   const { hold } = draft;
   switch (asHoldReason(hold.reason)) {
     case "epic":
@@ -285,44 +288,49 @@ function holdWord(draft: Draft): string {
     case "epic_short":
       return "The epic needs two approved cards";
     case "epic_discarded":
-      return "The epic is discarded · not published";
+      return `The epic is discarded · not ${local === null ? "published" : "added"}`;
     case "":
       return "Next";
   }
 }
 
 // rowPrefix is the kind of a draft as its row opens: "Epic · ", "Update gateway#461 · ".
-function rowPrefix(draft: Draft): string {
+function rowPrefix(draft: Draft, local: LocalBoard): string {
   switch (asDraftKind(draft.kind)) {
     case "epic":
       return "Epic · ";
     case "update":
       return draft.card === null
         ? "Update · "
-        : `Update ${shortName(draft.card.repository)}#${draft.card.number} · `;
+        : `Update ${local === null ? shortName(draft.card.repository) : ""}#${draft.card.number} · `;
     case "new":
       return "";
   }
 }
 
 // rowOf is a draft in the list of a round, by what became of it.
-function rowOf(draft: Draft): DraftRowView {
+function rowOf(draft: Draft, local: LocalBoard): DraftRowView {
   const base = {
     key: draft.id,
     glyph: null,
-    prefix: rowPrefix(draft),
+    prefix: rowPrefix(draft, local),
     title: draftTitle(draft),
     link: null,
   };
   if (draft.published) {
-    const label = `${shortName(draft.repository)}#${draft.number}`;
-    const did = asDraftOutcome(draft.outcome) === "updated" ? "Updated" : "Created";
+    const updated = asDraftOutcome(draft.outcome) === "updated";
+    const label =
+      local === null ? `${shortName(draft.repository)}#${draft.number}` : `#${draft.number}`;
+    const did = updated ? "Updated" : local === null ? "Created" : "Added";
     return {
       ...base,
       glyph: "check",
       status: `${did} ${label}`,
       tone: "normal",
-      link: { label, url: draft.url },
+      link:
+        local === null
+          ? { label, url: draft.url, key: "" }
+          : { label, url: "", key: `${local.boardId}#${draft.number}` },
     };
   }
   if (draft.publishing) {
@@ -332,14 +340,18 @@ function rowOf(draft: Draft): DraftRowView {
     return { ...base, glyph: "error", status: draft.publishError, tone: "error" };
   }
   if (draft.decision === "discarded") {
-    return { ...base, status: "Discarded · not published", tone: "quiet" };
+    return {
+      ...base,
+      status: local === null ? "Discarded · not published" : "Discarded · not added",
+      tone: "quiet",
+    };
   }
   if (draft.decision === "approved") {
     const waits = asHoldReason(draft.hold.reason) !== "";
     return {
       ...base,
       glyph: waits ? "hold" : null,
-      status: holdWord(draft),
+      status: holdWord(draft, local),
       tone: waits && holdStands(draft) ? "normal" : "quiet",
     };
   }
@@ -355,8 +367,8 @@ function rowOf(draft: Draft): DraftRowView {
 }
 
 // rowsOf are the drafts of a round in the order of the card.
-function rowsOf(round: number, drafts: readonly Draft[]): DraftRowView[] {
-  return cardEntries({ drafts: [...drafts], round }).map((entry) => rowOf(entry.draft));
+function rowsOf(round: number, drafts: readonly Draft[], local: LocalBoard): DraftRowView[] {
+  return cardEntries({ drafts: [...drafts], round }).map((entry) => rowOf(entry.draft, local));
 }
 
 // span is the time of a publication, from the first draft to the last: "14:29 – 15:12"; "" without one.
@@ -376,14 +388,20 @@ function span(mine: readonly Draft[], now: number): string {
 }
 
 /** publishedLineOf is the line of the publication of a round, which tells its state from the drafts of the round and opens the list. */
-export function publishedLineOf(round: number, drafts: readonly Draft[], now: number): MarkerView {
+export function publishedLineOf(
+  round: number,
+  drafts: readonly Draft[],
+  now: number,
+  local: LocalBoard = null,
+): MarkerView {
+  const added = local === null ? "published" : "added";
   const mine = drafts.filter((draft) => draft.round === round);
   const published = mine.filter((draft) => draft.published).length;
   // The first that failed is the first in the order of the card, as the bar and Show say it.
   const failed = cardEntries({ drafts: [...drafts], round })
     .map((entry) => entry.draft)
     .filter((draft) => draft.publishError !== "");
-  const rows: MarkerBody = { kind: "drafts", rows: rowsOf(round, drafts) };
+  const rows: MarkerBody = { kind: "drafts", rows: rowsOf(round, drafts, local) };
   const timeText = span(mine, now);
   const view = (text: string, complement: string, tone?: "error"): MarkerView => ({
     ...line(tone === "error" ? "problem" : "pullRequest", text, complement, rows),
@@ -394,10 +412,10 @@ export function publishedLineOf(round: number, drafts: readonly Draft[], now: nu
   if (first !== undefined) {
     const more = failed.length > 1 ? ` and ${failed.length - 1} more` : "";
     return view(
-      "Publication stopped",
+      local === null ? "Publication stopped" : "Recording stopped",
       [
         `round ${round}`,
-        published > 0 ? `${published} published` : "",
+        published > 0 ? `${published} ${added}` : "",
         `${draftTitle(first)}${more} failed`,
       ]
         .filter((part) => part !== "")
@@ -407,8 +425,8 @@ export function publishedLineOf(round: number, drafts: readonly Draft[], now: nu
   }
   const open = mine.some((draft) => !draft.published && draft.decision !== "discarded");
   return view(
-    "Published",
-    `round ${round} · ${open ? `${published} so far` : publishedOutcome(mine) || "nothing published"}`,
+    local === null ? "Published" : "Added",
+    `round ${round} · ${open ? `${published} so far` : publishedOutcome(mine, local !== null) || `nothing ${added}`}`,
   );
 }
 
@@ -425,6 +443,7 @@ export function roundLineOf(
   round: number,
   drafts: readonly Draft[],
   revisions: number,
+  local: LocalBoard = null,
 ): MarkerView {
   const mine = drafts.filter((draft) => draft.round === round);
   const count = [counted(mine.length, "draft"), revisions > 0 ? revised(revisions) : ""]
@@ -433,10 +452,10 @@ export function roundLineOf(
   return line(
     "pullRequest",
     `Round ${round}`,
-    `${count} · ${publishedOutcome(mine) || "nothing published"}`,
+    `${count} · ${publishedOutcome(mine, local !== null) || `nothing ${local === null ? "published" : "added"}`}`,
     {
       kind: "drafts",
-      rows: rowsOf(round, drafts),
+      rows: rowsOf(round, drafts, local),
     },
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { ArchiveDiscussionDialog } from "@/features/discussion/ArchiveDiscussionDialog";
 import { DeleteDiscussionDialog } from "@/features/discussion/DeleteDiscussionDialog";
+import { isLocalDiscussion } from "@/features/discussion/drafts-card";
 import { GroupEpicDialog } from "@/features/discussion/GroupEpicDialog";
 import type { DiscussionSummary } from "@/lib/wails";
 import { useAppStore } from "@/store/app-store";
@@ -24,6 +25,7 @@ export function DiscussionDialogs({ discussion }: DiscussionDialogsProps) {
     title: discussion.title,
     drafts: discussion.drafts ?? [],
     running: discussion.running,
+    local: isLocalDiscussion(discussion),
   };
   const onOpenChange = (open: boolean) => {
     if (!open) {

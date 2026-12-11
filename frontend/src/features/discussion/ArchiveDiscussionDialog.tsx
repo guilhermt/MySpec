@@ -13,6 +13,8 @@ export interface ArchiveDiscussionDialogProps {
     id: string;
     title: string;
     drafts: readonly Draft[];
+    /** local is a discussion on a local board: what it added is named so. */
+    local?: boolean;
     running?: readonly SessionTasks[] | null;
   };
   open: boolean;
@@ -68,7 +70,7 @@ export function ArchiveDiscussionDialog({
     >
       <DialogBody>
         <p>The conversation ends. The drafts and what was published stay in History.</p>
-        <SunkenLine>{archiveSummary(discussion.drafts)}</SunkenLine>
+        <SunkenLine>{archiveSummary(discussion.drafts, discussion.local === true)}</SunkenLine>
         {ended.length > 0 && (
           <>
             <p>This also stops what runs in the background. It won't resume.</p>

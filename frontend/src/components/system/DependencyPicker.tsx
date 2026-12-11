@@ -24,6 +24,8 @@ export interface DependencyPickerProps {
   /** onToggle adds or takes out a value; it answers the refusal, null when it went through. */
   onToggle: (value: string) => Promise<string | null>;
   onClose: () => void;
+  /** local is the picker of a discussion on a local board: a card is typed as #N. */
+  local?: boolean;
 }
 
 /** CARDS_SHOWN is how many cards of the board the picker shows after the search. */
@@ -31,6 +33,9 @@ export const CARDS_SHOWN = 20;
 
 /** ISSUE_REF is a search that names an issue by owner/name#N, which can be depended on as typed. */
 const ISSUE_REF = /^[\w.-]+\/[\w.-]+#\d+$/;
+
+/** LOCAL_REF is a search that names a card of a local board by #N, which can be depended on as typed. */
+const LOCAL_REF = /^#\d+$/;
 
 /** GROUP_LABEL is the caps heading of a group, as MenuGroupLabel draws it. */
 const GROUP_LABEL =
@@ -46,6 +51,7 @@ function pickerModel(
   search: string,
   drafts: readonly DependencyOption[],
   cards: readonly DependencyOption[],
+  local: boolean,
 ): { groups: Group[]; typed: DependencyOption | null } {
   const query = search.trim().toLowerCase();
   const matches = (option: DependencyOption) =>
@@ -57,14 +63,16 @@ function pickerModel(
   const ref = search.trim();
   const known = [...drafts, ...cards].some((option) => option.value === ref);
   const typed =
-    ISSUE_REF.test(ref) && !known ? { value: ref, label: `Depend on ${ref}`, sub: "" } : null;
+    (local ? LOCAL_REF : ISSUE_REF).test(ref) && !known
+      ? { value: ref, label: `Depend on ${ref}`, sub: "" }
+      : null;
   return { groups, typed };
 }
 
 /**
  * DependencyPicker is the listbox, open in place, that chooses what a draft depends on: the drafts
  * of the discussion and the cards of the board, under a search that keeps the focus, and an issue
- * typed as owner/name#N. Choosing a chosen value takes it out, unless it is recorded on GitHub.
+ * typed as owner/name#N, or #N on a local board. Choosing a chosen value takes it out, unless it is recorded on GitHub.
  */
 export function DependencyPicker({
   chosen,
@@ -73,6 +81,7 @@ export function DependencyPicker({
   cards,
   onToggle,
   onClose,
+  local = false,
 }: DependencyPickerProps) {
   const id = useId();
   const search = useRef<HTMLInputElement>(null);
@@ -85,7 +94,7 @@ export function DependencyPicker({
     search.current?.focus({ preventScroll: true });
   }, []);
 
-  const { groups, typed } = pickerModel(query, drafts, cards);
+  const { groups, typed } = pickerModel(query, drafts, cards, local);
   const options = [...groups.flatMap((group) => group.options), ...(typed ? [typed] : [])];
   const optionId = (value: string) => `${id}-${options.findIndex((o) => o.value === value)}`;
   const activeIndex = options.findIndex((option) => option.value === active);
@@ -179,7 +188,7 @@ export function DependencyPicker({
             const next = event.target.value;
             setQuery(next);
             // As the search narrows the list, its first option is the one Enter chooses.
-            const model = pickerModel(next, drafts, cards);
+            const model = pickerModel(next, drafts, cards, local);
             const first = model.groups[0]?.options[0] ?? model.typed;
             setActive(next.trim() === "" ? null : (first?.value ?? null));
           }}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { needsRereading } from "@/lib/boards";
 import { messageOf } from "@/lib/errors";
-import type { BoardCard } from "@/lib/wails";
+import type { Board, BoardCard } from "@/lib/wails";
 import { discussionContext, refreshCard } from "@/store/actions";
 
 /** TEXT_DEBOUNCE_MS is how long the typing rests before the context is asked for again. */
@@ -21,16 +21,20 @@ export interface DiscussionContext {
  * useDiscussionContext assembles, read only, the context the discussion will start with. The cards
  * the dialog opens with are read again first when their reading is stale, once per opening, and
  * the context is asked for again when they end, whatever their outcome. A context that cannot be
- * read leaves the last one.
+ * read leaves the last one. The cards of a local board are never read again: the board is always as it is.
  */
 export function useDiscussionContext(
   boardId: string,
   text: string,
   cards: readonly BoardCard[],
+  board?: Pick<Board, "kind">,
 ): DiscussionContext {
+  const boardAtMount = useRef(board);
   const [context, setContext] = useState<string | null>(null);
   // Stale cards are refreshing from the first render, so nothing is read from them before.
-  const [refreshing, setRefreshing] = useState(() => cards.some((card) => needsRereading(card)));
+  const [refreshing, setRefreshing] = useState(() =>
+    cards.some((card) => needsRereading(card, boardAtMount.current)),
+  );
   const [failure, setFailure] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [debouncedText, setDebouncedText] = useState(text);
@@ -48,7 +52,7 @@ export function useDiscussionContext(
       return;
     }
     refreshStarted.current = true;
-    const stale = cardsAtMount.current.filter((card) => needsRereading(card));
+    const stale = cardsAtMount.current.filter((card) => needsRereading(card, boardAtMount.current));
     if (stale.length === 0) {
       return;
     }

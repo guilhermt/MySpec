@@ -17,6 +17,7 @@ import type { DiscussionInput } from "@/features/chat/discussion-markers";
 import { LINE } from "@/features/chat/entries/MarkerLine";
 import { IDLE_SESSION } from "@/features/chat/session";
 import { DeleteDiscussionDialog } from "@/features/discussion/DeleteDiscussionDialog";
+import { localBoardOf } from "@/features/discussion/drafts-card";
 import { ArchivedBody } from "@/features/history/ArchivedBody";
 import { ArchivedFacts } from "@/features/history/ArchivedFacts";
 import { ArchivedMarkers } from "@/features/history/ArchivedMarkers";
@@ -34,12 +35,13 @@ import { LocationHeader } from "@/features/navigation/LocationHeader";
 import { olderKey } from "@/lib/history";
 import { counted } from "@/lib/situations";
 import { cn } from "@/lib/utils";
-import { DISCUSSION_STAGE } from "@/lib/wails";
+import { asBoardKind, DISCUSSION_STAGE } from "@/lib/wails";
 import { loadTranscript, openExternal } from "@/store/actions";
 import { useAppStore, useBoard, useTranscript } from "@/store/app-store";
 
 // PublishedLine is a draft of the discussion: its kind, its title and what became of it.
 function PublishedLine({ row }: { row: PublishedRow }) {
+  const openBoardCard = useAppStore((state) => state.openBoardCard);
   const { outcome } = row;
   return (
     <li
@@ -53,7 +55,7 @@ function PublishedLine({ row }: { row: PublishedRow }) {
         text={row.title}
         className={cn(
           "min-w-0 flex-1 text-(length:--text-ui) leading-(--leading-ui)",
-          outcome.kind === "link" ? "text-ink-1" : "text-ink-2",
+          outcome.kind !== "text" ? "text-ink-1" : "text-ink-2",
         )}
       />
       {outcome.kind === "link" ? (
@@ -65,6 +67,19 @@ function PublishedLine({ row }: { row: PublishedRow }) {
             onClick={(event) => {
               event.preventDefault();
               void openExternal(outcome.href);
+            }}
+          >
+            {outcome.text}
+          </Link>
+        </Tooltip>
+      ) : outcome.kind === "card" ? (
+        <Tooltip content={outcome.tooltip}>
+          <Link
+            href="#"
+            className="shrink-0 text-(length:--text-meta) leading-(--leading-meta)"
+            onClick={(event) => {
+              event.preventDefault();
+              openBoardCard(outcome.boardId, outcome.key);
             }}
           >
             {outcome.text}
@@ -137,6 +152,7 @@ export function ArchivedDiscussion({ discussionId }: ArchivedDiscussionProps) {
             text: discussion.text,
             cards: discussion.cards ?? [],
             documents: false,
+            local: localBoardOf(discussion),
           },
     [discussion],
   );
@@ -205,7 +221,11 @@ export function ArchivedDiscussion({ discussionId }: ArchivedDiscussionProps) {
         <ArchivedFacts facts={archivedDiscussionFacts(discussion, now)} />
 
         {rows.length > 0 && (
-          <ArchivedSection title="What it published">
+          <ArchivedSection
+            title={
+              asBoardKind(discussion.boardKind) === "local" ? "What it added" : "What it published"
+            }
+          >
             <ul className="rounded-md shadow-[inset_0_0_0_var(--border)_var(--line-1)]">
               {rows.map((row) => (
                 <PublishedLine key={row.id} row={row} />
@@ -234,7 +254,12 @@ export function ArchivedDiscussion({ discussionId }: ArchivedDiscussionProps) {
       </ArchivedBody>
 
       <DeleteDiscussionDialog
-        discussion={{ id: discussion.id, title: discussion.title, drafts: discussion.drafts ?? [] }}
+        discussion={{
+          id: discussion.id,
+          title: discussion.title,
+          drafts: discussion.drafts ?? [],
+          local: asBoardKind(discussion.boardKind) === "local",
+        }}
         archived
         neighbor={neighbor}
         open={deleting}

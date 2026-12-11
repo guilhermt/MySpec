@@ -199,7 +199,7 @@ function NewDiscussionForm({ board, cardKeys, askBoard, onBoardChange }: NewDisc
   const written = hasWritten({ title, text, suggested, draftId });
   const toSave = saveReason({ title, text });
   const [showContext, setShowContext] = useState(false);
-  const context = useDiscussionContext(board.id, text, cards);
+  const context = useDiscussionContext(board.id, text, cards, board);
   const failureArrived = useArrivedLater(context.failure !== null);
   const cardImages = useCardImages(
     board.id,

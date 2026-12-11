@@ -462,7 +462,7 @@ describe("NewDiscussionDialog", () => {
       await waitFor(() => expect(field).toHaveFocus());
       expect(
         screen.getByText(
-          "The discussion reads the clones of the board's repositories and publishes its cards there.",
+          "The discussion reads the clones of the board's repositories and writes its cards on the board.",
         ),
       ).toBeInTheDocument();
 

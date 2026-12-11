@@ -500,7 +500,11 @@ describe("MarkerLine", () => {
                 title: "Billing",
                 status: "Created billing#479",
                 tone: "normal",
-                link: { label: "billing#479", url: "https://github.com/acme/billing/issues/479" },
+                link: {
+                  label: "billing#479",
+                  url: "https://github.com/acme/billing/issues/479",
+                  key: "",
+                },
               },
               {
                 key: "export",

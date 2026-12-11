@@ -316,18 +316,20 @@ export function discussionDetails(
  * archiveSummary is the line of the archive dialog: what was published, "Published: 5 issues in
  * round 1: 4 created, 1 updated", "Published: 7 issues in 3 rounds: 6 created, 1 updated" or
  * "Published: nothing", and what is left out, " · Not published: <titles>", the drafts neither
- * published nor discarded.
+ * published nor discarded. On a local board it reads "Added: 5 cards in round 1: 4 added, 1 updated"
+ * and " · Not added: <titles>".
  */
-export function archiveSummary(drafts: readonly Draft[]): string {
+export function archiveSummary(drafts: readonly Draft[], local = false): string {
   const published = drafts.filter((draft) => draft.published);
-  let line = "Published: nothing";
+  const lead = local ? "Added" : "Published";
+  let line = `${lead}: nothing`;
   if (published.length > 0) {
     const rounds = new Set(published.map((draft) => draft.round)).size;
     const where = rounds === 1 ? `round ${published[0]?.round ?? 0}` : counted(rounds, "round");
-    line = `Published: ${counted(published.length, "issue")} in ${where}: ${publishedOutcome(published)}`;
+    line = `${lead}: ${counted(published.length, local ? "card" : "issue")} in ${where}: ${publishedOutcome(published, local)}`;
   }
   const left = drafts.filter((draft) => !draft.published && draft.decision !== "discarded");
   return left.length === 0
     ? line
-    : `${line} · Not published: ${left.map((draft) => draftTitle(draft)).join(", ")}`;
+    : `${line} · Not ${local ? "added" : "published"}: ${left.map((draft) => draftTitle(draft)).join(", ")}`;
 }

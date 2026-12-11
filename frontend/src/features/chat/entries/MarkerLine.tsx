@@ -146,6 +146,7 @@ export function FindingsBody({
 // StatusText is the state of a row of a list of drafts, its issue on GitHub as the link inside it:
 // "Created web#470".
 function StatusText({ row }: { row: DraftRowView }) {
+  const openBoardCard = useAppStore((state) => state.openBoardCard);
   const { link } = row;
   const at = link === null ? -1 : row.status.indexOf(link.label);
   if (link === null || at === -1) {
@@ -155,11 +156,16 @@ function StatusText({ row }: { row: DraftRowView }) {
     <>
       {row.status.slice(0, at)}
       <Link
-        href={link.url}
-        external
+        href={link.key === "" ? link.url : "#"}
+        external={link.key === ""}
         onClick={(event) => {
           event.preventDefault();
-          void openExternal(link.url);
+          if (link.key === "") {
+            void openExternal(link.url);
+          } else {
+            // The key of a card of a local board is <board id>#<number>.
+            openBoardCard(link.key.slice(0, link.key.indexOf("#")), link.key);
+          }
         }}
       >
         {link.label}

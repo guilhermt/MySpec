@@ -1,5 +1,5 @@
 import type { SelectOption } from "@/components/system/Select";
-import { findBoard } from "@/lib/boards";
+import { findBoard, isBoardRead, isLocalBoard } from "@/lib/boards";
 import { findRepository, shortName } from "@/lib/repositories";
 import { counted, listed } from "@/lib/situations";
 import type { Board, BoardCard, NewDiscussionDraft, Repository, State } from "@/lib/wails";
@@ -179,6 +179,9 @@ export function boardLine(board: Board, repositories: readonly Repository[]): st
     .filter((repository): repository is Repository => repository !== undefined)
     .map((repository) => shortName(repository.fullName))
     .sort((a, b) => a.localeCompare(b));
+  if (isLocalBoard(board)) {
+    return ["Local board", names.join(", ")].filter((part) => part !== "").join(" · ");
+  }
   return [board.owner, `project ${board.number}`, names.join(", ")]
     .filter((part) => part !== "")
     .join(" · ");
@@ -206,7 +209,7 @@ export function unclonedRepositories(
 
 /** BOARD_FIELD_HELP is what sits under the Board field of the dialog. */
 export const BOARD_FIELD_HELP =
-  "The discussion reads the clones of the board's repositories and publishes its cards there.";
+  "The discussion reads the clones of the board's repositories and writes its cards on the board.";
 
 /** lastUsedBoard is the board of the discussion created last, active or archived; null when none still exists. */
 export function lastUsedBoard(app: State): string | null {
@@ -221,13 +224,19 @@ export function lastUsedBoard(app: State): string | null {
   return last !== null && findBoard(app, last.boardId) !== null ? last.boardId : null;
 }
 
+// isReadBoard tells whether the board of an id is registered and has what to show.
+function isReadBoard(app: State, id: string): boolean {
+  const board = findBoard(app, id);
+  return board !== null && isBoardRead(board);
+}
+
 /** defaultDiscussionBoard is the board the Board field starts on: the last used when read, else the first read board. */
 export function defaultDiscussionBoard(app: State): string | null {
   const last = lastUsedBoard(app);
-  if (last !== null && findBoard(app, last)?.readAt !== "") {
+  if (last !== null && isReadBoard(app, last)) {
     return last;
   }
-  return (app.boards ?? []).find((board) => board.readAt !== "")?.id ?? null;
+  return (app.boards ?? []).find((board) => isBoardRead(board))?.id ?? null;
 }
 
 // repositoryNames are the short names of the repositories of a board, alphabetically.
@@ -242,7 +251,18 @@ function repositoryNames(app: State, board: Board): string {
 export function boardOptions(app: State, now: number): SelectOption[] {
   const last = lastUsedBoard(app);
   return (app.boards ?? []).map((board) => {
-    if (board.readAt === "") {
+    if (isLocalBoard(board)) {
+      const parts = ["Local board", repositoryNames(app, board)];
+      if (board.id === last) {
+        parts.push("last used");
+      }
+      return {
+        value: board.id,
+        label: board.title,
+        sub: parts.filter((part) => part !== "").join(" · "),
+      };
+    }
+    if (!isBoardRead(board)) {
       return { value: board.id, label: board.title, sub: "not read yet", disabled: true };
     }
     const reading =

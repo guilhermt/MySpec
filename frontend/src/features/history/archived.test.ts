@@ -475,6 +475,53 @@ describe("publishedSentence", () => {
   });
 });
 
+describe("an archived discussion of a local board", () => {
+  const BOARD = "7d1c2f10-aaaa-4bbb-8ccc-0123456789ab";
+  const local = makeArchivedDiscussion({
+    board: "Notes",
+    boardId: BOARD,
+    boardKind: "local",
+    cards: [makeDiscussionCard({ repository: "acme/api", number: 3, url: "" })],
+    drafts: [
+      created("d1", 12, { url: "" }),
+      created("d2", 4, { url: "", outcome: "updated" }),
+      made("d3", { decision: "discarded" }),
+      made("d4"),
+    ],
+  });
+
+  it("says what it added, and names the cards it started from without a link", () => {
+    const facts = archivedDiscussionFacts(local, NOW);
+
+    expect(facts[0]).toEqual({ label: "Board", value: "Notes · from #3" });
+    expect(facts.at(-1)).toEqual({
+      label: "Added",
+      value: "2 of 4 drafts: 1 added, 1 updated",
+    });
+  });
+
+  it("lists each draft by the card it added, which opens on its board", () => {
+    expect(publishedRows(local).map((row) => row.outcome)).toEqual([
+      {
+        kind: "card",
+        text: "Added #12",
+        boardId: BOARD,
+        key: `${BOARD}#12`,
+        tooltip: "Open #12 on the board",
+      },
+      {
+        kind: "card",
+        text: "Updated #4",
+        boardId: BOARD,
+        key: `${BOARD}#4`,
+        tooltip: "Open #4 on the board",
+      },
+      { kind: "text", text: "Not added · discarded" },
+      { kind: "text", text: "Not added · not decided" },
+    ]);
+  });
+});
+
 describe("archivedDiscussionFacts", () => {
   const discussion = makeArchivedDiscussion({
     board: "Platform Roadmap",

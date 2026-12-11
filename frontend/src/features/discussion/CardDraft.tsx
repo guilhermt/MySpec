@@ -16,6 +16,8 @@ import {
   draftStateOf,
   fieldsLine,
   gestureLineOf,
+  isLocalDiscussion,
+  localBoardOf,
   onGitHub,
   warningsOf,
 } from "@/features/discussion/drafts-card";
@@ -26,6 +28,7 @@ import { focusDraft } from "@/lib/focus";
 import { shortName } from "@/lib/repositories";
 import { asDraftDecision, asDraftKind, type DiscussionSummary } from "@/lib/wails";
 import { openExternal, refreshCard, retryPublish } from "@/store/actions";
+import { useAppStore } from "@/store/app-store";
 
 export interface CardDraftProps {
   discussion: DiscussionSummary;
@@ -59,6 +62,9 @@ export function CardDraft({
 }: CardDraftProps) {
   const { draft } = entry;
   const kind = asDraftKind(draft.kind);
+  const local = isLocalDiscussion(discussion);
+  const localBoard = localBoardOf(discussion);
+  const openBoardCard = useAppStore((state) => state.openBoardCard);
   const [refresh, setRefresh] = useState<CardRefresh>({ kind: "fresh" });
   const [retrying, setRetrying] = useState(false);
 
@@ -67,7 +73,10 @@ export function CardDraft({
   const card = draft.card;
   const current = draft.current;
   const stale =
-    current !== null && card !== null && Date.now() - Date.parse(current.readAt) > STALE_CARD_MS;
+    !local &&
+    current !== null &&
+    card !== null &&
+    Date.now() - Date.parse(current.readAt) > STALE_CARD_MS;
   const refreshedFor = useRef<number | null>(null);
   useEffect(() => {
     if (!stale || card === null || refreshedFor.current === draft.revision) {
@@ -84,7 +93,7 @@ export function CardDraft({
   }, [stale, card, draft.revision, discussion.boardId]);
 
   const reading: CardRefresh =
-    kind === "update" && current === null && refresh.kind === "fresh"
+    !local && kind === "update" && current === null && refresh.kind === "fresh"
       ? { kind: "missing" }
       : refresh;
   const changes =
@@ -100,6 +109,8 @@ export function CardDraft({
   const onOpenDependency = (dependency: DependencyView) => {
     if (dependency.draft !== null) {
       focusDraft(dependency.draft, false);
+    } else if (dependency.card !== "") {
+      openBoardCard(discussion.boardId, dependency.card);
     } else {
       void openExternal(dependency.url);
     }
@@ -149,7 +160,9 @@ export function CardDraft({
         kind={kindLabel(draft)}
         cardLink={
           kind === "update" && card !== null
-            ? { label: `${shortName(card.repository)}#${card.number}`, url: card.url }
+            ? local
+              ? { label: `#${card.number}`, url: "", key: card.key }
+              : { label: `${shortName(card.repository)}#${card.number}`, url: card.url, key: "" }
             : null
         }
         revised={draft.revised}
@@ -160,7 +173,7 @@ export function CardDraft({
         fields={fieldsLine(draft, discussion)}
         dependencies={dependencyViews(draft, discussion)}
         onGitHub={onGitHub(draft)}
-        warnings={warningsOf(draft, reading)}
+        warnings={warningsOf(draft, reading, local)}
         refreshing={reading.kind === "refreshing"}
         body={
           <Markdown
@@ -169,7 +182,7 @@ export function CardDraft({
             images={{
               kind: "draft",
               discussionId: discussion.id,
-              issue: kind === "update" && card !== null ? card.key : null,
+              issue: !local && kind === "update" && card !== null ? card.key : null,
             }}
           >
             {draft.body}
@@ -177,7 +190,7 @@ export function CardDraft({
         }
         changes={changes}
         gesture={gestureLineOf(draft, discussion, editing)}
-        state={draftStateOf(draft, now)}
+        state={draftStateOf(draft, now, localBoard)}
         decision={{ ...decision, value: asDraftDecision(draft.decision) }}
         retry={
           draft.publishError === ""
@@ -195,6 +208,8 @@ export function CardDraft({
         onRetry={retry}
         onOpenDependency={onOpenDependency}
         onOpenLink={(url) => void openExternal(url)}
+        onOpenCard={(key) => openBoardCard(discussion.boardId, key)}
+        local={local}
       />
     </div>
   );

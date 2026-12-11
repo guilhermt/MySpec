@@ -8,7 +8,15 @@ import type { Draft, SessionTasks } from "@/lib/wails";
 import { deleteArchivedInPlace, deleteDiscussionInPlace } from "@/store/actions";
 
 // archivedStays is what the deletion of an archived discussion leaves on GitHub: the issues it published.
-function archivedStays(published: number): string {
+function archivedStays(published: number, local: boolean): string {
+  if (local) {
+    if (published === 0) {
+      return "Nothing changes on the board.";
+    }
+    return published === 1
+      ? "Nothing changes on the board: the card it added stays."
+      : `Nothing changes on the board: the ${published} cards it added stay.`;
+  }
   if (published === 0) {
     return "Nothing changes on GitHub.";
   }
@@ -23,6 +31,8 @@ export interface DeleteDiscussionDialogProps {
     id: string;
     title: string;
     drafts: readonly Draft[];
+    /** local is a discussion on a local board: what it added stays on the board. */
+    local?: boolean;
     /** running is what runs in its conversation; an archived discussion has none. */
     running?: readonly SessionTasks[] | null;
   };
@@ -49,6 +59,7 @@ export function DeleteDiscussionDialog({
   const [refusal, setRefusal] = useState<string | null>(null);
   const ended = endedBy({ kind: "delete" }, discussion);
   const published = discussion.drafts.filter((draft) => draft.published).length;
+  const local = discussion.local === true;
 
   const remove = async () => {
     if (deleting) {
@@ -91,13 +102,15 @@ export function DeleteDiscussionDialog({
               This removes the archived discussion, its drafts and its conversation from History. It
               can't be undone.
             </p>
-            <p className="text-ink-3">{archivedStays(published)}</p>
+            <p className="text-ink-3">{archivedStays(published, local)}</p>
           </>
         ) : (
           <p>
             The conversation and the drafts go away, and the discussion doesn't go to History.
             {published > 0 &&
-              ` What was published on GitHub stays: ${counted(published, "issue")}.`}
+              (local
+                ? ` What was added to the board stays: ${counted(published, "card")}.`
+                : ` What was published on GitHub stays: ${counted(published, "issue")}.`)}
           </p>
         )}
         {ended.length > 0 && (

@@ -29,6 +29,7 @@ import type {
   TaskSummary,
 } from "@/lib/wails";
 import {
+  asBoardKind,
   asPlaceKind,
   asPRStatus,
   asPullReviewStatus,
@@ -564,8 +565,10 @@ function situationText(owner: Owner, situation: Situation): RowText {
     case "ready_to_archive": {
       const drafts = owner.kind === "discussion" ? (owner.discussion.drafts ?? []) : [];
       const published = drafts.filter((draft) => draft.published).length;
+      const added =
+        owner.kind === "discussion" && asBoardKind(owner.discussion.boardKind) === "local";
       return {
-        long: `Ready to archive · ${published === 0 ? "nothing" : published} published`,
+        long: `Ready to archive · ${published === 0 ? "nothing" : published} ${added ? "added" : "published"}`,
         short: "Ready to archive",
       };
     }

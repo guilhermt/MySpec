@@ -6,11 +6,12 @@ import { useAppStore } from "@/store/app-store";
 import { renderWithStore } from "@/test/render";
 import { makeDraft, makeRunningTask, makeState } from "@/test/wails-mock";
 
-function dialog(published = 2, archived = false, neighbor: string | null = null) {
+function dialog(published = 2, archived = false, neighbor: string | null = null, local = false) {
   const onOpenChange = vi.fn();
   const discussion = {
     id: "discussion-1",
     title: "Invoices",
+    local,
     drafts: Array.from({ length: published }, (_, index) =>
       makeDraft({ id: `draft-${index}`, published: true }),
     ),
@@ -61,6 +62,30 @@ describe("DeleteDiscussionDialog", () => {
           "This removes the archived discussion, its drafts and its conversation from History. It can't be undone.",
         ),
       ).toBeInTheDocument();
+      expect(screen.getByText(line)).toBeInTheDocument();
+    },
+  );
+
+  it("says what the deletion of an active local discussion leaves on the board", () => {
+    dialog(3, false, null, true);
+
+    expect(
+      screen.getByText(
+        "The conversation and the drafts go away, and the discussion doesn't go to History. What was added to the board stays: 3 cards.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/GitHub/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [0, "Nothing changes on the board."],
+    [1, "Nothing changes on the board: the card it added stays."],
+    [4, "Nothing changes on the board: the 4 cards it added stay."],
+  ])(
+    "says what the deletion of an archived local discussion with %i added leaves",
+    (added, line) => {
+      dialog(added, true, null, true);
+
       expect(screen.getByText(line)).toBeInTheDocument();
     },
   );

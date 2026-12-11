@@ -9,6 +9,7 @@ import {
   makeDiscussion,
   makeDraft,
   makeDraftRef,
+  makeLocalBoard,
   makeState,
 } from "@/test/wails-mock";
 
@@ -149,6 +150,60 @@ describe("DraftEditor, the texts", () => {
       "Pricing",
       "",
     );
+  });
+});
+
+describe("DraftEditor, on a local board", () => {
+  const local = { boardId: "local-1", boardKind: "local", moduleField: "" };
+
+  function drawLocal(draft: Draft, others: Draft[] = []) {
+    const discussion = makeDiscussion({ drafts: [draft, ...others], round: 1, ...local });
+    return renderWithStore(<DraftEditor discussion={discussion} draft={draft} onDone={vi.fn()} />, {
+      state: makeState({
+        discussions: [discussion],
+        boards: [
+          makeLocalBoard({
+            id: "local-1",
+            cards: [
+              makeBoardCard({
+                key: "local-1#7",
+                repository: "dev/web",
+                number: 7,
+                title: "Usage alerts",
+              }),
+            ],
+          }),
+        ],
+      }),
+    });
+  }
+
+  it("has no Module and opens the field of an existing card from On the board", async () => {
+    const { user } = drawLocal(makeDraft());
+    expect(screen.queryByRole("button", { name: /^Module/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Epic: No epic" }));
+    await user.click(await screen.findByRole("menuitem", { name: /^Existing card…/ }));
+    const field = await screen.findByRole("textbox", { name: "Existing card" });
+    expect(field).toHaveAttribute("placeholder", "#N");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+    await user.type(field, "#3{Enter}");
+
+    expect(api.setDraftEpic).toHaveBeenCalledExactlyOnceWith("discussion-1", "draft-1", "#3");
+  });
+
+  it("lists the cards of the board as #n and takes a typed #N", async () => {
+    const { user } = drawLocal(makeDraft());
+
+    await user.click(screen.getByRole("button", { name: "Add a dependency" }));
+    const list = await screen.findByRole("listbox", { name: "Depend on" });
+    await user.click(within(list).getByRole("option", { name: /#7 Usage alerts/ }));
+    expect(api.addDraftDependency).toHaveBeenLastCalledWith("discussion-1", "draft-1", "#7");
+
+    await user.type(screen.getByRole("combobox"), "#12");
+    await user.click(await screen.findByRole("option", { name: "Depend on #12" }));
+    expect(api.addDraftDependency).toHaveBeenLastCalledWith("discussion-1", "draft-1", "#12");
   });
 });
 

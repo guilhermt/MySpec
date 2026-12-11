@@ -546,6 +546,15 @@ describe("the line 2 of a discussion with a situation", () => {
     ],
     [
       { kind: "ready_to_archive", group: "closing", place: DISCUSSION_PLACE },
+      {
+        boardKind: "local",
+        drafts: [makeDraft({ id: "a", published: true }), makeDraft({ id: "b", published: true })],
+      },
+      "Ready to archive · 2 added",
+      "Ready to archive",
+    ],
+    [
+      { kind: "ready_to_archive", group: "closing", place: DISCUSSION_PLACE },
       { drafts: [makeDraft({ id: "a", decision: "discarded" })] },
       "Ready to archive · nothing published",
       "Ready to archive",

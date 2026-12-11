@@ -859,7 +859,12 @@ function discussionLineOf(
   }
   const round = folds.asRound.get(entryId);
   if (round !== undefined) {
-    return roundLineOf(round, discussion.drafts, folds.revisions.get(round) ?? 0);
+    return roundLineOf(
+      round,
+      discussion.drafts,
+      folds.revisions.get(round) ?? 0,
+      discussion.local ?? null,
+    );
   }
   switch (asMarkerType(marker.type)) {
     case "drafts_written":
@@ -869,7 +874,7 @@ function discussionLineOf(
     case "drafts_unreadable":
       return unreadableLineOf(marker);
     default:
-      return publishedLineOf(marker.round, discussion.drafts, now);
+      return publishedLineOf(marker.round, discussion.drafts, now, discussion.local ?? null);
   }
 }
 

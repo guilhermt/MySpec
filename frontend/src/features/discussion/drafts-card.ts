@@ -1,5 +1,6 @@
 import { diffLines } from "diff";
 import type {
+  CardLinkView,
   DecisionView,
   DependencyView,
   DiffLine,
@@ -12,7 +13,7 @@ import { draftTitle } from "@/lib/drafts";
 import { shortName, shortRef } from "@/lib/repositories";
 import { counted, listed } from "@/lib/situations";
 import type { DiscussionSummary, Draft, DraftDependency, DraftImage, DraftRef } from "@/lib/wails";
-import { asDraftKind, asDraftOutcome, asHoldReason } from "@/lib/wails";
+import { asBoardKind, asDraftKind, asDraftOutcome, asHoldReason } from "@/lib/wails";
 import { shortTime } from "@/lib/when";
 
 /** LOCK_MS is how long A, D and the clicks of a decision stay inert after a decision. */
@@ -111,12 +112,35 @@ export function nextToDecide(
   return null;
 }
 
-// issueOf is the issue a started draft made or changed, null before it has a number.
-function issueOf(draft: Draft): { label: string; url: string } | null {
+/**
+ * isLocalDiscussion tells whether a discussion writes its cards on a local board: its cards are added to the board,
+ * not created on GitHub.
+ */
+export function isLocalDiscussion(discussion: Pick<DiscussionSummary, "boardKind">): boolean {
+  return asBoardKind(discussion.boardKind) === "local";
+}
+
+/** LocalBoard names the local board of a discussion, null for a discussion of GitHub. */
+export type LocalBoard = { boardId: string } | null;
+
+/** localBoardOf is the local board a discussion writes on, null for a discussion of GitHub. */
+export function localBoardOf(
+  discussion: Pick<DiscussionSummary, "boardId" | "boardKind">,
+): LocalBoard {
+  return isLocalDiscussion(discussion) ? { boardId: discussion.boardId } : null;
+}
+
+// issueOf is the card a started draft added or changed, null before it has a number: an issue on GitHub, or a
+// card of the local board.
+function issueOf(draft: Draft, local: LocalBoard): CardLinkView | null {
   const number = draft.number > 0 ? draft.number : (draft.card?.number ?? 0);
-  return number === 0
-    ? null
-    : { label: `${shortName(draft.repository)}#${number}`, url: draft.url };
+  if (number === 0) {
+    return null;
+  }
+  if (local !== null) {
+    return { label: `#${number}`, url: "", key: `${local.boardId}#${number}` };
+  }
+  return { label: `${shortName(draft.repository)}#${number}`, url: draft.url, key: "" };
 }
 
 const NO_STATE: Omit<DraftStateView, "open" | "folded"> = {
@@ -128,11 +152,12 @@ const NO_STATE: Omit<DraftStateView, "open" | "folded"> = {
   created: null,
 };
 
-function publishedState(draft: Draft, now: number): DraftStateView {
-  const link = issueOf(draft);
+function publishedState(draft: Draft, now: number, local: LocalBoard): DraftStateView {
+  const link = issueOf(draft, local);
   const updated = asDraftOutcome(draft.outcome) === "updated";
   const time = shortTime(draft.publishedAt, now);
-  const text = [`${updated ? "Updated" : "Created"} ${link?.label ?? ""}`.trimEnd(), time]
+  const verb = local === null ? (updated ? "Updated" : "Created") : updated ? "Updated" : "Added";
+  const text = [`${verb} ${link?.label ?? ""}`.trimEnd(), time]
     .filter((part) => part !== "")
     .join(" · ");
   return {
@@ -142,11 +167,18 @@ function publishedState(draft: Draft, now: number): DraftStateView {
     glyph: "check",
     link,
     time,
-    wayBack:
-      link === null
-        ? ""
-        : `To take it back, ${updated ? "edit" : "close"} ${link.label} on GitHub.`,
+    wayBack: link === null ? "" : wayBack(link, updated, local),
   };
+}
+
+// wayBack is how a card written is taken back: on GitHub for an issue, on the board for a local card.
+function wayBack(link: CardLinkView, updated: boolean, local: LocalBoard): string {
+  if (local === null) {
+    return `To take it back, ${updated ? "edit" : "close"} ${link.label} on GitHub.`;
+  }
+  return updated
+    ? "The board keeps this update; a discussion can rewrite the card again."
+    : "To take it back, use Delete card… on the board.";
 }
 
 const blockedFolded = (draft: Draft): string =>
@@ -154,10 +186,13 @@ const blockedFolded = (draft: Draft): string =>
     ? "Can't publish · the repository left the board"
     : "Can't publish · choose a repository";
 
-/** draftStateOf is where a draft stands, by the first case that holds (material §4.2, O estado). */
-export function draftStateOf(draft: Draft, now: number): DraftStateView {
+/**
+ * draftStateOf is where a draft stands, by the first case that holds (material §4.2, O estado). A draft of a
+ * discussion on a local board gets its board, to name the card it added.
+ */
+export function draftStateOf(draft: Draft, now: number, local: LocalBoard = null): DraftStateView {
   if (draft.published) {
-    return publishedState(draft, now);
+    return publishedState(draft, now, local);
   }
   if (draft.publishing) {
     return { ...NO_STATE, open: "Publishing…", folded: "Publishing…", glyph: "spinner" };
@@ -166,9 +201,12 @@ export function draftStateOf(draft: Draft, now: number): DraftStateView {
     return {
       ...NO_STATE,
       open: draft.publishError,
-      folded: "Couldn't write to GitHub · open it to Retry",
+      folded:
+        local === null
+          ? "Couldn't write to GitHub · open it to Retry"
+          : "Couldn't record the card · open it to Retry",
       glyph: "error",
-      created: isStarted(draft) ? issueOf(draft) : null,
+      created: isStarted(draft) ? issueOf(draft, local) : null,
     };
   }
   if (draft.decision === "discarded") {
@@ -284,10 +322,20 @@ function dependencyView(
         ? draftTitle(pointed)
         : dependency.reference;
   const current = pointed !== undefined && pointed.round === discussion.round;
+  // A dependency of a local discussion that isn't a draft of the round is a card of the board.
+  const card =
+    isLocalDiscussion(discussion) && !current
+      ? dependency.key !== ""
+        ? dependency.key
+        : pointed !== undefined && pointed.number > 0
+          ? `${discussion.boardId}#${pointed.number}`
+          : ""
+      : "";
   return {
     title,
     draft: current ? dependency.draft : null,
     url: current ? "" : pointed !== undefined ? pointed.url : dependency.url,
+    card,
     linked: dependency.linked,
   };
 }
@@ -321,7 +369,7 @@ function imageName(image: DraftImage): string {
 }
 
 /** warningsOf are the warnings of a draft, each one line (material §4.2, O aberto, Avisos). */
-export function warningsOf(draft: Draft, refresh: CardRefresh): string[] {
+export function warningsOf(draft: Draft, refresh: CardRefresh, local = false): string[] {
   const warnings: string[] = [];
   if (isBlocked(draft) && draft.repository !== "") {
     warnings.push(`${draft.repository} is no longer managed by the board.`);
@@ -330,11 +378,13 @@ export function warningsOf(draft: Draft, refresh: CardRefresh): string[] {
   for (const image of draft.images ?? []) {
     if (image.problem === "missing") {
       warnings.push(`The image ${imageName(image)} isn't in this discussion.`);
-    } else if (image.problem === "too_large") {
+    } else if (image.problem === "too_large" && !local) {
       warnings.push(`The image ${imageName(image)} is over 10 MB, which GitHub doesn't take.`);
     }
   }
-  switch (refresh.kind) {
+  // A card of a local board is never read again: the board is always as it is.
+  const reading: CardRefresh = local ? { kind: "fresh" } : refresh;
+  switch (reading.kind) {
     case "missing":
       warnings.push("This card isn't in the last reading of the board.");
       break;
@@ -343,7 +393,7 @@ export function warningsOf(draft: Draft, refresh: CardRefresh): string[] {
       break;
     case "failed":
       warnings.push(
-        `Couldn't refresh the card: ${refresh.reason}. The draft shows the last reading.`,
+        `Couldn't refresh the card: ${reading.reason}. The draft shows the last reading.`,
       );
       break;
     case "fresh":
@@ -459,13 +509,15 @@ export function gestureLineOf(
   const drafts = discussion.drafts ?? [];
   const approves = draft.approvePublishes ?? [];
   const discards = draft.discardPublishes ?? [];
+  const local = isLocalDiscussion(discussion);
+  const adds = local ? "adds" : "publishes";
   const discard: Segment[] =
     discards.length === 0
       ? []
       : [
           { text: " ", strong: false },
           { text: "Discard", strong: true },
-          { text: ` publishes ${names(discards, draft, drafts)} now.`, strong: false },
+          { text: ` ${adds} ${names(discards, draft, drafts)} now.`, strong: false },
         ];
   if (isBlocked(draft)) {
     return lineOf("blocked", [{ text: blockedText(draft), strong: false }]);
@@ -473,7 +525,10 @@ export function gestureLineOf(
   if (approves.length > 0) {
     return lineOf(approves.length > 1 || discards.length > 0 ? "chain" : "hourglass", [
       { text: "Approve", strong: true },
-      { text: ` publishes ${names(approves, draft, drafts)} to GitHub now.`, strong: false },
+      {
+        text: ` ${adds} ${names(approves, draft, drafts)} ${local ? "to the board" : "to GitHub"} now.`,
+        strong: false,
+      },
       ...discard,
     ]);
   }
@@ -482,7 +537,9 @@ export function gestureLineOf(
     return lineOf("hourglass", [
       { text: "Approve", strong: true },
       {
-        text: " publishes nothing: the epic is discarded, so this card won't publish.",
+        text: local
+          ? " adds nothing: the epic is discarded, so this card won't be added."
+          : " publishes nothing: the epic is discarded, so this card won't publish.",
         strong: false,
       },
     ]);
@@ -491,7 +548,7 @@ export function gestureLineOf(
   if (phrase !== null) {
     return lineOf(discards.length > 0 ? "chain" : "hourglass", [
       { text: "Approve", strong: true },
-      { text: ` publishes nothing yet: ${phrase}`, strong: false },
+      { text: ` ${adds} nothing yet: ${phrase}`, strong: false },
       ...discard,
     ]);
   }
@@ -532,14 +589,17 @@ export function decisionOf(
   } else if (isBlocked(draft)) {
     approveReason = blockedText(draft);
   } else {
-    approveReason = imageReason(draft);
+    approveReason = imageReason(draft, isLocalDiscussion(discussion));
   }
   return { shown: true, approveReason, discardReason: null, editReason };
 }
 
 // imageReason is why an image keeps a draft from being approved; null without a problem.
-function imageReason(draft: Draft): string | null {
-  const image = (draft.images ?? []).find((candidate) => candidate.problem !== "");
+function imageReason(draft: Draft, local: boolean): string | null {
+  // A local board takes any size: only an image the discussion doesn't have keeps the draft from approval.
+  const image = (draft.images ?? []).find((candidate) =>
+    local ? candidate.problem === "missing" : candidate.problem !== "",
+  );
   if (image === undefined) {
     return null;
   }
