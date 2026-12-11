@@ -620,13 +620,14 @@ func newFixture(t *testing.T) *fixture {
 
 	f.discussions = discussion.New(discussion.Deps{
 		Store: faultyDiscussions{DiscussionsRepo: st.Discussions, faults: f.faults}, DataDir: f.dataDir, Log: log,
-		LocalImagesDir: f.localBoards.ImagesDir,
+		LocalImagesDir: func(boardID string) string { return filepath.Dir(f.localBoards.ImagesDir(boardID)) },
 	})
 	f.discussionFlow = discussionflow.New(discussionflow.Deps{
 		Discussions:  f.discussions,
 		Divergences:  divergence.New(divergence.Deps{Store: st, Log: log}),
 		Sessions:     f.sessions,
 		Boards:       f.boards,
+		LocalBoards:  f.localBoards,
 		Repositories: f.repositories,
 		GH:           offlineGH{},
 		Log:          log,

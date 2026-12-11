@@ -749,6 +749,7 @@ type fixture struct {
 	store        *memStore
 	sessions     *memSessions
 	boards       *memBoards
+	local        *memLocalBoards
 	gh           *memGH
 	repositories *repository.Service
 	dataDir      string
@@ -769,8 +770,10 @@ func newFixture(t *testing.T) *fixture {
 		t: t, store: newMemStore(), sessions: newSessions(), boards: newBoards(),
 		gh: &memGH{}, dataDir: t.TempDir(),
 	}
+	f.local = newLocalBoards(f.store, f.dataDir)
 	f.discussions = discussion.New(discussion.Deps{
 		Store: f.store, DataDir: f.dataDir, Now: f.now, NewID: f.newID,
+		LocalImagesDir: func(id string) string { return filepath.Dir(f.local.ImagesDir(id)) },
 	})
 	f.repositories = repositoryService(t, f.dataDir)
 	f.divergences = divergence.New(divergence.Deps{Store: &memDivergenceStore{rows: map[string]divergence.Row{}}})
@@ -779,6 +782,7 @@ func newFixture(t *testing.T) *fixture {
 		Divergences:  f.divergences,
 		Sessions:     f.sessions,
 		Boards:       f.boards,
+		LocalBoards:  f.local,
 		Repositories: f.repositories,
 		GH:           f.gh,
 		Now:          f.now,

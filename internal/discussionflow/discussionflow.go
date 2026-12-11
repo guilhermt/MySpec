@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 	"sync"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/guilhermt/myspec/internal/discussion"
 	"github.com/guilhermt/myspec/internal/divergence"
 	"github.com/guilhermt/myspec/internal/gh"
+	"github.com/guilhermt/myspec/internal/localboard"
 	"github.com/guilhermt/myspec/internal/repository"
 	"github.com/guilhermt/myspec/internal/session"
 )
@@ -54,6 +56,16 @@ type Boards interface {
 	Refresh(id string)
 }
 
+// LocalBoards is what the discussions need from internal/localboard.
+type LocalBoards interface {
+	Get(id string) (localboard.Board, bool)
+	Entries(boardID string) []localboard.Entry
+	Entry(boardID string, number int) (localboard.Entry, bool)
+	ImagesDir(boardID string) string
+	KeepImages(boardID string, files []string) error
+	Record(ctx context.Context, boardID, discussionID string, writes []localboard.Write) error
+}
+
 // GH is what the discussions need from internal/gh: the node ids a write needs
 // and the writes themselves, the issues and the board items a publication
 // creates.
@@ -78,6 +90,7 @@ type Deps struct {
 	Divergences  Divergences
 	Sessions     Sessions
 	Boards       Boards
+	LocalBoards  LocalBoards
 	Repositories *repository.Service
 	GH           GH
 	Log          *slog.Logger
@@ -96,7 +109,29 @@ var (
 	ErrPublishing    = errors.New("discussionflow: wait for the publication to finish")
 	ErrCannotArchive = errors.New("discussionflow: the discussion can't be archived")
 	ErrNoReading     = errors.New("discussionflow: the board hasn't been read yet")
+
+	// ErrLocalCardRef is an issue typed where a card of a local board goes.
+	ErrLocalCardRef = errors.New("Type a card of this board as #N.") //nolint:staticcheck,revive // the interface shows the sentence as it is
+	// ErrIssueRef is a #N typed where an issue of a GitHub board goes.
+	ErrIssueRef = errors.New("Type the issue as owner/name#N.") //nolint:staticcheck,revive // see ErrLocalCardRef
+	// ErrUnknownLocalCard is a #N that is no card of the local board; the
+	// error that carries the number is an *UnknownLocalCardError.
+	ErrUnknownLocalCard = errors.New("that card isn't on this board")
 )
+
+// UnknownLocalCardError is a #N typed for a card the local board doesn't have.
+// It is ErrUnknownLocalCard and says which card.
+type UnknownLocalCardError struct{ Number int }
+
+func (e *UnknownLocalCardError) Error() string { return e.Message() }
+
+// Is makes the error an ErrUnknownLocalCard.
+func (e *UnknownLocalCardError) Is(target error) bool { return target == ErrUnknownLocalCard }
+
+// Message is the sentence the user reads.
+func (e *UnknownLocalCardError) Message() string {
+	return "#" + strconv.Itoa(e.Number) + " isn't a card of this board."
+}
 
 // UndoneError is a start whose session did not begin, with the discussion
 // deleted again: nothing of it is left.
@@ -111,6 +146,7 @@ type Service struct {
 	divergences  Divergences
 	sessions     Sessions
 	boards       Boards
+	localBoards  LocalBoards
 	repositories *repository.Service
 	gh           GH
 	log          *slog.Logger
@@ -155,6 +191,7 @@ func New(deps Deps) *Service {
 		divergences:  deps.Divergences,
 		sessions:     deps.Sessions,
 		boards:       deps.Boards,
+		localBoards:  deps.LocalBoards,
 		repositories: deps.Repositories,
 		gh:           deps.GH,
 		log:          deps.Log,

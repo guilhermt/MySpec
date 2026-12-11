@@ -1307,6 +1307,8 @@ var userMessages = []struct {
 	{deploys.ErrNotOnBoard, "This repository is not managed by the board."},
 	{deploys.ErrBoardNotFound, "The board no longer exists."},
 	{board.ErrCardNotFound, "This card isn't in the last reading of the board."},
+	{discussionflow.ErrLocalCardRef, "Type a card of this board as #N."},
+	{discussionflow.ErrIssueRef, "Type the issue as owner/name#N."},
 	{models.ErrEmptyModel, "Choose a model."},
 	{models.ErrUnknownStage, "Unknown stage."},
 	{prompts.ErrUnknownStage, "Unknown prompt."},
@@ -1470,6 +1472,10 @@ func failure(log *slog.Logger, method string, err error) error {
 	var stopRefusal *session.StopRefusal
 	if errors.As(err, &stopRefusal) {
 		return errors.New(stopRefusal.Message())
+	}
+	var unknownCard *discussionflow.UnknownLocalCardError
+	if errors.As(err, &unknownCard) {
+		return errors.New(unknownCard.Message())
 	}
 	var taken *task.CardTakenError
 	if errors.As(err, &taken) {

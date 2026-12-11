@@ -60,12 +60,48 @@ func (s *Service) SetDraftModule(ctx context.Context, id, draftID, module string
 // SetDraftEpic records the epic of a card: an epic draft of the discussion, an
 // issue that exists, or "" for none.
 func (s *Service) SetDraftEpic(ctx context.Context, id, draftID, value string) error {
-	return s.editDraft(id, draftID, func() error { return s.discussions.SetDraftEpic(ctx, id, draftID, value) })
+	return s.editDraft(id, draftID, func() error {
+		if err := s.checkRef(id, value); err != nil {
+			return err
+		}
+		return s.discussions.SetDraftEpic(ctx, id, draftID, value)
+	})
 }
 
 // AddDraftDependency records that a card can only start after another one.
 func (s *Service) AddDraftDependency(ctx context.Context, id, draftID, value string) error {
-	return s.editDraft(id, draftID, func() error { return s.discussions.AddDraftDependency(ctx, id, draftID, value) })
+	return s.editDraft(id, draftID, func() error {
+		if err := s.checkRef(id, value); err != nil {
+			return err
+		}
+		return s.discussions.AddDraftDependency(ctx, id, draftID, value)
+	})
+}
+
+// checkRef refuses a reference to a card that the board of the discussion
+// can't have: an issue on a local board, a #number on a board of GitHub, or a
+// #number the local board has no card for. A draft id or a text that is no
+// reference is the discussion's to judge.
+func (s *Service) checkRef(id, value string) error {
+	ref, ok := discussion.ParseRef(value)
+	if !ok || ref.IsDraft() {
+		return nil
+	}
+	stored, ok := s.discussions.Lookup(id)
+	if !ok {
+		return nil
+	}
+	switch {
+	case !stored.Local() && ref.Local:
+		return ErrIssueRef
+	case stored.Local() && !ref.Local:
+		return ErrLocalCardRef
+	case stored.Local() && s.localBoards != nil:
+		if _, found := s.localBoards.Entry(stored.BoardID, ref.Number); !found {
+			return &UnknownLocalCardError{Number: ref.Number}
+		}
+	}
+	return nil
 }
 
 // RemoveDraftDependency drops a dependency of a card.

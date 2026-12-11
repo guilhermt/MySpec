@@ -4,15 +4,18 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/guilhermt/myspec/internal/board"
 	"github.com/guilhermt/myspec/internal/discussion"
 	"github.com/guilhermt/myspec/internal/images"
+	"github.com/guilhermt/myspec/internal/localboard"
 	"github.com/guilhermt/myspec/internal/models"
 	"github.com/guilhermt/myspec/internal/prompts"
 	"github.com/guilhermt/myspec/internal/repository"
 	"github.com/guilhermt/myspec/internal/session"
+	"github.com/guilhermt/myspec/internal/task"
 )
 
 // noOption is what the board section says about a field the board does not
@@ -35,21 +38,22 @@ type StartParams struct {
 // its artifact folder, and starts the conversation. It answers with the id of
 // the discussion.
 func (s *Service) Start(ctx context.Context, p StartParams) (string, error) {
-	b, cards, initial, err := s.contextOf(p.BoardID, p.Title, p.Text, p.Cards)
+	start, err := s.contextOf(p.BoardID, p.Title, p.Text, p.Cards)
 	if err != nil {
 		return "", err
 	}
 
 	created, err := s.discussions.Create(ctx, discussion.CreateParams{
-		BoardID:        b.ID,
-		BoardTitle:     b.Title,
-		BoardOwner:     b.Owner,
-		BoardNumber:    b.Number,
+		BoardID:        start.boardID,
+		BoardKind:      start.kind,
+		BoardTitle:     start.title,
+		BoardOwner:     start.owner,
+		BoardNumber:    start.number,
 		Title:          p.Title,
 		Text:           p.Text,
 		Mode:           p.Mode,
-		InitialContext: initial,
-		Cards:          inputCards(cards),
+		InitialContext: start.initial,
+		Cards:          start.cards,
 		Images:         p.Images,
 	})
 	if err != nil {
@@ -61,7 +65,7 @@ func (s *Service) Start(ctx context.Context, p StartParams) (string, error) {
 	defer l.mu.Unlock()
 
 	t := s.info(created, p.Choice)
-	t.Epics = epicsOf(cards)
+	t.Epics = start.epics
 	if err = s.sessions.Start(ctx, t, false); err != nil {
 		// The discussion is the app's own and nothing of it was used yet: it
 		// goes with the conversation it could not have.
@@ -72,7 +76,7 @@ func (s *Service) Start(ctx context.Context, p StartParams) (string, error) {
 		return "", &UndoneError{Err: err}
 	}
 
-	s.log.Info("discussion started", "discussion", created.ID, "board", b.ID, "cards", len(cards))
+	s.log.Info("discussion started", "discussion", created.ID, "board", start.boardID, "cards", len(start.cards))
 	s.notify(created.ID)
 	return created.ID, nil
 }
@@ -81,8 +85,21 @@ func (s *Service) Start(ctx context.Context, p StartParams) (string, error) {
 // with, built from the stored reading of the board. It creates nothing.
 // title "" leaves the H1 out.
 func (s *Service) Context(boardID, title, text string, cards []string) (string, error) {
-	_, _, initial, err := s.contextOf(boardID, title, text, cards)
-	return initial, err
+	start, err := s.contextOf(boardID, title, text, cards)
+	return start.initial, err
+}
+
+// startContext is what a discussion starts from: the board, the cards the user
+// picked as the discussion keeps them, and the initial context built from both.
+type startContext struct {
+	boardID string
+	kind    discussion.BoardKind
+	title   string
+	owner   string // GitHub: the owner of the project
+	number  int    // GitHub: the number of the project
+	cards   []discussion.InputCard
+	epics   []string // the epics of the cards, each once
+	initial string
 }
 
 // contextOf builds the initial context of a discussion of these cards, with
@@ -90,29 +107,94 @@ func (s *Service) Context(boardID, title, text string, cards []string) (string, 
 // board never read, a card that is not one of it and a card of a repository
 // the board does not manage are all refused here: the app answers for what it
 // writes.
-func (s *Service) contextOf(boardID, title, text string, keys []string) (board.Board,
-	[]board.Card, string, error,
-) {
+func (s *Service) contextOf(boardID, title, text string, keys []string) (startContext, error) {
+	if b, ok := s.localBoard(boardID); ok {
+		return s.localContextOf(b, title, text, keys)
+	}
 	b, ok := s.boards.Get(boardID)
 	if !ok {
-		return board.Board{}, nil, "", fmt.Errorf("start discussion on board %s: %w", boardID, board.ErrNotFound)
+		return startContext{}, fmt.Errorf("start discussion on board %s: %w", boardID, board.ErrNotFound)
 	}
 	if s.boards.Stored(boardID).Reading == nil && len(keys) > 0 {
-		return board.Board{}, nil, "", fmt.Errorf("start discussion on board %s: %w", boardID, ErrNoReading)
+		return startContext{}, fmt.Errorf("start discussion on board %s: %w", boardID, ErrNoReading)
 	}
 	repos := s.boardRepositories(boardID)
 	cards, err := s.cardsOf(boardID, keys, repos)
 	if err != nil {
-		return board.Board{}, nil, "", err
+		return startContext{}, err
 	}
-	return b, cards, board.DiscussionContext(board.DiscussionContextInput{
-		Title:        strings.TrimSpace(title),
-		BoardTitle:   b.Title,
-		BoardURL:     b.URL,
-		Repositories: contextRepositories(repos),
-		Text:         text,
-		Cards:        cards,
-	}), nil
+	return startContext{
+		boardID: b.ID,
+		kind:    discussion.BoardGitHub,
+		title:   b.Title,
+		owner:   b.Owner,
+		number:  b.Number,
+		cards:   inputCards(cards),
+		epics:   epicsOf(cards),
+		initial: board.DiscussionContext(board.DiscussionContextInput{
+			Title:        strings.TrimSpace(title),
+			BoardTitle:   b.Title,
+			BoardURL:     b.URL,
+			Repositories: contextRepositories(repos),
+			Text:         text,
+			Cards:        cards,
+		}),
+	}, nil
+}
+
+// localBoard is a board kept only in MySpec, false for anything else.
+func (s *Service) localBoard(id string) (localboard.Board, bool) {
+	if s.localBoards == nil {
+		return localboard.Board{}, false
+	}
+	return s.localBoards.Get(id)
+}
+
+// localContextOf is contextOf for a local board. Its cards are always there to
+// read, so it never refuses for want of a reading.
+func (s *Service) localContextOf(b localboard.Board, title, text string, keys []string) (startContext, error) {
+	repos := s.boardRepositories(b.ID)
+	entries := s.localBoards.Entries(b.ID)
+	numbers := make([]int, 0, len(keys))
+	cards := make([]discussion.InputCard, 0, len(keys))
+	var epics []string
+	for _, key := range keys {
+		boardID, number, ok := task.ParseLocalCardKey(key)
+		if !ok || boardID != b.ID {
+			return startContext{}, fmt.Errorf("start discussion on card %s: %w", key, localboard.ErrCardNotFound)
+		}
+		entry, found := s.localBoards.Entry(b.ID, number)
+		if !found {
+			return startContext{}, fmt.Errorf("start discussion on card %s: %w", key, localboard.ErrCardNotFound)
+		}
+		if !slices.ContainsFunc(repos, func(r repository.Repository) bool {
+			return strings.EqualFold(r.FullName(), entry.FullName())
+		}) {
+			return startContext{}, &board.Refusal{Reason: board.RefusalNotManaged, Repository: entry.FullName()}
+		}
+		numbers = append(numbers, number)
+		cards = append(cards, discussion.InputCard{
+			Owner: entry.Owner, Name: entry.Name, Number: number, Title: entry.Title, Board: b.ID,
+		})
+		if entry.Epic != 0 {
+			epics = appendOnce(epics, "#"+strconv.Itoa(entry.Epic))
+		}
+	}
+	return startContext{
+		boardID: b.ID,
+		kind:    discussion.BoardLocal,
+		title:   b.Title,
+		cards:   cards,
+		epics:   epics,
+		initial: localboard.DiscussionContext(localboard.DiscussionContextInput{
+			Title:        strings.TrimSpace(title),
+			BoardTitle:   b.Title,
+			Repositories: contextRepositories(repos),
+			Text:         text,
+			Entries:      entries,
+			Cards:        numbers,
+		}),
+	}, nil
 }
 
 // cardsOf are the cards of the stored reading the discussion starts from, in
@@ -136,12 +218,21 @@ func (s *Service) cardsOf(boardID string, keys []string, repos []repository.Repo
 }
 
 // boardRepositories are the repositories a board manages, in alphabetical
-// order of owner/name.
+// order of owner/name: the ones a local board lists, or the ones that follow a
+// board of GitHub.
 func (s *Service) boardRepositories(boardID string) []repository.Repository {
 	var repos []repository.Repository
-	for _, repo := range s.repositories.List() {
-		if repo.BoardID == boardID {
-			repos = append(repos, repo)
+	if b, ok := s.localBoard(boardID); ok {
+		for _, repo := range s.repositories.List() {
+			if slices.Contains(b.RepositoryIDs, repo.ID) {
+				repos = append(repos, repo)
+			}
+		}
+	} else {
+		for _, repo := range s.repositories.List() {
+			if repo.BoardID == boardID {
+				repos = append(repos, repo)
+			}
 		}
 	}
 	slices.SortFunc(repos, func(a, b repository.Repository) int {
@@ -189,7 +280,13 @@ func (s *Service) info(d discussion.Discussion, choice models.Choice) session.Ta
 		section string
 		clones  []string
 	)
-	if b, ok := s.boards.Get(d.BoardID); ok {
+	if d.Local() {
+		if b, ok := s.localBoard(d.BoardID); ok {
+			repos := s.boardRepositories(d.BoardID)
+			section = localBoardSection(b, repos)
+			clones = s.clonesOf(repos)
+		}
+	} else if b, ok := s.boards.Get(d.BoardID); ok {
 		repos := s.boardRepositories(d.BoardID)
 		section = boardSection(b, s.boards.Stored(d.BoardID), repos)
 		clones = s.clonesOf(repos)
@@ -205,6 +302,7 @@ func (s *Service) info(d discussion.Discussion, choice models.Choice) session.Ta
 		InitialImages:  d.InitialImages,
 		DraftsPath:     d.DraftsPath(),
 		Board:          section,
+		LocalBoard:     d.Local(),
 		BoardTitle:     d.BoardTitle,
 		ExtraDirs:      clones,
 		Choice:         choice,
@@ -261,6 +359,26 @@ func boardSection(b board.Board, stored board.Stored, repos []repository.Reposit
 		"- Repositories managed by the board: " + managed,
 		moduleLine(stored),
 		statusLine(b, stored),
+	}, "\n")
+}
+
+// localBoardSection tells the agent what the local board it writes cards for
+// is: its repositories and the status a new card gets.
+func localBoardSection(b localboard.Board, repos []repository.Repository) string {
+	fullNames := make([]string, 0, len(repos))
+	for _, repo := range repos {
+		fullNames = append(fullNames, repo.FullName())
+	}
+	managed := noOption
+	if len(fullNames) > 0 {
+		managed = strings.Join(fullNames, ", ")
+	}
+	return strings.Join([]string{
+		"- Board: " + b.Title + ", a local board: its cards are kept in MySpec and never go to GitHub.",
+		"- Cards are referenced as `#number`, the number of the card on this board.",
+		"- Repositories managed by the board: " + managed,
+		"- Module field: none. Drafts have no module.",
+		"- Status for new cards: " + localboard.StatusTodo.Name(),
 	}, "\n")
 }
 

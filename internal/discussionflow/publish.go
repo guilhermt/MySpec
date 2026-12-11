@@ -14,7 +14,6 @@ import (
 	"github.com/guilhermt/myspec/internal/discussion"
 	"github.com/guilhermt/myspec/internal/gh"
 	"github.com/guilhermt/myspec/internal/images"
-	"github.com/guilhermt/myspec/internal/session"
 	"github.com/guilhermt/myspec/internal/task"
 )
 
@@ -208,14 +207,20 @@ func (s *Service) publishRun(stored discussion.Discussion) {
 	l.running = runningSet(targets)
 	s.mu.Unlock()
 
-	p := s.publicationOf(stored)
-	p.write(ctx, targets)
+	wrote := false
+	if stored.Local() {
+		s.publishLocal(ctx, stored, targets)
+	} else {
+		p := s.publicationOf(stored)
+		p.write(ctx, targets)
+		wrote = p.wrote
+	}
 
 	s.mu.Lock()
 	l.publishing, l.running = false, nil
 	s.mu.Unlock()
 
-	if p.wrote {
+	if wrote {
 		s.boards.Refresh(stored.BoardID)
 	}
 	s.notify(stored.ID)
@@ -829,9 +834,7 @@ func (p *publication) done(ctx context.Context, target *discussion.Draft) error 
 // draft of the round that reached GitHub or failed writes the marker, and the
 // session keeps it once.
 func (p *publication) markRound(ctx context.Context, target *discussion.Draft) {
-	p.service.sessions.MarkDiscussion(ctx, sessionKey(p.stored.ID), &session.MarkerEntry{
-		Type: session.MarkerDraftsPublished, Round: target.Round,
-	})
+	p.service.markRound(ctx, p.stored.ID, target.Round)
 }
 
 // drop takes a dependency out of the publication, saying why.

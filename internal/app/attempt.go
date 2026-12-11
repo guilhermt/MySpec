@@ -380,13 +380,14 @@ func (a *App) attempt(ctx context.Context, p *progress) (err error) {
 	})
 	discussions := discussion.New(discussion.Deps{
 		Store: st.Discussions, DataDir: a.dirs.Data, Log: log, OnChange: a.publish,
-		LocalImagesDir: localBoards.ImagesDir,
+		LocalImagesDir: func(boardID string) string { return filepath.Dir(localBoards.ImagesDir(boardID)) },
 	})
 	discussionFlow := discussionflow.New(discussionflow.Deps{
 		Discussions:  discussions,
 		Divergences:  divergences,
 		Sessions:     sessions,
 		Boards:       boards,
+		LocalBoards:  localBoards,
 		Repositories: repositories,
 		GH:           ghRunner,
 		Log:          log,

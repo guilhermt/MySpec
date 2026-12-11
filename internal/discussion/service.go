@@ -56,7 +56,9 @@ type Deps struct {
 	Now      func() time.Time // defaults to time.Now
 	NewID    func() string    // defaults to uuid.NewString
 	OnChange func()           // after any change to the list or a discussion; may be nil
-	// LocalImagesDir is the folder of the images of a local board; nil treats
+	// LocalImagesDir is the folder that holds the images/ folder of a local
+	// board, as the artifacts folder of a discussion holds its own: the images
+	// are looked up with images.Path, which adds images/ to it. Nil treats
 	// every discussion as one of a GitHub board.
 	LocalImagesDir func(boardID string) string
 }

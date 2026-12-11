@@ -446,3 +446,52 @@ func TestTheStateCarriesTheCheckedImagesOfEachBody(t *testing.T) {
 		t.Errorf("images mismatch (-want +got):\n%s", diff)
 	}
 }
+
+func TestTheEditsOfALocalDiscussionTakeCardsAsNumbers(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	card := f.local.addCard("acme", "web", "Card", 0)
+	id := f.startLocal()
+	f.record(id, looseCardsArtifact)
+
+	tests := map[string]struct {
+		edit func(value string) error
+		ref  string
+		want error
+	}{
+		"an issue as epic":         {func(v string) error { return f.flow.SetDraftEpic(t.Context(), id, "audit-log", v) }, "acme/web#12", discussionflow.ErrLocalCardRef},
+		"an issue as dependency":   {func(v string) error { return f.flow.AddDraftDependency(t.Context(), id, "audit-log", v) }, "acme/web#12", discussionflow.ErrLocalCardRef},
+		"a card that is not there": {func(v string) error { return f.flow.AddDraftDependency(t.Context(), id, "audit-log", v) }, "#99", discussionflow.ErrUnknownLocalCard},
+		"a card of the board":      {func(v string) error { return f.flow.AddDraftDependency(t.Context(), id, "audit-log", v) }, numberOf(card), nil},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if err := test.edit(test.ref); !errors.Is(err, test.want) {
+				t.Errorf("edit(%q) = %v, want %v", test.ref, err, test.want)
+			}
+		})
+	}
+	var unknown *discussionflow.UnknownLocalCardError
+	err := f.flow.AddDraftDependency(t.Context(), id, "invoice-report", "#98")
+	if !errors.As(err, &unknown) || unknown.Message() != "#98 isn't a card of this board." {
+		t.Errorf("error = %v, want the sentence about #98", err)
+	}
+}
+
+func TestTheEditsOfAGitHubDiscussionRefuseACardNumber(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	id := f.start()
+	f.record(id, looseCardsArtifact)
+
+	if err := f.flow.AddDraftDependency(t.Context(), id, "audit-log", "#4"); !errors.Is(err, discussionflow.ErrIssueRef) {
+		t.Errorf("AddDraftDependency(#4) = %v, want ErrIssueRef", err)
+	}
+	if err := f.flow.SetDraftEpic(t.Context(), id, "audit-log", "#4"); !errors.Is(err, discussionflow.ErrIssueRef) {
+		t.Errorf("SetDraftEpic(#4) = %v, want ErrIssueRef", err)
+	}
+}

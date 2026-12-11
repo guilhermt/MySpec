@@ -12,8 +12,10 @@ import (
 	"github.com/guilhermt/myspec/internal/board"
 	"github.com/guilhermt/myspec/internal/discussion"
 	"github.com/guilhermt/myspec/internal/discussionflow"
+	"github.com/guilhermt/myspec/internal/localboard"
 	"github.com/guilhermt/myspec/internal/prompts"
 	"github.com/guilhermt/myspec/internal/session"
+	"github.com/guilhermt/myspec/internal/task"
 )
 
 func TestStartingADiscussionWritesTheInitialContextAndOpensTheConversation(t *testing.T) {
@@ -259,5 +261,104 @@ func TestAnEmptyDiscussionIsRefused(t *testing.T) {
 	_, err := f.flow.Start(t.Context(), discussionflow.StartParams{BoardID: boardID, Title: "Invoices"})
 	if !errors.Is(err, discussion.ErrNothingToDiscuss) {
 		t.Fatalf("start discussion: got %v, want %v", err, discussion.ErrNothingToDiscuss)
+	}
+}
+
+func TestStartingADiscussionOnALocalBoardKeepsItsCardsByNumber(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	epic := f.local.addCard("acme", "web", "Epic", 0)
+	card := f.local.addCard("acme", "api", "Card", epic)
+	id := f.startLocal(card)
+
+	stored, ok := f.discussions.Get(id)
+	if !ok {
+		t.Fatalf("the discussion %s is not there", id)
+	}
+	if !stored.Local() || stored.BoardID != localID {
+		t.Errorf("discussion = %+v, want a local one of board %s", stored, localID)
+	}
+	wantCard := discussion.InputCard{Owner: "acme", Name: "api", Number: card, Title: "Card", Board: localID}
+	if diff := cmp.Diff([]discussion.InputCard{wantCard}, stored.Cards); diff != "" {
+		t.Errorf("cards mismatch (-want +got):\n%s", diff)
+	}
+	for _, want := range []string{"## Board", "a local board kept in MySpec", "## Card\n\n- Card: #2, on the local board Planning"} {
+		if !strings.Contains(stored.InitialContext, want) {
+			t.Errorf("the initial context says nothing about %q:\n%s", want, stored.InitialContext)
+		}
+	}
+
+	info := f.sessions.info(id)
+	wantBoard := strings.Join([]string{
+		"- Board: Planning, a local board: its cards are kept in MySpec and never go to GitHub.",
+		"- Cards are referenced as `#number`, the number of the card on this board.",
+		"- Repositories managed by the board: acme/api, acme/web",
+		"- Module field: none. Drafts have no module.",
+		"- Status for new cards: Todo",
+	}, "\n")
+	if info.Board != wantBoard || !info.LocalBoard {
+		t.Errorf("board section = %q (local %v), want %q", info.Board, info.LocalBoard, wantBoard)
+	}
+	if diff := cmp.Diff([]string{"#" + "1"}, info.Epics); diff != "" {
+		t.Errorf("epics mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestADiscussionOnALocalBoardRefusesWhatTheBoardDoesNotHave(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	managed := f.local.addCard("acme", "web", "Managed", 0)
+	f.local.manage(webID)
+	outside := f.local.addCard("acme", "api", "Outside", 0)
+
+	tests := map[string]struct {
+		key  string
+		want func(error) bool
+	}{
+		"a card that is not there": {
+			task.LocalCardKey(localID, 99),
+			func(err error) bool { return errors.Is(err, localboard.ErrCardNotFound) },
+		},
+		"a key of another board": {
+			task.LocalCardKey("6f1d2c1e-0000-4000-8000-000000000002", managed),
+			func(err error) bool { return errors.Is(err, localboard.ErrCardNotFound) },
+		},
+		"a key of an issue": {
+			cardKey,
+			func(err error) bool { return errors.Is(err, localboard.ErrCardNotFound) },
+		},
+		"a card of a repository the board does not manage": {
+			task.LocalCardKey(localID, outside),
+			func(err error) bool {
+				var refusal *board.Refusal
+				return errors.As(err, &refusal) && refusal.Reason == board.RefusalNotManaged &&
+					refusal.Repository == "acme/api"
+			},
+		},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := f.flow.Start(t.Context(), startParams(localID, []string{test.key}))
+			if !test.want(err) {
+				t.Errorf("Start() error = %v", err)
+			}
+		})
+	}
+}
+
+func TestTheContextOfALocalBoardNeedsNoReading(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.boards.stored = board.Stored{}
+	card := f.local.addCard("acme", "web", "Card", 0)
+
+	got, err := f.flow.Context(localID, "Invoices", "Export", []string{task.LocalCardKey(localID, card)})
+	if err != nil || !strings.Contains(got, "- Card: #1, on the local board Planning") {
+		t.Errorf("Context() = %q, %v", got, err)
 	}
 }

@@ -3,6 +3,7 @@ package discussionflow
 import (
 	"context"
 	"errors"
+	"strconv"
 
 	"github.com/guilhermt/myspec/internal/discussion"
 	"github.com/guilhermt/myspec/internal/divergence"
@@ -168,6 +169,9 @@ func (s *Service) setUnreadable(id, reason string) bool {
 // catalogOf is the board an artifact is checked against: the repositories it
 // manages, the cards of its last reading and its module field.
 func (s *Service) catalogOf(stored discussion.Discussion) discussion.Catalog {
+	if stored.Local() {
+		return s.localCatalogOf(stored)
+	}
 	catalog := discussion.Catalog{Cards: map[string]discussion.InputCard{}}
 	for _, repo := range s.boardRepositories(stored.BoardID) {
 		catalog.Repositories = append(catalog.Repositories, repo.FullName())
@@ -185,6 +189,25 @@ func (s *Service) catalogOf(stored discussion.Discussion) discussion.Catalog {
 		for _, option := range reading.Module.Options {
 			catalog.ModuleOptions = append(catalog.ModuleOptions, option.Name)
 		}
+	}
+	return catalog
+}
+
+// localCatalogOf is the board of a local discussion an artifact is checked
+// against: the repositories it manages and its cards, by #number.
+func (s *Service) localCatalogOf(stored discussion.Discussion) discussion.Catalog {
+	catalog := discussion.Catalog{Local: true, Cards: map[string]discussion.InputCard{}}
+	for _, repo := range s.boardRepositories(stored.BoardID) {
+		catalog.Repositories = append(catalog.Repositories, repo.FullName())
+	}
+	if s.localBoards == nil {
+		return catalog
+	}
+	for _, entry := range s.localBoards.Entries(stored.BoardID) {
+		card := discussion.InputCard{
+			Owner: entry.Owner, Name: entry.Name, Number: entry.Number, Title: entry.Title, Board: stored.BoardID,
+		}
+		catalog.Cards["#"+strconv.Itoa(entry.Number)] = card
 	}
 	return catalog
 }

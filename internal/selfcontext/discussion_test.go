@@ -1,6 +1,7 @@
 package selfcontext_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -100,5 +101,45 @@ func TestTheStateOfADiscussionWithoutDraftsIsDiscussing(t *testing.T) {
 	)
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("state mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestTheDraftsOfALocalDiscussionAreNamedByTheirCardNumber(t *testing.T) {
+	t.Parallel()
+
+	drafts := []discussionflow.DraftState{
+		{Draft: discussion.Draft{
+			ID: "d1", Round: 1, Kind: discussion.KindNew, Owner: "acme", Name: "app", Title: "New card",
+			Decision:  discussion.DecisionApproved,
+			Published: discussion.Publication{Outcome: discussion.OutcomeCreated, Number: 3},
+		}},
+		{Draft: discussion.Draft{
+			ID: "d2", Round: 1, Kind: discussion.KindUpdate, Title: "Rewrite the card", Decision: discussion.DecisionApproved,
+			Card: &discussion.InputCard{Owner: "acme", Name: "api", Number: 8, Board: "b1"},
+		}},
+	}
+	got := selfcontext.Discussion(selfcontext.DiscussionInput{
+		State: discussionflow.State{
+			Discussion: discussion.Discussion{
+				ID: "x1", Title: "Cache plan", BoardTitle: "Planning", ArtifactsDir: "/disc/x1",
+				BoardKind: discussion.BoardLocal,
+			},
+			Status: discussionflow.StatusDeciding, Drafts: drafts, Round: 1,
+		},
+		Stage:    "discussion",
+		Sessions: sessionsOf(sessionOf("x1", "discussion", session.StatusNeedsAnswer)),
+		Now:      readAt,
+	})
+
+	for _, want := range []string{
+		"- d1 · new card in acme/app · New card · Approved · added to the board as #3",
+		"- d2 · update of #8 · Rewrite the card · Approved",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("state lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "published as") {
+		t.Errorf("a local draft is said to be published on GitHub:\n%s", got)
 	}
 }
