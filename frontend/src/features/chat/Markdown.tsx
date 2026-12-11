@@ -16,7 +16,7 @@ import { ExternalLink } from "@/features/chat/ExternalLink";
 import { ImageMarker } from "@/features/chat/ImageMarker";
 import { MermaidBlock } from "@/features/chat/MermaidBlock";
 import { PlanProposalCard } from "@/features/chat/PlanProposalCard";
-import { cardBodyImageUrl, draftImageUrl } from "@/lib/images";
+import { cardBodyImageUrl, draftImageUrl, localCardImageUrl } from "@/lib/images";
 import { cn } from "@/lib/utils";
 import type { PlanProposal } from "@/lib/wails";
 
@@ -43,6 +43,8 @@ export type MarkdownImages =
    * update changes (issue, owner/name#number; null for a new card) as card does.
    */
   | { kind: "draft"; discussionId: string; issue: string | null }
+  /** local-card loads the files of the board of a local card through the product; the links stay as they are. */
+  | { kind: "local-card"; boardId: string }
   /** omit draws each as a marker with its alt text and its link: the images come below the text. */
   | { kind: "omit" };
 
@@ -85,10 +87,16 @@ function withImages(images: MarkdownImages | undefined) {
   if (images.kind === "omit") {
     return { ...COMPONENTS, img: ImageMarker };
   }
-  const urlOf = (src: string): string | null =>
-    images.kind === "card"
-      ? cardBodyImageUrl(images.issue, src)
-      : draftImageUrl(images.discussionId, images.issue, src);
+  const urlOf = (src: string): string | null => {
+    switch (images.kind) {
+      case "card":
+        return cardBodyImageUrl(images.issue, src);
+      case "local-card":
+        return localCardImageUrl(images.boardId, src);
+      case "draft":
+        return draftImageUrl(images.discussionId, images.issue, src);
+    }
+  };
   const Image = ({ src, alt }: { src?: string | undefined; alt?: string | undefined }) => (
     <BodyImage src={src} alt={alt} url={src ? urlOf(src) : null} />
   );
@@ -101,6 +109,7 @@ function imagesOf(
   kind: MarkdownImages["kind"] | undefined,
   issue: string | null,
   discussionId: string,
+  boardId: string,
 ): MarkdownImages | undefined {
   switch (kind) {
     case undefined:
@@ -111,6 +120,8 @@ function imagesOf(
       return { kind, issue: issue ?? "" };
     case "draft":
       return { kind, discussionId, issue };
+    case "local-card":
+      return { kind, boardId };
   }
 }
 
@@ -118,10 +129,11 @@ function imagesOf(
 function Block({ children, streaming, className, renderInlineCode, images }: BlockProps) {
   // The parent builds images anew on each render: the memo follows what it says.
   const kind = images?.kind;
-  const issue = images !== undefined && images.kind !== "omit" ? images.issue : null;
+  const issue = images?.kind === "card" || images?.kind === "draft" ? images.issue : null;
   const discussionId = images?.kind === "draft" ? images.discussionId : "";
+  const boardId = images?.kind === "local-card" ? images.boardId : "";
   const components = useMemo(() => {
-    const base = withImages(imagesOf(kind, issue, discussionId));
+    const base = withImages(imagesOf(kind, issue, discussionId, boardId));
     if (renderInlineCode === undefined) {
       return base;
     }
@@ -133,7 +145,7 @@ function Block({ children, streaming, className, renderInlineCode, images }: Blo
       </>
     );
     return { ...base, inlineCode: InlineCode };
-  }, [renderInlineCode, kind, issue, discussionId]);
+  }, [renderInlineCode, kind, issue, discussionId, boardId]);
 
   return (
     <Streamdown

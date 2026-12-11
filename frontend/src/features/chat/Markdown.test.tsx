@@ -235,6 +235,33 @@ describe("Markdown, the images of a card body", () => {
   });
 });
 
+describe("Markdown, the images of the body of a card of a local board", () => {
+  const FILE = "0b6c3c1e-2f8a-4c7e-9b1d-2a4f5e6d7c8b.png";
+
+  it("loads a file of the board through the product", () => {
+    renderWithStore(
+      <Markdown
+        images={{ kind: "local-card", boardId: "lb-1" }}
+      >{`![shot](images/${FILE})`}</Markdown>,
+    );
+
+    expect(screen.getByRole("img", { name: "shot" })).toHaveAttribute(
+      "src",
+      `/myspec/local-card-images/lb-1/${FILE}`,
+    );
+  });
+
+  it("draws a link as it is", () => {
+    renderWithStore(
+      <Markdown images={{ kind: "local-card", boardId: "lb-1" }}>
+        {"![chart](https://x/a.png)"}
+      </Markdown>,
+    );
+
+    expect(screen.getByRole("img", { name: "chart" })).toHaveAttribute("src", "https://x/a.png");
+  });
+});
+
 describe("Markdown, the images of a draft body", () => {
   const FILE = "0b6c3c1e-2f8a-4c7e-9b1d-2a4f5e6d7c8b.png";
 

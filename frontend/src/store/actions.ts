@@ -23,6 +23,7 @@ import type {
   BoardRemoval,
   BoardRepositoryChoice,
   BoardRepositoryOption,
+  CardDeletion,
   CardImages,
   CreateTaskRequest,
   DeployRepositoryOptions,
@@ -30,6 +31,7 @@ import type {
   DiscussionContextRequest,
   DraftDecision,
   FindingDecision,
+  LocalBoardRemoval,
   Machine,
   ModelStage,
   PermissionDecision,
@@ -42,6 +44,8 @@ import type {
   ReviewVerdict,
   SaveBoardRequest,
   SaveDeploySettingsRequest,
+  SaveLocalBoardRequest,
+  SaveLocalBoardResult,
   SaveNewDiscussionDraftRequest,
   SessionTasks,
   StartDiscussionRequest,
@@ -235,6 +239,38 @@ export function addRepositoryToBoard(
  */
 export function previewRemoveBoard(id: string): Promise<BoardRemoval> {
   return api.previewRemoveBoard(id);
+}
+
+/**
+ * addLocalBoard, updateLocalBoard, previewRemoveLocalBoard, removeLocalBoard, previewDeleteCard and
+ * deleteCard do not swallow their failure: the dialog that asked shows it in its footer. A name the
+ * board refuses comes back in the result, for the field of the name.
+ */
+export function addLocalBoard(req: SaveLocalBoardRequest): Promise<SaveLocalBoardResult> {
+  return api.addLocalBoard(req);
+}
+
+export function updateLocalBoard(
+  id: string,
+  req: SaveLocalBoardRequest,
+): Promise<SaveLocalBoardResult> {
+  return api.updateLocalBoard(id, req);
+}
+
+export function previewRemoveLocalBoard(id: string): Promise<LocalBoardRemoval> {
+  return api.previewRemoveLocalBoard(id);
+}
+
+export function removeLocalBoard(id: string): Promise<void> {
+  return api.removeLocalBoard(id);
+}
+
+export function previewDeleteCard(boardId: string, number: number): Promise<CardDeletion> {
+  return api.previewDeleteCard(boardId, number);
+}
+
+export function deleteCard(boardId: string, number: number): Promise<void> {
+  return api.deleteCard(boardId, number);
 }
 
 /**

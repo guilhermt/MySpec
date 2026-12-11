@@ -42,15 +42,16 @@ import (
 )
 
 // FromRepositories converts the registered repositories, with what the last
-// check found about each clone, whether a clone of it runs and how many tasks
-// and reviews it holds. It always returns a slice so the frontend never sees
-// null.
+// check found about each clone, whether a clone of it runs, how many tasks
+// and reviews it holds and the local boards it is on (localBoards, which may be
+// nil). It always returns a slice so the frontend never sees null.
 func FromRepositories(
 	list []repository.Repository,
 	missing func(id string) bool,
 	counts func(id string) (int, int),
 	reviews func(id string) (int, int),
 	cloning func(id string) (bool, string),
+	localBoards func(id string) []string,
 ) []Repository {
 	converted := make([]Repository, len(list))
 	for i, repo := range list {
@@ -74,6 +75,7 @@ func FromRepositories(
 			ReviewInstructions: repo.ReviewInstructions,
 			ActiveReviews:      activeReviews,
 			ArchivedReviews:    archivedReviews,
+			LocalBoardIDs:      localBoardIDsOf(localBoards, repo.ID),
 		}
 	}
 	return converted
@@ -1209,6 +1211,8 @@ const (
 	actionOtherBoard   = "other_board"
 	actionHasTask      = "has_task"
 	actionClosed       = "closed"
+	actionDone         = "done" // a card of a local board that is Done
+	actionEpic         = "epic" // a card of a local board that is an epic
 )
 
 // FromBoards converts the registered boards with their stored readings, the
@@ -1251,6 +1255,7 @@ func FromBoards(
 		}
 		converted[i] = Board{
 			ID:            b.ID,
+			Kind:          boardKindGitHub,
 			Owner:         b.Owner,
 			OwnerType:     string(b.OwnerType),
 			Number:        b.Number,
@@ -1470,6 +1475,7 @@ func fromTaskCard(c *task.Card) *TaskCard {
 		URL:        c.URL,
 		Status:     c.Status,
 		State:      string(c.State),
+		Local:      c.Local,
 	}
 	if e := c.Epic; e != nil {
 		converted.Epic = &CardIssue{
@@ -1539,6 +1545,7 @@ func FromBoardRepositoryOption(o board.RepositoryOption) BoardRepositoryOption {
 		Clones:       clones,
 		OtherBoard:   o.OtherBoard,
 		Release:      string(o.Release),
+		LocalBoards:  o.LocalBoards,
 	}
 }
 
@@ -2121,7 +2128,8 @@ func lineURL(prURL string, f prreport.Finding) string {
 // FromDiscussions converts the active discussions with the situations each one
 // waits on the user for, by discussion id, the board each one belongs to and
 // its last reading, and the converted repositories. A nil map of situations
-// counts as none for every discussion. The slices are always allocated so the
+// counts as none for every discussion. local reads the boards of the
+// discussions of a local board. The slices are always allocated so the
 // frontend never sees null.
 func FromDiscussions(
 	states []discussionflow.State,
@@ -2130,12 +2138,16 @@ func FromDiscussions(
 	stored func(id string) board.Stored,
 	repos []Repository,
 	missing func(id string) bool,
+	local LocalDiscussions,
 ) []DiscussionSummary {
 	converted := make([]DiscussionSummary, len(states))
 	for i, state := range states {
 		d := state.Discussion
 		reading := stored(d.BoardID).Reading
-		byKey := repositoriesOfBoard(repos, d.BoardID)
+		if d.Local() {
+			reading = nil
+		}
+		byKey := repositoriesOfDiscussion(repos, d, local)
 		summary := state.Session
 		if summary.Status == "" {
 			summary.Status = session.StatusWaiting
@@ -2151,12 +2163,13 @@ func FromDiscussions(
 		converted[i] = DiscussionSummary{
 			ID:               d.ID,
 			BoardID:          d.BoardID,
-			Board:            boardTitleOf(d, boards),
+			Board:            boardTitleOf(d, boards, local),
+			BoardKind:        boardKindOf(d),
 			Title:            d.Title,
 			Text:             d.Text,
 			Status:           string(state.Status),
 			Cards:            fromDiscussionCards(d.Cards),
-			Drafts:           fromDrafts(state.Drafts, drafts, d.DraftsRevision, reading, byKey),
+			Drafts:           fromDrafts(state.Drafts, drafts, d.DraftsRevision, reading, byKey, localRefsOf(d, local)),
 			Round:            state.Round,
 			Publishing:       state.Publishing,
 			DraftsRead:       d.DraftsRead,
@@ -2164,7 +2177,7 @@ func FromDiscussions(
 			UnreadableDrafts: state.UnreadableDrafts,
 			ModuleField:      moduleFieldName(reading),
 			ModuleOptions:    moduleOptionNames(reading),
-			Repositories:     fromDiscussionRepositories(repos, d.BoardID, missing),
+			Repositories:     fromDiscussionRepositories(repos, d, missing, local),
 			CanArchive:       state.CanArchive,
 			ArchiveHint:      state.ArchiveHint,
 
@@ -2197,12 +2210,12 @@ func FromDiscussions(
 // the drafts it produced and the registered repositories it touched. The
 // slices are always allocated so the frontend never sees null.
 func FromArchivedDiscussions(
-	list []discussion.Discussion, drafts func(id string) []discussion.Draft, repos []Repository,
+	list []discussion.Discussion, drafts func(id string) []discussion.Draft, repos []Repository, local LocalDiscussions,
 ) []ArchivedDiscussion {
 	converted := make([]ArchivedDiscussion, len(list))
 	for i, d := range list {
 		stored := drafts(d.ID)
-		byKey := repositoriesOfBoard(repos, d.BoardID)
+		byKey := repositoriesOfDiscussion(repos, d, local)
 		states := make([]discussionflow.DraftState, len(stored))
 		for j, draft := range stored {
 			states[j] = discussionflow.DraftState{Draft: draft}
@@ -2217,10 +2230,11 @@ func FromArchivedDiscussions(
 			ID:             d.ID,
 			BoardID:        d.BoardID,
 			Board:          d.BoardTitle,
+			BoardKind:      boardKindOf(d),
 			Title:          d.Title,
 			Text:           d.Text,
 			Cards:          fromDiscussionCards(d.Cards),
-			Drafts:         fromDrafts(states, stored, 0, nil, byKey),
+			Drafts:         fromDrafts(states, stored, 0, nil, byKey, localRefsOf(d, local)),
 			PublishedCount: published,
 			RepositoryIDs:  repositoryIDsOf(d, stored, repositoriesByFullName(repos)),
 			CreatedAt:      d.CreatedAt.Format(time.RFC3339),
@@ -2232,11 +2246,59 @@ func FromArchivedDiscussions(
 
 // boardTitleOf names the board of a discussion: as it is now, or as the
 // discussion recorded it when the board is no longer registered.
-func boardTitleOf(d discussion.Discussion, boards func(id string) (board.Board, bool)) string {
+func boardTitleOf(d discussion.Discussion, boards func(id string) (board.Board, bool), local LocalDiscussions) string {
+	if d.Local() {
+		if b, ok := local.board(d.BoardID); ok {
+			return b.Title
+		}
+		return d.BoardTitle
+	}
 	if b, ok := boards(d.BoardID); ok {
 		return b.Title
 	}
 	return d.BoardTitle
+}
+
+// boardKindOf is the kind of the board of a discussion: github or local.
+func boardKindOf(d discussion.Discussion) string {
+	if d.Local() {
+		return boardKindLocal
+	}
+	return boardKindGitHub
+}
+
+// localRefs is how the references of the drafts of a discussion of a local board
+// read the board; the zero value is a discussion of GitHub.
+type localRefs struct {
+	boardID string
+	local   LocalDiscussions
+	on      bool
+}
+
+// localRefsOf is the reading of the board of d for its drafts: none for a
+// discussion of GitHub.
+func localRefsOf(d discussion.Discussion, local LocalDiscussions) localRefs {
+	return localRefs{boardID: d.BoardID, local: local, on: d.Local()}
+}
+
+// repositoriesOfDiscussion are the converted repositories the cards of a
+// discussion go to, by owner/name in lower case: the ones of its board. A board
+// that was removed has none.
+func repositoriesOfDiscussion(repos []Repository, d discussion.Discussion, local LocalDiscussions) map[string]Repository {
+	if !d.Local() {
+		return repositoriesOfBoard(repos, d.BoardID)
+	}
+	b, ok := local.board(d.BoardID)
+	byKey := make(map[string]Repository)
+	if !ok {
+		return byKey
+	}
+	for _, repo := range repos {
+		if slices.Contains(b.RepositoryIDs, repo.ID) {
+			byKey[strings.ToLower(repo.FullName)] = repo
+		}
+	}
+	return byKey
 }
 
 // repositoriesOfBoard are the converted repositories of a board, by
@@ -2264,10 +2326,13 @@ func repositoriesByFullName(repos []Repository) map[string]Repository {
 // fromDiscussionRepositories converts the repositories a new card of a
 // discussion can be created in: the registered repositories of its board, in
 // the order they come in. A board that was removed has none.
-func fromDiscussionRepositories(repos []Repository, boardID string, missing func(id string) bool) []DiscussionRepository {
+func fromDiscussionRepositories(
+	repos []Repository, d discussion.Discussion, missing func(id string) bool, local LocalDiscussions,
+) []DiscussionRepository {
+	managed := repositoriesOfDiscussion(repos, d, local)
 	converted := []DiscussionRepository{}
 	for _, repo := range repos {
-		if repo.BoardID != boardID {
+		if got, ok := managed[strings.ToLower(repo.FullName)]; !ok || got.ID != repo.ID {
 			continue
 		}
 		converted = append(converted, DiscussionRepository{
@@ -2334,10 +2399,11 @@ func fromDrafts(
 	draftsRevision int,
 	reading *board.Reading,
 	byKey map[string]Repository,
+	local localRefs,
 ) []Draft {
 	converted := make([]Draft, len(states))
 	for i, state := range states {
-		converted[i] = fromDraft(state, drafts, draftsRevision, reading, byKey)
+		converted[i] = fromDraft(state, drafts, draftsRevision, reading, byKey, local)
 	}
 	return converted
 }
@@ -2351,6 +2417,7 @@ func fromDraft(
 	draftsRevision int,
 	reading *board.Reading,
 	byKey map[string]Repository,
+	local localRefs,
 ) Draft {
 	d := state.Draft
 	warnings := make([]string, len(d.Warnings))
@@ -2366,9 +2433,9 @@ func fromDraft(
 		Title:        d.Title,
 		Body:         d.Body,
 		Module:       d.Module,
-		Epic:         draftRefOf(d.Epic, drafts, reading),
-		Dependencies: fromDraftDependencies(d.Dependencies, drafts, reading),
-		Current:      fromDraftCurrent(d, reading),
+		Epic:         draftRefOf(d.Epic, drafts, reading, local),
+		Dependencies: fromDraftDependencies(d.Dependencies, drafts, reading, local),
+		Current:      fromDraftCurrent(d, reading, local),
 		Images:       fromDraftImages(state.Images),
 		Decision:     string(d.Decision),
 		Revision:     d.Revision,
@@ -2442,12 +2509,12 @@ func fromDiscussionCard(c discussion.InputCard) DiscussionCard {
 // fromDraftDependencies converts the dependencies of a draft, always returning
 // a slice so the frontend never sees null.
 func fromDraftDependencies(
-	dependencies []discussion.Dependency, drafts []discussion.Draft, reading *board.Reading,
+	dependencies []discussion.Dependency, drafts []discussion.Draft, reading *board.Reading, local localRefs,
 ) []DraftDependency {
 	converted := make([]DraftDependency, len(dependencies))
 	for i, dependency := range dependencies {
 		converted[i] = DraftDependency{
-			DraftRef: refOf(dependency.Ref, drafts, reading),
+			DraftRef: refOf(dependency.Ref, drafts, reading, local),
 			Linked:   dependency.Linked,
 			Dropped:  string(dependency.Dropped),
 			Detail:   dependency.Detail,
@@ -2458,18 +2525,19 @@ func fromDraftDependencies(
 
 // draftRefOf converts what a draft points at, as the draft writes it, keeping
 // nil for one that points at nothing.
-func draftRefOf(value string, drafts []discussion.Draft, reading *board.Reading) *DraftRef {
+func draftRefOf(value string, drafts []discussion.Draft, reading *board.Reading, local localRefs) *DraftRef {
 	ref, ok := discussion.ParseRef(value)
 	if !ok {
 		return nil
 	}
-	converted := refOf(ref, drafts, reading)
+	converted := refOf(ref, drafts, reading, local)
 	return &converted
 }
 
-// refOf converts a reference: a draft of the discussion by its title, or an
-// issue with what the stored reading knows about it.
-func refOf(ref discussion.Ref, drafts []discussion.Draft, reading *board.Reading) DraftRef {
+// refOf converts a reference: a draft of the discussion by its title, a card of
+// its local board with the title the board has of it, or an issue with what the
+// stored reading knows about it.
+func refOf(ref discussion.Ref, drafts []discussion.Draft, reading *board.Reading, local localRefs) DraftRef {
 	if ref.IsDraft() {
 		converted := DraftRef{Draft: ref.Draft}
 		i := slices.IndexFunc(drafts, func(d discussion.Draft) bool { return d.ID == ref.Draft })
@@ -2477,6 +2545,9 @@ func refOf(ref discussion.Ref, drafts []discussion.Draft, reading *board.Reading
 			converted.Title = drafts[i].Title
 		}
 		return converted
+	}
+	if ref.Local {
+		return localRef(local.boardID, ref, local.local)
 	}
 	converted := DraftRef{Key: ref.Key(), Reference: ref.String()}
 	if card, ok := cardOfReading(reading, ref.Key()); ok {
@@ -2498,9 +2569,12 @@ func issueRefOf(issue board.Issue) DraftRef {
 // fromDraftCurrent converts the card an update draft changes, as the stored
 // reading has it, keeping nil for every other draft and for a card that left
 // the reading.
-func fromDraftCurrent(d discussion.Draft, reading *board.Reading) *DraftCurrent {
+func fromDraftCurrent(d discussion.Draft, reading *board.Reading, local localRefs) *DraftCurrent {
 	if d.Kind != discussion.KindUpdate || d.Card == nil {
 		return nil
+	}
+	if local.on {
+		return localDraftCurrent(local.boardID, d, local.local)
 	}
 	card, ok := cardOfReading(reading, d.Card.Key())
 	if !ok {

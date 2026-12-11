@@ -1,14 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
   boardOfRepository,
+  boardOfTask,
   findBoard,
+  isBoardRead,
+  isLocalBoard,
   issueLabel,
   needsRereading,
   prStateLabel,
   repositoryByFullName,
   stateLabel,
 } from "@/lib/boards";
-import { makeBoard, makeRepository, makeState } from "@/test/wails-mock";
+import {
+  makeBoard,
+  makeLocalBoard,
+  makeRepository,
+  makeState,
+  makeTask,
+  makeTaskCard,
+} from "@/test/wails-mock";
 
 const ROADMAP = makeBoard();
 const OPS = makeBoard({ id: "board-2", title: "Ops", repositoryIds: ["repo-2"] });
@@ -69,9 +79,52 @@ describe("labels", () => {
   });
 });
 
+describe("isLocalBoard and isBoardRead", () => {
+  it("tell a board kept in MySpec from a board of GitHub", () => {
+    expect(isLocalBoard(makeLocalBoard())).toBe(true);
+    expect(isLocalBoard(makeBoard())).toBe(false);
+  });
+
+  it("takes a local board as read, and a board of GitHub once a reading was delivered", () => {
+    expect(isBoardRead(makeLocalBoard({ readAt: "" }))).toBe(true);
+    expect(isBoardRead(makeBoard({ readAt: "2026-09-16T12:00:00Z" }))).toBe(true);
+    expect(isBoardRead(makeBoard({ readAt: "" }))).toBe(false);
+  });
+});
+
+describe("boardOfTask", () => {
+  const LOCAL = makeLocalBoard({ id: "lb-1", repositoryIds: ["repo-1"] });
+  const withLocal = makeState({ boards: [ROADMAP, OPS, LOCAL], repositories: [WEB, API, LOOSE] });
+
+  it("is the board of the card of the task, even when the repository is on another board", () => {
+    const task = makeTask({
+      repositoryId: "repo-1",
+      card: makeTaskCard({ boardId: "lb-1", key: "lb-1#3", local: true }),
+    });
+
+    expect(boardOfTask(withLocal, task)).toBe(LOCAL);
+  });
+
+  it("is null when the board of the card is gone: No board", () => {
+    const task = makeTask({ repositoryId: "repo-1", card: makeTaskCard({ boardId: "gone" }) });
+
+    expect(boardOfTask(withLocal, task)).toBeNull();
+  });
+
+  it("is the board of the repository for a task without a card, null for a repository without one", () => {
+    expect(boardOfTask(withLocal, makeTask({ repositoryId: "repo-2", card: null }))).toBe(OPS);
+    expect(boardOfTask(withLocal, makeTask({ repositoryId: "repo-3", card: null }))).toBeNull();
+  });
+});
+
 describe("needsRereading", () => {
   const recent = new Date().toISOString();
   const old = new Date(Date.now() - 10 * 60_000).toISOString();
+
+  it("is false for a card of a local board, whatever its reading", () => {
+    expect(needsRereading({ readAt: "", unconfirmed: true }, makeLocalBoard())).toBe(false);
+    expect(needsRereading({ readAt: old, unconfirmed: false }, makeBoard())).toBe(true);
+  });
 
   it("is false for a recent reading that is confirmed", () => {
     expect(needsRereading({ readAt: recent, unconfirmed: false })).toBe(false);

@@ -49,6 +49,7 @@ func (a *App) snapshot() bindings.State {
 	repositories := a.repositoryStates()
 	archivedTasks, archivedReviews, archivedDiscussions := a.tasks.ListArchived(), a.prReviews.ListArchived(), a.discussions.ListArchived()
 	start := bindings.WindowStart(time.Now())
+	cardTasks := a.tasks.CardTasks()
 	state := bindings.State{
 		Repositories:     repositories,
 		RepositoryFilter: a.repositories.Filter(),
@@ -83,11 +84,7 @@ func (a *App) snapshot() bindings.State {
 		History: bindings.FromArchived(
 			since(archivedTasks, start, func(t task.Task) time.Time { return t.ArchivedAt }), a.archivedSources(),
 		),
-		Boards: bindings.FromBoards(
-			a.boards.List(), a.boards.Stored, a.boards.Reading,
-			a.repositories.List(), a.repositories.Missing, a.tasks.CardTasks(),
-			a.discussions.CardWriters(), a.deploys.Configs(),
-		),
+		Boards:  a.boardStates(cardTasks),
 		Deploys: bindings.FromDeploys(a.deploys.Overview()),
 		ReviewCenter: bindings.FromReviewCenter(
 			a.pulls.Readings(), a.pulls.Reading(), a.pulls.ReadAt(), a.pulls.Viewer(), a.pulls.Filters(),
@@ -99,11 +96,11 @@ func (a *App) snapshot() bindings.State {
 			a.prReviews.Passes, repositories,
 		),
 		Discussions: bindings.FromDiscussions(
-			discussions, situations, a.boards.Get, a.boards.Stored, repositories, a.repositories.Missing,
+			discussions, situations, a.boards.Get, a.boards.Stored, repositories, a.repositories.Missing, a.localDiscussions(),
 		),
 		DiscussionHistory: bindings.FromArchivedDiscussions(
 			since(archivedDiscussions, start, func(d discussion.Discussion) time.Time { return d.ArchivedAt }),
-			a.discussions.Drafts, repositories,
+			a.discussions.Drafts, repositories, a.localDiscussions(),
 		),
 		NewDiscussionDrafts: bindings.FromNewDiscussionDrafts(a.newDiscussionDrafts.List()),
 		HistorySummary:      bindings.FromHistorySummary(archivedTasks, archivedReviews, archivedDiscussions, start),
@@ -127,11 +124,36 @@ func (a *App) snapshot() bindings.State {
 	return state
 }
 
+// boardStates are the boards of both kinds as the interface sees them, by
+// title: the ones of GitHub with their last reading and the local ones with
+// their cards.
+func (a *App) boardStates(cardTasks map[string]task.CardTaskIDs) []bindings.Board {
+	repositories := a.repositories.List()
+	writers := a.discussions.CardWriters()
+	github := bindings.FromBoards(
+		a.boards.List(), a.boards.Stored, a.boards.Reading,
+		repositories, a.repositories.Missing, cardTasks,
+		writers, a.deploys.Configs(),
+	)
+	local := bindings.FromLocalBoards(
+		a.localBoards.List(), a.localBoards.Entries,
+		repositories, a.repositories.Missing, cardTasks, a.tasks.CardWork(),
+		writers, a.discussions.LocalCardUses,
+	)
+	return bindings.SortBoards(append(github, local...))
+}
+
+// localDiscussions are the local boards the conversion of the discussions reads.
+func (a *App) localDiscussions() bindings.LocalDiscussions {
+	return bindings.LocalDiscussions{Board: a.localBoards.Get, Entry: a.localBoards.Entry}
+}
+
 // repositoryStates are the registered repositories as the interface sees them,
 // with the archived discussions each one touched.
 func (a *App) repositoryStates() []bindings.Repository {
 	repositories := bindings.FromRepositories(
 		a.repositories.List(), a.repositories.Missing, a.tasks.Counts, a.prReviews.Counts, a.repositories.Cloning,
+		a.localBoards.BoardsOf,
 	)
 	counts := bindings.ArchivedDiscussionRepositories(a.discussions.ListArchived(), a.discussions.Drafts, repositories)
 	for i := range repositories {
@@ -162,7 +184,9 @@ func (a *App) historySources() bindings.HistorySources {
 			return bindings.FromArchivedReviews(a.prReviews.ListArchived(), a.prReviews.Passes, a.repositoryStates())
 		},
 		Discussions: func() []bindings.ArchivedDiscussion {
-			return bindings.FromArchivedDiscussions(a.discussions.ListArchived(), a.discussions.Drafts, a.repositoryStates())
+			return bindings.FromArchivedDiscussions(
+				a.discussions.ListArchived(), a.discussions.Drafts, a.repositoryStates(), a.localDiscussions(),
+			)
 		},
 	}
 }

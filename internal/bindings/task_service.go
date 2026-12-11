@@ -21,6 +21,7 @@ import (
 	"github.com/guilhermt/myspec/internal/gh"
 	"github.com/guilhermt/myspec/internal/git"
 	"github.com/guilhermt/myspec/internal/images"
+	"github.com/guilhermt/myspec/internal/localboard"
 	"github.com/guilhermt/myspec/internal/models"
 	"github.com/guilhermt/myspec/internal/newdiscussion"
 	"github.com/guilhermt/myspec/internal/prompts"
@@ -60,6 +61,7 @@ type TaskService struct {
 	reviewModes     *reviewmode.Service
 	repositories    *repository.Service
 	boards          *board.Service
+	localBoards     *localboard.Service
 	cardImages      *cardimages.Service
 	editor          Editor
 	draftImages     func(ctx context.Context, discussionID string) []images.Image
@@ -81,6 +83,7 @@ func NewTaskService(
 	reviewModes *reviewmode.Service,
 	repositories *repository.Service,
 	boards *board.Service,
+	localBoards *localboard.Service,
 	cardImages *cardimages.Service,
 	editor Editor,
 	draftImages func(ctx context.Context, discussionID string) []images.Image,
@@ -98,6 +101,7 @@ func NewTaskService(
 		reviewModes:     reviewModes,
 		repositories:    repositories,
 		boards:          boards,
+		localBoards:     localBoards,
 		cardImages:      cardImages,
 		editor:          editor,
 		draftImages:     draftImages,
@@ -135,7 +139,12 @@ func (s *TaskService) CreateTask(req CreateTaskRequest) (string, error) {
 	}
 	repositoryID, initialContext := req.RepositoryID, req.InitialContext
 	var taskCard *task.Card
-	if req.Card != nil {
+	if req.Card != nil && s.localBoards.Has(req.Card.BoardID) {
+		repositoryID, initialContext, taskCard, err = s.localCard(req.Card, req.InitialContext)
+		if err != nil {
+			return "", s.fail("CreateTask", err)
+		}
+	} else if req.Card != nil {
 		card, found := s.boards.Card(req.Card.BoardID, req.Card.Key)
 		if !found {
 			return "", s.fail("CreateTask", board.ErrCardNotFound)
@@ -164,7 +173,7 @@ func (s *TaskService) CreateTask(req CreateTaskRequest) (string, error) {
 	if req.Card != nil {
 		cardImages = req.CardImages
 	}
-	uploads, err := creationUploads(s.cardImages, s.log, cardImages, req.Images)
+	uploads, err := creationUploads(s.cardImages, s.localBoards, s.log, cardImages, req.Images)
 	if err != nil {
 		return "", s.fail("CreateTask", err)
 	}
@@ -206,6 +215,59 @@ func (s *TaskService) CreateTask(req CreateTaskRequest) (string, error) {
 		return "", undoneFailure(failed, deleteErr, "The task was undone.")
 	}
 	return t.ID, nil
+}
+
+// localCard is what a task created from a card of a local board starts from: the
+// repository it runs in, its initial context and the card it keeps. An epic and
+// a card that is Done are refused, and so is a card whose repository the board
+// no longer manages.
+func (s *TaskService) localCard(card *CreateTaskCard, additional string) (string, string, *task.Card, error) {
+	boardID := card.BoardID
+	_, number, ok := task.ParseLocalCardKey(card.Key)
+	if !ok {
+		return "", "", nil, localboard.ErrCardNotFound
+	}
+	entry, found := s.localBoards.Entry(boardID, number)
+	if !found {
+		return "", "", nil, localboard.ErrCardNotFound
+	}
+	if entry.IsEpic {
+		return "", "", nil, sentence("An epic isn't implemented itself: start tasks from its cards.")
+	}
+	if entry.Status == localboard.StatusDone {
+		return "", "", nil, sentence("Card #" + strconv.Itoa(number) + " is done.")
+	}
+	var repo repository.Repository
+	registered := false
+	for _, candidate := range s.repositories.List() {
+		if candidate.Identity().Same(repository.Identity{Owner: entry.Owner, Name: entry.Name}) {
+			repo, registered = candidate, true
+			break
+		}
+	}
+	if !registered || !s.localBoards.Manages(boardID, repo.ID) {
+		return "", "", nil, &board.Refusal{Reason: board.RefusalNotManaged, Repository: entry.FullName()}
+	}
+	b, _ := s.localBoards.Get(boardID)
+	taskCard := &task.Card{
+		BoardID: boardID,
+		Local:   true,
+		Owner:   entry.Owner,
+		Name:    entry.Name,
+		Number:  number,
+		Title:   entry.Title,
+		Body:    entry.Body,
+		Status:  entry.Status.Name(),
+		State:   task.IssueOpen,
+	}
+	if entry.Epic != 0 {
+		if epic, ok := s.localBoards.Entry(boardID, entry.Epic); ok {
+			taskCard.Epic = &task.CardEpic{
+				Owner: epic.Owner, Name: epic.Name, Number: epic.Number, Title: epic.Title, BoardID: boardID,
+			}
+		}
+	}
+	return repo.ID, localboard.Context(s.localBoards.Entries(boardID), number, b.Title, additional), taskCard, nil
 }
 
 // undoneFailure is the error of a creation whose first session did not start:
@@ -1228,6 +1290,8 @@ var userMessages = []struct {
 	{repository.ErrCloned, "This repository is already cloned."},
 	{repository.ErrNoCloneFolder, "Choose a clone folder first."},
 	{board.ErrNotFound, "This board isn't registered."},
+	{localboard.ErrNotFound, "This board isn't registered."},
+	{localboard.ErrCardNotFound, "This card isn't on the board anymore."},
 	{deploys.ErrBusy, "A deploy action is already running on this environment."},
 	{deploys.ErrNothingToDeploy, "There is nothing to deploy."},
 	{deploys.ErrNoDeployPR, "There is no deploy pull request to merge."},
@@ -1354,6 +1418,12 @@ var userMessages = []struct {
 	{git.ErrNotFound, "Git was not found on the PATH."},
 }
 
+// sentence is a refusal that already reads as the sentence the user sees: it is
+// neither logged nor rewritten.
+type sentence string
+
+func (s sentence) Error() string { return string(s) }
+
 // failure is what a failed binding call returns: a mistake the user can
 // correct comes back as a sentence for them, anything else is logged and
 // passed on.
@@ -1367,6 +1437,14 @@ func failure(log *slog.Logger, method string, err error) error {
 	var boardRefusal *board.Refusal
 	if errors.As(err, &boardRefusal) {
 		return errors.New(boardRefusal.Message())
+	}
+	var said sentence
+	if errors.As(err, &said) {
+		return said
+	}
+	var localRefusal *localboard.Refusal
+	if errors.As(err, &localRefusal) {
+		return errors.New(localRefusal.Message())
 	}
 	var draftRefusal *newdiscussion.Refusal
 	if errors.As(err, &draftRefusal) {

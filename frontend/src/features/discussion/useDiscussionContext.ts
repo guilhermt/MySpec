@@ -30,7 +30,7 @@ export function useDiscussionContext(
 ): DiscussionContext {
   const [context, setContext] = useState<string | null>(null);
   // Stale cards are refreshing from the first render, so nothing is read from them before.
-  const [refreshing, setRefreshing] = useState(() => cards.some(needsRereading));
+  const [refreshing, setRefreshing] = useState(() => cards.some((card) => needsRereading(card)));
   const [failure, setFailure] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [debouncedText, setDebouncedText] = useState(text);
@@ -48,7 +48,7 @@ export function useDiscussionContext(
       return;
     }
     refreshStarted.current = true;
-    const stale = cardsAtMount.current.filter(needsRereading);
+    const stale = cardsAtMount.current.filter((card) => needsRereading(card));
     if (stale.length === 0) {
       return;
     }

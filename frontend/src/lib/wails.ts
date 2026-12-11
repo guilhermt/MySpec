@@ -27,6 +27,7 @@ import type {
   BoardStatus,
   BranchPreview,
   CardAssignee,
+  CardDeletion,
   CardDependency,
   CardField,
   CardImage,
@@ -80,6 +81,7 @@ import type {
   Leftover,
   LeftoverBranch,
   LeftoverWorktree,
+  LocalBoardRemoval,
   Machine,
   MachineItem,
   MarkerCommit,
@@ -125,6 +127,8 @@ import type {
   RunningTask,
   SaveBoardRequest,
   SaveDeploySettingsRequest,
+  SaveLocalBoardRequest,
+  SaveLocalBoardResult,
   SaveNewDiscussionDraftRequest,
   SessionTasks,
   Situation,
@@ -189,6 +193,7 @@ export type {
   BoardStatus,
   BranchPreview,
   CardAssignee,
+  CardDeletion,
   CardDependency,
   CardField,
   CardImage,
@@ -242,6 +247,7 @@ export type {
   Leftover,
   LeftoverBranch,
   LeftoverWorktree,
+  LocalBoardRemoval,
   Machine,
   MachineItem,
   MarkerCommit,
@@ -287,6 +293,8 @@ export type {
   RunningTask,
   SaveBoardRequest,
   SaveDeploySettingsRequest,
+  SaveLocalBoardRequest,
+  SaveLocalBoardResult,
   SaveNewDiscussionDraftRequest,
   SessionTasks,
   Situation,
@@ -615,6 +623,9 @@ export type ReviewFallback = "" | "taken_over" | "rounds_exhausted" | "commit_fa
 /** MigrationCaseKind is what kept a task from being carried over by the migration. */
 export type MigrationCaseKind = "root_task" | "no_origin" | "name_conflict";
 
+/** BoardKind is where a board lives: a project of GitHub, or a board kept only in MySpec. */
+export type BoardKind = "github" | "local";
+
 /** CardAction is what Start task does for a card. */
 export type CardAction =
   | "start"
@@ -623,7 +634,9 @@ export type CardAction =
   | "add_to_board"
   | "other_board"
   | "has_task"
-  | "closed";
+  | "closed"
+  | "done"
+  | "epic";
 
 /** BoardFailureReason is why the last reading of a board failed. */
 export type BoardFailureReason =
@@ -1510,10 +1523,16 @@ export function asCardAction(value: string): CardAction {
     case "other_board":
     case "has_task":
     case "closed":
+    case "done":
+    case "epic":
       return value;
     default:
       return "add_to_board";
   }
+}
+
+export function asBoardKind(value: string): BoardKind {
+  return value === "local" ? "local" : "github";
 }
 
 export function asBoardFailureReason(value: string): BoardFailureReason {
@@ -1889,6 +1908,23 @@ export const api = {
     BoardService.UpdateBoard(id, req),
   previewRemoveBoard: (id: string): Promise<BoardRemoval> => BoardService.PreviewRemoveBoard(id),
   removeBoard: (id: string): Promise<void> => BoardService.RemoveBoard(id),
+  addLocalBoard: (req: SaveLocalBoardRequest): Promise<SaveLocalBoardResult> =>
+    BoardService.AddLocalBoard(req),
+  updateLocalBoard: (id: string, req: SaveLocalBoardRequest): Promise<SaveLocalBoardResult> =>
+    BoardService.UpdateLocalBoard(id, req),
+  previewRemoveLocalBoard: (id: string): Promise<LocalBoardRemoval> =>
+    BoardService.PreviewRemoveLocalBoard(id),
+  removeLocalBoard: (id: string): Promise<void> => BoardService.RemoveLocalBoard(id),
+  previewDeleteCard: async (boardId: string, number: number): Promise<CardDeletion> => {
+    const deletion = await BoardService.PreviewDeleteCard(boardId, number);
+    return {
+      ...deletion,
+      dependents: deletion.dependents ?? [],
+      children: deletion.children ?? [],
+    };
+  },
+  deleteCard: (boardId: string, number: number): Promise<void> =>
+    BoardService.DeleteCard(boardId, number),
   refreshBoard: (id: string): Promise<void> => BoardService.RefreshBoard(id),
   refreshDeploys: (): Promise<void> => DeployService.RefreshDeploys(),
   refreshDeployRepository: (repositoryId: string): Promise<void> =>

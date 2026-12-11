@@ -23,6 +23,7 @@ import (
 	"github.com/guilhermt/myspec/internal/discussionflow"
 	"github.com/guilhermt/myspec/internal/divergence"
 	"github.com/guilhermt/myspec/internal/flow"
+	"github.com/guilhermt/myspec/internal/localboard"
 	"github.com/guilhermt/myspec/internal/machine"
 	"github.com/guilhermt/myspec/internal/models"
 	"github.com/guilhermt/myspec/internal/newdiscussion"
@@ -85,6 +86,8 @@ type App struct {
 	reviewModes         *reviewmode.Service
 	tasks               *task.Service
 	boards              *board.Service
+	localBoards         *localboard.Service
+	localCardsDue       chan struct{} // a request to reconcile the local cards with the tasks; buffer of one
 	sessions            *session.Service
 	worktrees           *worktree.Service
 	review              *review.Service
