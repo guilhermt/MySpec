@@ -1090,6 +1090,79 @@ func TestRenderAppendsTheCardToThePromptOfAPullRequest(t *testing.T) {
 	}
 }
 
+func TestRenderTheCardOfALocalBoardNeverAsksForAClosingReference(t *testing.T) {
+	t.Parallel()
+
+	dataDir := t.TempDir()
+	write(t, dataDir, prompts.StagePR, "open it")
+	vars := cardVars()
+	vars.CardLocal, vars.CardReference = true, ""
+
+	got, err := prompts.Render(dataDir, prompts.StagePR, vars)
+	if err != nil {
+		t.Fatalf("Render() = %v, want nil", err)
+	}
+
+	want := "open it\n\n## Card\n\nThis task was created from a card of a local board, kept in MySpec and not on GitHub. " +
+		"Read the card below before writing the description: it says what the change is for, and the description " +
+		"should make sense to someone who reads the card. Never reference the card, its number or the board in the " +
+		"pull request: nothing on GitHub knows them.\n\n" + vars.Card
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Render() mismatch (-want +got):\n%s", diff)
+	}
+	if strings.Contains(got, "Closes") {
+		t.Errorf("Render() = %q, want no closing reference", got)
+	}
+}
+
+func TestRenderTheDraftsFormatOfALocalBoardIdentifiesCardsByNumber(t *testing.T) {
+	t.Parallel()
+
+	vars := discussionVars()
+	vars.LocalBoard = true
+
+	for _, stage := range discussionStages {
+		got, err := prompts.Render(t.TempDir(), stage, vars)
+		if err != nil {
+			t.Fatalf("Render(%s) = %v, want nil", stage, err)
+		}
+
+		for _, want := range []string{
+			"- Depends on: invoice-schema, #42\n",
+			"`update` takes `Card: #number`, a card of the board, and no `Repository`.",
+			"Drafts of a local board take no Module.",
+			"The app stores each image a draft references with the card, at that point of the body.",
+			"are references `images/<id>.<ext>` in its current body",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("Render(%s) = %q, want it to contain %q", stage, got, want)
+			}
+		}
+		for _, unwanted := range []string{"- Module:", "owner/name#", "10 MB", "on GitHub as an attachment"} {
+			if strings.Contains(got, unwanted) {
+				t.Errorf("Render(%s) carries %q on a local board", stage, unwanted)
+			}
+		}
+	}
+}
+
+func TestRenderTheDefaultDiscussionPromptsNameNoGitHubWrite(t *testing.T) {
+	t.Parallel()
+
+	for _, stage := range discussionStages {
+		got, err := prompts.Render(t.TempDir(), stage, discussionVars())
+		if err != nil {
+			t.Fatalf("Render(%s) = %v, want nil", stage, err)
+		}
+		if !strings.Contains(got, "**You never write on GitHub or on the board yourself.**") {
+			t.Errorf("Render(%s) = %q, want the neutral statement of what the agent never writes", stage, got)
+		}
+		if strings.Contains(got, "issues on GitHub") {
+			t.Errorf("Render(%s) = %q, want no mention of issues on GitHub", stage, got)
+		}
+	}
+}
+
 func TestRenderAppendsNoCardWithoutOne(t *testing.T) {
 	t.Parallel()
 

@@ -622,6 +622,7 @@ func (s *Service) flushPendingLocked(ctx context.Context, r *run, n *notes) bool
 
 			Card:          r.task.Card,
 			CardReference: r.task.CardReference,
+			CardLocal:     r.task.CardLocal,
 
 			ContextPath:  r.task.ContextPath,
 			External:     r.task.External,
@@ -635,6 +636,7 @@ func (s *Service) flushPendingLocked(ctx context.Context, r *run, n *notes) bool
 
 			DraftsPath: r.task.DraftsPath,
 			Board:      r.task.Board,
+			LocalBoard: r.task.LocalBoard,
 		}
 		// The text of a prompt entry is what the app appends to the prompt: the
 		// initial context of the PRD, of the One-Shot planning and of a

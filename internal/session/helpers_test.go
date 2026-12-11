@@ -62,8 +62,11 @@ func renderPrompt(stage prompts.Stage, vars prompts.Vars) (string, error) {
 		return fmt.Sprintf("Stage %s fixes %s in %s", stage, vars.PRURL, vars.Repository) +
 			"\n\n## The first request\n\n" + vars.FixRequest, nil
 	case prompts.StagePR:
-		return fmt.Sprintf("Stage %s of task %s opens %s from %s, with the card %s: %s",
-			stage, vars.TaskName, vars.Branch, vars.BaseBranch, vars.CardReference, vars.Card), nil
+		return fmt.Sprintf("Stage %s of task %s opens %s from %s, with the card %s (local %t): %s",
+			stage, vars.TaskName, vars.Branch, vars.BaseBranch, vars.CardReference, vars.CardLocal, vars.Card), nil
+	case prompts.StageDiscussion:
+		return fmt.Sprintf("Stage %s of task %s on the board %q (local %t) from: %s",
+			stage, vars.TaskName, vars.Board, vars.LocalBoard, vars.InitialContext), nil
 	default:
 		return fmt.Sprintf("Stage %s of task %s writes %s in %s from: %s",
 			stage, vars.TaskName, vars.PRDPath, vars.ArtifactsDir, vars.InitialContext), nil

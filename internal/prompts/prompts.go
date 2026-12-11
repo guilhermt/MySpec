@@ -195,6 +195,10 @@ const (
 // that the app can read every draft of it.
 const draftsFormatNote = "The app reads `{{drafts_path}}`, so it must follow this format exactly. The file opens with a header, then one block per draft:\n\n```markdown\n---\nstatus: drafts\n---\n\n## Draft: export-invoices\n- Kind: new\n- Repository: owner/name\n- Module: Billing\n- Epic: invoices-epic\n- Depends on: invoice-schema, owner/name#42\n\n### Title\nExport invoices as CSV\n\n### Body\n[the body of the card, as Markdown, until the next \"## Draft:\" line]\n```\n\n- `status` is `drafts` when the file has at least one draft, and `none` when the discussion ends without a card; a file with `status: none` has no draft blocks.\n- Each block opens with `## Draft: <id>`. The id is yours: lowercase letters, digits and hyphens, unique in the file, and stable across rewrites: a draft that keeps its id keeps what the user edited and decided. When you change a draft, keep its id; a new id is a new draft.\n- `Kind` is `new`, `update` or `epic`.\n  - `new` and `epic` take `Repository: owner/name`, one of the repositories the board manages.\n  - `update` takes `Card: owner/name#number`, a card of the board, and no `Repository`.\n  - `epic` takes no `Module`, no `Epic` and no `Depends on`.\n- `Module` is the name of one option of the module field of the board, only when the board has one. Optional.\n- `Epic` is the id of an `epic` draft of this file, or `owner/name#number` of an issue that exists. Optional.\n- `Depends on` lists the ids of `new` or `update` drafts of this file and `owner/name#number` of existing cards, separated by commas. Optional. A draft never depends on itself.\n- `### Title` is followed by the title on one line. `### Body` is followed by the body, which runs until the next `## Draft:` line or the end of the file. Both are required. The body must not contain a line that reads exactly `### Title`, `### Body` or starts with `## Draft:`.\n- The body may show images, as Markdown: `![what the image shows](images/<id>.png)`. Every image you saw in this discussion, given at its start, in a message or put in a draft by the user, came with a label that ends with its reference, `images/<id>.<ext>`: use exactly that reference. The app publishes each image a draft references on GitHub as an attachment of the issue, at that point of the body.\n- Put an image in a draft only when it explains the demand of the card, at the point of the body it explains, with an alternative text that says what it shows, and say in your response which image went to which draft. An image that only helped you understand stays out of the drafts. An image over 10 MB can't go to a card.\n- In an update, the images the card already has are links in its current body: keep the ones that still belong as those same links, never as their reference; image N of M in the body of a card is the N-th image link of that body. An image of another card that goes into a new card, an epic or another update is always written with its reference, never with the link of the other card.\n- When the user asks for an image to be taken out of a draft or put in one, rewrite the draft as with any other change.\n\nAny deviation makes the file unreadable, and the app tells the user so; rewrite it in place to fix it."
 
+// localDraftsFormatNote is draftsFormatNote for a local board: cards are
+// identified by #number, there is no module, and images live with the card.
+const localDraftsFormatNote = "The app reads `{{drafts_path}}`, so it must follow this format exactly. The file opens with a header, then one block per draft:\n\n```markdown\n---\nstatus: drafts\n---\n\n## Draft: export-invoices\n- Kind: new\n- Repository: owner/name\n- Epic: invoices-epic\n- Depends on: invoice-schema, #42\n\n### Title\nExport invoices as CSV\n\n### Body\n[the body of the card, as Markdown, until the next \"## Draft:\" line]\n```\n\n- `status` is `drafts` when the file has at least one draft, and `none` when the discussion ends without a card; a file with `status: none` has no draft blocks.\n- Each block opens with `## Draft: <id>`. The id is yours: lowercase letters, digits and hyphens, unique in the file, and stable across rewrites: a draft that keeps its id keeps what the user edited and decided. When you change a draft, keep its id; a new id is a new draft.\n- `Kind` is `new`, `update` or `epic`.\n  - `new` and `epic` take `Repository: owner/name`, one of the repositories the board manages.\n  - `update` takes `Card: #number`, a card of the board, and no `Repository`.\n  - `epic` takes no `Module`, no `Epic` and no `Depends on`.\n- Drafts of a local board take no Module.\n- `Epic` is the id of an `epic` draft of this file, or `#number` of a card of the board. Optional.\n- `Depends on` lists the ids of `new` or `update` drafts of this file and `#number` of cards of the board, separated by commas. Optional. A draft never depends on itself.\n- `### Title` is followed by the title on one line. `### Body` is followed by the body, which runs until the next `## Draft:` line or the end of the file. Both are required. The body must not contain a line that reads exactly `### Title`, `### Body` or starts with `## Draft:`.\n- The body may show images, as Markdown: `![what the image shows](images/<id>.png)`. Every image you saw in this discussion, given at its start, in a message or put in a draft by the user, came with a label that ends with its reference, `images/<id>.<ext>`: use exactly that reference. The app stores each image a draft references with the card, at that point of the body.\n- Put an image in a draft only when it explains the demand of the card, at the point of the body it explains, with an alternative text that says what it shows, and say in your response which image went to which draft. An image that only helped you understand stays out of the drafts.\n- In an update, the images the card already has are references `images/<id>.<ext>` in its current body: keep the ones that still belong exactly as they are. An image of another card that goes into a new card, an epic or another update is always written with its reference.\n- When the user asks for an image to be taken out of a draft or put in one, rewrite the draft as with any other change.\n\nAny deviation makes the file unreadable, and the app tells the user so; rewrite it in place to fix it."
+
 // fixRequestHeading opens the section every prompt of the implementer of a pull
 // request review ends with: the first request of the app.
 const fixRequestHeading = "\n\n## The first request\n\n"
@@ -234,6 +238,13 @@ const prFixOneShotNote = "This task was planned in a single document, `{{one_sho
 // cardHeading opens the section Render appends to the prompt of a pull request
 // when the task was created from a card.
 const cardHeading = "\n\n## Card\n\n"
+
+// prLocalCardNote is prCardNote for a card of a local board, which GitHub knows
+// nothing about: the description never references it.
+const prLocalCardNote = "This task was created from a card of a local board, kept in MySpec and not on GitHub. Read the card " +
+	"below before writing the description: it says what the change is for, and the description should make sense " +
+	"to someone who reads the card. Never reference the card, its number or the board in the pull request: " +
+	"nothing on GitHub knows them."
 
 // prCardNote is what the prompt of a pull request says about the card of the task.
 const prCardNote = "This task was created from a card of the team's board. Read the card below before writing " +
@@ -540,6 +551,7 @@ type Vars struct {
 
 	Card          string // PR only: the card of the task as Markdown (task.Card.Markdown); "" for a task without one
 	CardReference string // PR only: owner/name#number of the card
+	CardLocal     bool   // PR only: the card is of a local board, which {{card_reference}} and GitHub don't know
 
 	// ContextPath is the single document the review of a pull request that
 	// comes from no task reads in place of the PRD and the technical
@@ -572,6 +584,7 @@ type Vars struct {
 	// discussion runs on.
 	DraftsPath string
 	Board      string // the section that describes the board, appended to the prompt
+	LocalBoard bool   // the board of the discussion is a local one, kept only in MySpec
 }
 
 // commitInstruction is what {{what_to_commit}} becomes: every change of the
@@ -656,7 +669,11 @@ func Render(dataDir string, stage Stage, vars Vars) (string, error) {
 		rendered += oneShotHeading + strings.ReplaceAll(note, oneShotPathPlaceholder, vars.OneShotPath)
 	}
 	if stage == StagePR && vars.Card != "" {
-		rendered += cardHeading + strings.ReplaceAll(prCardNote, "{{card_reference}}", vars.CardReference) + "\n\n" + vars.Card
+		note := strings.ReplaceAll(prCardNote, "{{card_reference}}", vars.CardReference)
+		if vars.CardLocal {
+			note = prLocalCardNote
+		}
+		rendered += cardHeading + note + "\n\n" + vars.Card
 	}
 	if stage == StagePRReview {
 		rendered += reviewSections(vars)
@@ -681,9 +698,13 @@ func discussionSections(vars Vars) string {
 	if vars.Board != "" {
 		b.WriteString(boardHeading + vars.Board)
 	}
+	format := draftsFormatNote
+	if vars.LocalBoard {
+		format = localDraftsFormatNote
+	}
 	b.WriteString(draftsFormatHeading + strings.NewReplacer(
 		draftsPathPlaceholder, vars.DraftsPath,
-	).Replace(draftsFormatNote))
+	).Replace(format))
 	return b.String()
 }
 
