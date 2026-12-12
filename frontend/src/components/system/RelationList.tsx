@@ -53,30 +53,40 @@ export function RelationList({ groups, onOpen, onOpenCard }: RelationListProps) 
                   key={item.key}
                   className="flex min-h-(--size-control-sm) items-center gap-(--space-2) text-(length:--text-meta) leading-(--leading-meta)"
                 >
-                  <Link
-                    {...(item.cardKey !== undefined && onOpenCard !== undefined
-                      ? {
-                          href: "#",
-                          onClick: (event: MouseEvent) => {
-                            event.preventDefault();
-                            onOpenCard(item.cardKey as string);
-                          },
-                        }
-                      : {
-                          href: item.url,
-                          external: true,
-                          onClick: (event: MouseEvent) => {
-                            event.preventDefault();
-                            onOpen(item.url);
-                          },
-                        })}
-                    className="min-w-0 gap-(--space-1-5)"
-                  >
-                    <span className="font-mono text-(length:--text-micro)">{item.number}</span>{" "}
-                    <Tooltip content={item.title}>
-                      <span className="truncate">{item.title}</span>
-                    </Tooltip>
-                  </Link>
+                  {item.cardKey === undefined && item.url === "" ? (
+                    // A card of a local board that is not in the board has nowhere to open: it is text.
+                    <span className="inline-flex min-w-0 items-center gap-(--space-1-5)">
+                      <span className="font-mono text-(length:--text-micro)">{item.number}</span>{" "}
+                      <Tooltip content={item.title}>
+                        <span className="truncate">{item.title}</span>
+                      </Tooltip>
+                    </span>
+                  ) : (
+                    <Link
+                      {...(item.cardKey !== undefined && onOpenCard !== undefined
+                        ? {
+                            href: "#",
+                            onClick: (event: MouseEvent) => {
+                              event.preventDefault();
+                              onOpenCard(item.cardKey as string);
+                            },
+                          }
+                        : {
+                            href: item.url,
+                            external: true,
+                            onClick: (event: MouseEvent) => {
+                              event.preventDefault();
+                              onOpen(item.url);
+                            },
+                          })}
+                      className="min-w-0 gap-(--space-1-5)"
+                    >
+                      <span className="font-mono text-(length:--text-micro)">{item.number}</span>{" "}
+                      <Tooltip content={item.title}>
+                        <span className="truncate">{item.title}</span>
+                      </Tooltip>
+                    </Link>
+                  )}
                   <span className="ml-auto flex shrink-0 items-center gap-(--space-2) whitespace-nowrap">
                     {item.meta !== "" && (
                       <span className="text-(length:--text-micro) leading-(--leading-micro) text-ink-3 tabular-nums">

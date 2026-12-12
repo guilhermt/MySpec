@@ -31,8 +31,9 @@ type memLocalBoards struct {
 	records [][]localboard.Write
 	kept    []string
 
-	recordErr error
-	keepErr   error
+	recordErr   error
+	keepErr     error
+	afterRecord func()
 }
 
 func newLocalBoards(store *memStore, dataDir string) *memLocalBoards {
@@ -179,6 +180,12 @@ func (m *memLocalBoards) Record(_ context.Context, _, discussionID string, write
 		return m.recordErr
 	}
 	m.records = append(m.records, slices.Clone(writes))
+	// what the store records after this write, read once the write is over
+	defer func() {
+		if m.afterRecord != nil {
+			m.afterRecord()
+		}
+	}()
 
 	numbers := map[string]int{}
 	for _, w := range writes {
@@ -209,7 +216,10 @@ func (m *memLocalBoards) Record(_ context.Context, _, discussionID string, write
 			card.Epic = resolve(*w.Parent)
 		}
 		for _, d := range w.Dependencies {
-			card.Dependencies = append(card.Dependencies, resolve(d))
+			// INSERT OR IGNORE: a dependency the card has stays once
+			if n := resolve(d); !slices.Contains(card.Dependencies, n) {
+				card.Dependencies = append(card.Dependencies, n)
+			}
 		}
 		m.cards[card.Number] = card
 	}

@@ -81,6 +81,9 @@ func fillCard(draft *ParsedDraft, c Catalog) {
 	}
 	card := c.Cards[draft.Card.Key()]
 	draft.CardTitle, draft.CardURL = card.Title, card.URL
+	if draft.Card.Local {
+		draft.CardOwner, draft.CardName, draft.CardBoard = card.Owner, card.Name, card.Board
+	}
 }
 
 // validateRepository checks that the draft writes to a repository of the

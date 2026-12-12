@@ -30,9 +30,10 @@ func (s *Service) evaluate(ctx context.Context, id string) {
 	// after. While memory holds a publication the store could not, the artifact
 	// is not read either, or the reconciliation would replace or drop the draft
 	// under it; the Retry that writes the entry down calls Check, which reads
-	// the artifact then.
+	// the artifact then. A recording on a local board the cache could not read
+	// back holds the artifact too, until a reading works.
 	sum, open := s.sessions.Summary(sessionKey(id))
-	if open && sum.Idle && !s.publishing(l) && !s.hasUnrecorded(id) {
+	if open && sum.Idle && !s.publishing(l) && !s.hasUnrecorded(id) && s.reloadStale(id) {
 		s.readDrafts(ctx, stored)
 	}
 	// What the user decided goes to GitHub whatever the conversation does.

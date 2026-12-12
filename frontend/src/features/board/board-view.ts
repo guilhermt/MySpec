@@ -501,7 +501,7 @@ function epicCell(card: BoardCard, children: readonly EpicChild[] | undefined) {
   return card.epic === null ? null : { text: card.epic.title, tooltip: card.epic.title };
 }
 
-function dependencyCell(card: BoardCard) {
+function dependencyCell(card: BoardCard, local: boolean) {
   const missing = unsatisfied(card);
   const [first] = missing;
   if (first === undefined) {
@@ -511,14 +511,19 @@ function dependencyCell(card: BoardCard) {
   // The column has the number only, even of another repository, which the tooltip and the panel name.
   return {
     text: `#${first.number}${more}`,
-    tooltip: missing.map((dependency) => dependencyLine(dependency, card.repository)),
+    tooltip: missing.map((dependency) => dependencyLine(dependency, card.repository, local)),
   };
 }
 
-function dependencyLine(dependency: CardDependency, repository: string): string {
-  const status = dependency.status === "" ? "" : `, ${dependency.status}`;
-  const reference = referenceOf(dependency, repository);
-  return `Depends on ${reference} ${dependency.title} · ${dependency.state}${status}. A warning: it never blocks.`;
+function dependencyLine(dependency: CardDependency, repository: string, local: boolean): string {
+  const reference = referenceOf(dependency, repository, local);
+  // A card of a local board has no issue state: its status says it.
+  const facts = local
+    ? dependency.status === ""
+      ? "No status"
+      : dependency.status
+    : `${dependency.state}${dependency.status === "" ? "" : `, ${dependency.status}`}`;
+  return `Depends on ${reference} ${dependency.title} · ${facts}. A warning: it never blocks.`;
 }
 
 /** cardRowModel is the row of a card: what its columns draw and its accessible name. */
@@ -526,7 +531,8 @@ export function cardRowModel(card: BoardCard, ctx: RowContext): CardRowModel {
   const children = ctx.children.get(card.key);
   const discussions = inDiscussion(card, ctx.app);
   const task = taskCell(card, ctx, discussions);
-  const dependency = dependencyCell(card);
+  const local = isLocalBoard(ctx.board);
+  const dependency = dependencyCell(card, local);
   const label = [
     `#${card.number} ${card.title}`,
     card.repository,
@@ -540,7 +546,7 @@ export function cardRowModel(card: BoardCard, ctx: RowContext): CardRowModel {
         ? []
         : [`epic ${card.epic.title}`]),
     ...unsatisfied(card).map(
-      (missing) => `depends on ${referenceOf(missing, card.repository)}, not satisfied`,
+      (missing) => `depends on ${referenceOf(missing, card.repository, local)}, not satisfied`,
     ),
     ...(task?.kind === "task"
       ? [`task ${task.tooltip}`]

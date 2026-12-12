@@ -598,15 +598,24 @@ function TaskFacts({ task, facts, now }: TaskFactsProps) {
         </Fact>
         {facts.card !== null && (
           <Fact label="Card">
-            <ExternalLink url={facts.card.url}>
-              {`${facts.card.repository}#${facts.card.number}`}
-            </ExternalLink>
+            {facts.card.local ? (
+              // A card of a local board has no page on GitHub: its number names it.
+              <span className="font-mono">{`#${facts.card.number}`}</span>
+            ) : (
+              <ExternalLink url={facts.card.url}>
+                {`${facts.card.repository}#${facts.card.number}`}
+              </ExternalLink>
+            )}
             {facts.card.status !== "" && ` · ${facts.card.status}`}
           </Fact>
         )}
         {facts.epic !== null && (
           <Fact label="Epic">
-            <ExternalLink url={facts.epic.url}>{facts.epic.title}</ExternalLink>
+            {facts.epic.url === "" ? (
+              facts.epic.title
+            ) : (
+              <ExternalLink url={facts.epic.url}>{facts.epic.title}</ExternalLink>
+            )}
           </Fact>
         )}
         <Fact label="Mode">{facts.mode}</Fact>

@@ -8,6 +8,7 @@ import { closeLegendTime, closeResultLines } from "@/features/history/close-resu
 import { gonePassLines, goneReviewText } from "@/features/navigation/gone-passes";
 import {
   DELETED_DISCUSSION_TEXT,
+  DELETED_LOCAL_DISCUSSION_TEXT,
   goneDiscussionText,
   goneRoundLines,
 } from "@/features/navigation/gone-rounds";
@@ -20,7 +21,7 @@ import {
   leftoverLines,
 } from "@/features/navigation/gone-task";
 import { LocationHeader } from "@/features/navigation/LocationHeader";
-import { findBoard } from "@/lib/boards";
+import { findBoard, isLocalBoard } from "@/lib/boards";
 import {
   type GoneLocation,
   type GoneOutcome,
@@ -134,6 +135,8 @@ export function GoneView({ location }: GoneViewProps) {
     location.item === "discussion" ? location.id : null,
   );
   const now = Date.now();
+  const goneBoard = findBoard(app, location.boardId);
+  const deletedLocal = goneBoard !== null && isLocalBoard(goneBoard);
   const passes = archived === null ? [] : gonePassLines(archived, now);
   const rounds = archivedDiscussion === null ? [] : goneRoundLines(archivedDiscussion, now);
 
@@ -189,7 +192,9 @@ export function GoneView({ location }: GoneViewProps) {
           ? {
               description:
                 archivedDiscussion === null
-                  ? DELETED_DISCUSSION_TEXT
+                  ? deletedLocal
+                    ? DELETED_LOCAL_DISCUSSION_TEXT
+                    : DELETED_DISCUSSION_TEXT
                   : goneDiscussionText(archivedDiscussion, now),
             }
           : {})}

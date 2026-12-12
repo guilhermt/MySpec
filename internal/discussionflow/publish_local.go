@@ -59,9 +59,8 @@ func (s *Service) publishLocal(ctx context.Context, stored discussion.Discussion
 		run.managed = append(run.managed, repo.FullName())
 	}
 
-	ordered, _ := orderTargets(targets)
-	writes := make([]localboard.Write, 0, len(ordered))
-	for _, target := range ordered {
+	writes := make([]localboard.Write, 0, len(targets))
+	for _, target := range targets {
 		write, message := run.resolve(target)
 		if message != "" {
 			s.failLocal(ctx, stored, target, message)
@@ -70,26 +69,27 @@ func (s *Service) publishLocal(ctx context.Context, stored discussion.Discussion
 		writes = append(writes, write)
 	}
 
-	if err := s.keepImages(stored, ordered); err != nil {
-		s.failLocal(ctx, stored, ordered[0], msgNotRecorded+err.Error())
+	if err := s.keepImages(stored, targets); err != nil {
+		s.failLocal(ctx, stored, targets[0], msgNotRecorded+err.Error())
 		return
 	}
 	if err := s.localBoards.Record(ctx, stored.BoardID, stored.ID, writes); err != nil {
-		s.failLocal(ctx, stored, ordered[0], msgNotRecorded+err.Error())
+		s.failLocal(ctx, stored, targets[0], msgNotRecorded+err.Error())
 		return
 	}
 	if err := s.discussions.ReloadDrafts(ctx, stored.ID); err != nil {
 		s.log.Error("reload discussion drafts failed", "discussion", stored.ID, "error", err)
+		s.setStale(stored.ID, true)
 	}
 	var rounds []int
-	for _, target := range ordered {
+	for _, target := range targets {
 		if !slices.Contains(rounds, target.Round) {
 			rounds = append(rounds, target.Round)
 			s.markRound(ctx, stored.ID, target.Round)
 		}
 	}
 	s.log.Info("discussion drafts recorded on local board", "discussion", stored.ID,
-		"board", stored.BoardID, "drafts", len(ordered))
+		"board", stored.BoardID, "drafts", len(targets))
 }
 
 // resolve is what the recording writes for a target, or the sentence that

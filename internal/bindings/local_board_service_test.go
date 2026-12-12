@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/guilhermt/myspec/internal/discussion"
+
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/guilhermt/myspec/internal/bindings"
@@ -108,12 +110,17 @@ func TestPreviewRemoveLocalBoardCountsItsCardsAndRemoveLocalBoardRemovesIt(t *te
 	t.Parallel()
 
 	f, id := localFixture(t)
+	if _, err := f.discussions.Create(t.Context(), discussion.CreateParams{
+		BoardID: id, BoardKind: discussion.BoardLocal, BoardTitle: "Mine", Title: "Plan", Text: "text",
+	}); err != nil {
+		t.Fatalf("discussion.Create() = %v, want nil", err)
+	}
 
 	got, err := f.boardService.PreviewRemoveLocalBoard(id)
 	if err != nil {
 		t.Fatalf("PreviewRemoveLocalBoard() = %v, want nil", err)
 	}
-	if want := (bindings.LocalBoardRemoval{Cards: 3}); got != want {
+	if want := (bindings.LocalBoardRemoval{Cards: 3, Discussions: 1}); got != want {
 		t.Errorf("removal = %+v, want %+v", got, want)
 	}
 	if err := f.boardService.RemoveLocalBoard(id); err != nil {

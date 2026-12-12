@@ -132,6 +132,10 @@ func localUpload(localBoards *localboard.Service, log *slog.Logger, ci CardImage
 		log.Warn("card image left out", "image", ci.ID, "error", "not an image of a local board")
 		return images.Upload{}, false
 	}
+	if !localBoards.Has(boardID) {
+		log.Warn("card image left out", "image", ci.ID, "error", "no local board "+boardID)
+		return images.Upload{}, false
+	}
 	data, err := localBoards.ImageData(boardID, file)
 	if err != nil {
 		log.Warn("card image left out", "image", ci.ID, "error", err)

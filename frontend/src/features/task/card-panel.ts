@@ -84,7 +84,8 @@ export function relationsOf(
         key: sibling.key,
         number: referenceOf(sibling, card.repository, local),
         title: sibling.title,
-        meta: sibling.status !== "" ? sibling.status : stateLabel(asIssueState(sibling.state)),
+        meta:
+          sibling.status !== "" || local ? sibling.status : stateLabel(asIssueState(sibling.state)),
         url: sibling.url,
         ...(sibling.onBoard && boardCards.has(sibling.key) ? { cardKey: sibling.key } : {}),
       })),
@@ -95,7 +96,12 @@ export function relationsOf(
         key: dependency.key,
         number: referenceOf(dependency, card.repository, local),
         title: dependency.title,
-        meta: dependency.unconfirmed ? NOT_CONFIRMED : stateLabel(asIssueState(dependency.state)),
+        // A card of a local board has no issue state: its status says it.
+        meta: local
+          ? dependency.status
+          : dependency.unconfirmed
+            ? NOT_CONFIRMED
+            : stateLabel(asIssueState(dependency.state)),
         url: dependency.url,
         ...(dependency.satisfied || dependency.unconfirmed ? {} : { warning: "Not satisfied" }),
         ...(dependency.onBoard && boardCards.has(dependency.key)

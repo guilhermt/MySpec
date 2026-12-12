@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -159,6 +160,17 @@ New body.
 	w := records[0][0]
 	if w.Number != card || w.Title != "Card rewritten" {
 		t.Errorf("write = %+v, want an update of card %d", w, card)
+	}
+	wantDeps := []localboard.Link{{Number: base, Position: 0}, {Number: other, Position: 1}}
+	if diff := cmp.Diff(wantDeps, w.Dependencies); diff != "" {
+		t.Errorf("dependencies of the write mismatch (-want +got):\n%s", diff)
+	}
+	got := f.local.card(card)
+	if diff := cmp.Diff([]int{base, other}, got.Dependencies); diff != "" {
+		t.Errorf("dependencies of the card mismatch (-want +got):\n%s", diff)
+	}
+	if got.Status != localboard.StatusTodo {
+		t.Errorf("status of the card = %q, want it as it was", got.Status)
 	}
 	d := f.draftState(id, "card-update").Draft
 	if d.Published.Outcome != discussion.OutcomeUpdated || d.Reference() != numberOf(card) {
@@ -361,5 +373,93 @@ func TestTheImagesOfTheDraftsOfADiscussionAreKeptWithTheBoard(t *testing.T) {
 
 	if diff := cmp.Diff([]string{path}, f.local.keptFiles()); diff != "" {
 		t.Errorf("kept images mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestAFailedCopyOfTheImagesFailsWithoutWritingAnything(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	id := f.startLocal()
+	stored, _ := f.discussions.Get(id)
+	img := images.Image{ID: "6f1d2c1e-0000-4000-8000-0000000000ab", MediaType: images.PNG}
+	path := images.Path(stored.ArtifactsDir, img)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("png"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.record(id, strings.Replace(looseArtifact, "The report of the invoices.",
+		"![Shows it]("+images.Ref(img)+")", 1))
+	f.local.mu.Lock()
+	f.local.keepErr = errors.New("disk full")
+	f.local.mu.Unlock()
+	f.approve(id, "invoice-report")
+
+	d := f.waitFailed(id, "invoice-report")
+	if !strings.HasPrefix(d.PublishError, "Couldn't record the publication: ") ||
+		!strings.Contains(d.PublishError, "disk full") {
+		t.Errorf("publish error = %q", d.PublishError)
+	}
+	if got := len(f.local.recorded()); got != 0 {
+		t.Errorf("recorded %d times, want none", got)
+	}
+}
+
+func TestARecordingWhoseReadingBackFailsIsNeverRecordedAgain(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	id := f.startLocal()
+	f.record(id, looseArtifact)
+	f.local.mu.Lock()
+	f.local.afterRecord = func() { f.store.failReads(2) }
+	f.local.mu.Unlock()
+	f.approve(id, "invoice-report")
+
+	f.waitFor(id, func(s discussionflow.State) bool { return len(f.local.recorded()) == 1 && !s.Publishing })
+	f.flow.Check(id)
+	f.flow.Check(id)
+	d := f.waitPublished(id, "invoice-report")
+	if d.Published.Number != 1 {
+		t.Errorf("published = %+v, want card #1", d.Published)
+	}
+	if got := len(f.local.recorded()); got != 1 {
+		t.Errorf("recorded %d times, want 1", got)
+	}
+}
+
+func TestARecordingNotReadBackHoldsTheArtifactAndTheEdits(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	id := f.startLocal()
+	f.record(id, looseArtifact)
+	f.local.mu.Lock()
+	// the reading back of the run, the edit and the next evaluation all fail
+	f.local.afterRecord = func() { f.store.failReads(3) }
+	f.local.mu.Unlock()
+	f.approve(id, "invoice-report")
+	f.waitFor(id, func(s discussionflow.State) bool { return len(f.local.recorded()) == 1 && !s.Publishing })
+
+	if err := f.flow.SetDraftText(t.Context(), id, "invoice-report", "Edited", "Edited."); err == nil {
+		t.Error("an edit went through before the drafts were read back")
+	}
+	f.write(id, discussion.DraftsFile, strings.Replace(looseArtifact, "Invoice report", "Invoice report v2", 1)+
+		"\n## Draft: another\n- Kind: new\n- Repository: acme/api\n\n### Title\nAnother\n\n### Body\nMore.\n")
+	f.sessions.idle(id)
+	f.flow.Check(id)
+	f.flow.Check(id)
+
+	d := f.waitPublished(id, "invoice-report")
+	if d.Published.Number != 1 || d.Title != "Invoice report" {
+		t.Errorf("draft = %+v, want card #1 as recorded", d)
+	}
+	f.waitFor(id, func(s discussionflow.State) bool {
+		return slices.ContainsFunc(s.Drafts, func(ds discussionflow.DraftState) bool { return ds.Draft.ID == "another" })
+	})
+	if got := len(f.local.recorded()); got != 1 {
+		t.Errorf("recorded %d times, want 1", got)
 	}
 }

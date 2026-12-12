@@ -55,6 +55,9 @@ func (s *Service) publishDue(stored discussion.Discussion) {
 	if s.isClosed() {
 		return
 	}
+	if !s.reloadStale(stored.ID) {
+		return
+	}
 	if len(s.chain(stored.ID).due()) == 0 {
 		return
 	}
@@ -133,6 +136,37 @@ func (s *Service) dropUnrecorded(id, draftID string) {
 	defer s.mu.Unlock()
 
 	delete(l.unrecorded, draftID)
+}
+
+// reloadStale reads back the drafts of a discussion whose last recording on a
+// local board could not be read back, and reports whether the cache now holds
+// what the store has.
+func (s *Service) reloadStale(id string) bool {
+	l := s.lockOf(id)
+
+	s.mu.Lock()
+	stale := l.stale
+	s.mu.Unlock()
+	if !stale {
+		return true
+	}
+	if err := s.discussions.ReloadDrafts(context.Background(), id); err != nil {
+		s.log.Error("reload discussion drafts failed", "discussion", id, "error", err)
+		return false
+	}
+	s.setStale(id, false)
+	return true
+}
+
+// setStale records whether the cache of a discussion misses what its last
+// recording on a local board wrote.
+func (s *Service) setStale(id string, stale bool) {
+	l := s.lockOf(id)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	l.stale = stale
 }
 
 // orderTargets puts the drafts of a run in the order GitHub takes them: each

@@ -12,7 +12,7 @@ export function footerReason(mode: "add" | "edit", name: string, checked: number
   return checked === 0 ? "Check at least one repository." : "";
 }
 
-/** boardOfRepository is the title of the board of GitHub a repository is on, as "On the board Roadmap"; "" with none. */
+/** onBoardLine is the title of the board of GitHub a repository is on, as "On the board Roadmap"; "" with none. */
 export function onBoardLine(repository: Repository, boards: readonly Board[]): string {
   if (repository.boardId === "") {
     return "";

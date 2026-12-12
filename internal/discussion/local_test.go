@@ -402,3 +402,40 @@ func TestReloadDraftsReadsTheDraftsFromTheStore(t *testing.T) {
 		t.Errorf("unknown discussion error = %v, want ErrNotFound", err)
 	}
 }
+
+func TestAnEditedUpdateOfALocalCardKeepsTheEditWhenTheArtifactIsReadAgain(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	d := f.createLocal("Local", 4)
+	content := artifactOf(draftOf("two", "Kind: update", "Card: #4"))
+	read := func() {
+		t.Helper()
+		artifact, err := discussion.ParseArtifact(content)
+		if err != nil {
+			t.Fatalf("parse artifact: %v", err)
+		}
+		if err = discussion.Validate(artifact, localCatalog()); err != nil {
+			t.Fatalf("validate artifact: %v", err)
+		}
+		if _, err = f.service.RecordDrafts(t.Context(), d.ID, artifact); err != nil {
+			t.Fatalf("record drafts: %v", err)
+		}
+	}
+	read()
+	if err := f.service.SetDraftText(t.Context(), d.ID, "two", "Edited", "Edited body."); err != nil {
+		t.Fatalf("set text: %v", err)
+	}
+	if err := f.service.ReloadDrafts(t.Context(), d.ID); err != nil {
+		t.Fatalf("reload drafts: %v", err)
+	}
+	read()
+
+	draft := f.draft(d.ID, "two")
+	if draft.Title != "Edited" || draft.Body != "Edited body." {
+		t.Errorf("title, body = %q, %q, want the edit", draft.Title, draft.Body)
+	}
+	if draft.Owner != "acme" || draft.Name != "web" || draft.Card == nil || draft.Card.Number != 4 {
+		t.Errorf("draft card = %+v, owner/name = %s/%s", draft.Card, draft.Owner, draft.Name)
+	}
+}

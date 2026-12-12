@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { DeleteCardDialog } from "@/features/board/DeleteCardDialog";
 import { api } from "@/lib/wails";
@@ -42,9 +42,15 @@ describe("DeleteCardDialog", () => {
   });
 
   it("has no line for a card nothing depends on", async () => {
+    const preview = makeCardDeletion({ dependents: [], children: [] });
+    vi.mocked(api.previewDeleteCard).mockResolvedValue(preview);
     dialog();
 
     await waitFor(() => expect(api.previewDeleteCard).toHaveBeenCalled());
+    // The lines are drawn from the answer of the preview: wait for it before looking for their absence.
+    await act(async () => {
+      await vi.mocked(api.previewDeleteCard).mock.results[0]?.value;
+    });
     expect(screen.queryByText(/Dependencies on/)).not.toBeInTheDocument();
     expect(screen.queryByText(/without an epic/)).not.toBeInTheDocument();
   });

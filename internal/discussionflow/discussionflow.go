@@ -174,6 +174,10 @@ type discussionLock struct {
 	// unrecorded are the publications no write of the app could hold, by draft
 	// id: what the state answers with until a retry writes them down.
 	unrecorded map[string]unrecorded
+	// stale says a local board holds drafts the cache of the discussion does
+	// not show as recorded, because reading them back failed: no run starts
+	// until a reading works, or it would record them again.
+	stale bool
 }
 
 // unrecorded is what GitHub did for one draft and the store could not keep:

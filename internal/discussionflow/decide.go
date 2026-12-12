@@ -147,6 +147,11 @@ func (s *Service) edit(id string, change func() error) error {
 	if s.publishing(l) {
 		return fmt.Errorf("edit discussion %s: %w", id, ErrPublishing)
 	}
+	// A recording on a local board the cache doesn't show yet is still the
+	// end of a run: an edit over it would write the drafts as not recorded.
+	if !s.reloadStale(id) {
+		return fmt.Errorf("edit discussion %s: %w", id, ErrPublishing)
+	}
 	return change()
 }
 

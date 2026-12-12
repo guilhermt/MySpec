@@ -93,8 +93,8 @@ func TestTheStateCarriesTheLocalBoardsWithTheirCardsAndTheRepositoriesTheyManage
 	if cards[0].ActiveTaskID != "task-1" || cards[0].Action != "has_task" {
 		t.Errorf("card #1 = %+v, want the task created from it", cards[0])
 	}
-	if cards[1].Action != "clone_missing" && cards[1].Action != "start" || len(cards[1].Dependencies) != 1 {
-		t.Errorf("card #2 = %+v, want a card that starts and depends on #1", cards[1])
+	if cards[1].Action != "clone_missing" || len(cards[1].Dependencies) != 1 {
+		t.Errorf("card #2 = %+v, want a card whose clone is missing and that depends on #1", cards[1])
 	}
 	if diff := cmp.Diff([]string{localBoard}, state.Repositories[0].LocalBoardIDs); diff != "" {
 		t.Errorf("LocalBoardIDs mismatch (-want +got):\n%s", diff)

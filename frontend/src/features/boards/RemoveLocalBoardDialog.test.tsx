@@ -30,7 +30,7 @@ describe("RemoveLocalBoardDialog", () => {
       ),
     ).toBeInTheDocument();
     expect(api.previewRemoveLocalBoard).toHaveBeenCalledWith("local-board-1");
-    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus());
   });
 
   it("removes the board, says it was removed and closes", async () => {

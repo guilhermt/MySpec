@@ -826,7 +826,8 @@ type written struct {
 	at         time.Time
 }
 
-// cardWriters is, for each card key (task.IssueKey), the discussion that
+// cardWriters is, for each card key (task.IssueKey for an issue,
+// task.LocalCardKey for a card of a local board), the discussion that
 // wrote it: the most recent publication of the issue wins, and a tie goes to
 // the newer discussion. Active and archived discussions count; a publication
 // still running counts with the zero time.

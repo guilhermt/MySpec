@@ -79,9 +79,13 @@ func FromLocalBoards(
 	for i, b := range boards {
 		list := entries(b.ID)
 		blocked := uses(b.ID)
+		byNumber := make(map[int]localboard.Entry, len(list))
+		for _, e := range list {
+			byNumber[e.Number] = e
+		}
 		cards := make([]BoardCard, len(list))
 		for j, entry := range list {
-			cards[j] = fromLocalCard(b, entry, list, repositoriesByKey, missing, cardTasks, cardWork, writers, blocked)
+			cards[j] = fromLocalCard(b, entry, byNumber, repositoriesByKey, missing, cardTasks, cardWork, writers, blocked)
 		}
 		converted[i] = Board{
 			ID:            b.ID,
@@ -101,7 +105,7 @@ func FromLocalBoards(
 func fromLocalCard(
 	b localboard.Board,
 	entry localboard.Entry,
-	entries []localboard.Entry,
+	byNumber map[int]localboard.Entry, // the cards of the board by number
 	repositoriesByKey map[string]repository.Repository,
 	missing func(id string) bool,
 	cardTasks map[string]task.CardTaskIDs,
@@ -112,11 +116,6 @@ func fromLocalCard(
 	key := entry.Key()
 	ids := cardTasks[key]
 	repo, registered := repositoriesByKey[strings.ToLower(entry.FullName())]
-	byNumber := make(map[int]localboard.Entry, len(entries))
-	for _, e := range entries {
-		byNumber[e.Number] = e
-	}
-
 	converted := BoardCard{
 		CardIssue:        localCardIssue(entry),
 		Body:             entry.Body,
@@ -152,7 +151,7 @@ func fromLocalCard(
 		converted.Dependencies = append(converted.Dependencies, CardDependency{
 			CardRelated:  localRelated(dependency),
 			PullRequests: []CardPullRequest{},
-			Satisfied:    localboard.Satisfied(entries, number),
+			Satisfied:    dependency.Status == localboard.StatusDone,
 		})
 	}
 	if writer, ok := writers[key]; ok {

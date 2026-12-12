@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -65,7 +66,16 @@ func TestCreateTaskRefusesAnEpicADoneCardAndARepositoryTheBoardDoesNotManage(t *
 	t.Parallel()
 
 	f, id := localFixture(t)
-	f.seedLocalCards(t, id, localboard.Write{DraftID: "elsewhere", Owner: "dev", Name: "api", Title: "Elsewhere"})
+	f.seedLocalCards(t, id,
+		localboard.Write{DraftID: "elsewhere", Owner: "dev", Name: "api", Title: "Elsewhere"},
+		localboard.Write{DraftID: "unregistered", Owner: "dev", Name: "docs", Title: "Unregistered"},
+	)
+	// dev/api is registered in the app, and the board doesn't manage it.
+	api := repository.Repository{ID: "repo-api", Owner: "dev", Name: "api", Path: t.TempDir(), CreatedAt: time.Now()}
+	if err := f.store.Repositories.Insert(t.Context(), api); err != nil {
+		t.Fatalf("Insert(dev/api) = %v, want nil", err)
+	}
+	f.load(t)
 	work := map[string]task.CardWork{task.LocalCardKey(id, 2): {Merged: true}}
 	if err := f.localBoards.Reconcile(t.Context(), work); err != nil {
 		t.Fatalf("Reconcile() = %v, want nil", err)
@@ -77,7 +87,8 @@ func TestCreateTaskRefusesAnEpicADoneCardAndARepositoryTheBoardDoesNotManage(t *
 	}{
 		{"an epic", 1, "An epic isn't implemented itself: start tasks from its cards."},
 		{"a done card", 2, "Card #2 is done."},
-		{"a repository that is not registered", 4, "dev/api isn't managed by this board."},
+		{"a registered repository the board does not manage", 4, "dev/api isn't managed by this board."},
+		{"a repository that is not registered", 5, "dev/docs isn't managed by this board."},
 		{"a card the board lost", 99, "This card isn't on the board anymore."},
 	}
 	for _, tt := range tests {

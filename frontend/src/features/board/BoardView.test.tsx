@@ -473,6 +473,7 @@ describe("BoardView of a local board", () => {
     const { user } = localView();
 
     expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Read /)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "More actions" }));
     expect(await screen.findByRole("menuitem", { name: /^Select cards to discuss/ })).toBeVisible();
     expect(screen.queryByRole("menuitem", { name: "Open on GitHub" })).not.toBeInTheDocument();
@@ -484,11 +485,18 @@ describe("BoardView of a local board", () => {
     expect(screen.getByRole("button", { name: "New discussion" })).toBeEnabled();
   });
 
-  it("filters by repository and status only", () => {
-    localView();
+  it("filters by repository and status only", async () => {
+    const { user } = localView();
 
     expect(screen.queryByRole("button", { name: "Assigned to me" })).not.toBeInTheDocument();
     expect(screen.getByRole("tree", { name: "Cards of Notes, by status" })).toBeInTheDocument();
+    const filter = screen.getByRole("button", { name: /^Filter/ });
+    await user.hover(filter);
+    expect(await screen.findByText("Repository, status")).toBeInTheDocument();
+    await user.click(filter);
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByRole("group", { name: "Repository" })).toBeInTheDocument();
+    expect(within(menu).queryByRole("group", { name: "Assignee" })).not.toBeInTheDocument();
   });
 
   it("says where the first card comes from when the board is empty", () => {

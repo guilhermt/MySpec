@@ -1069,6 +1069,9 @@ type memStore struct {
 	writeErr     error
 	writeErrLeft int
 	writeErrWhen func(discussion.Draft) bool
+
+	// readErrLeft is how many of the next readings of drafts fail.
+	readErrLeft int
 }
 
 func newMemStore() *memStore {
@@ -1159,7 +1162,19 @@ func (m *memStore) Drafts(_ context.Context, discussionID string) ([]discussion.
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if m.readErrLeft > 0 {
+		m.readErrLeft--
+		return nil, errors.New("drafts unreadable")
+	}
 	return slices.Clone(m.drafts[discussionID]), nil
+}
+
+// failReads makes the next count readings of drafts fail.
+func (m *memStore) failReads(count int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.readErrLeft = count
 }
 
 func (m *memStore) WriteDrafts(_ context.Context, discussionID string, drafts []discussion.Draft,

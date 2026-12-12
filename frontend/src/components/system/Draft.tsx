@@ -277,7 +277,7 @@ export function Draft({
                   const link = (
                     <Link
                       href={dependency.url !== "" ? dependency.url : "#"}
-                      external={dependency.draft === null}
+                      external={dependency.draft === null && dependency.card === ""}
                       onClick={(event) => {
                         event.preventDefault();
                         onOpenDependency(dependency);

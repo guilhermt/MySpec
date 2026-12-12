@@ -215,16 +215,18 @@ export function dependencyNotice(
   dependency: CardDependency,
   repository: string,
   place: "panel" | "dialog" = "panel",
+  local = false,
 ): DependencyNoticeModel {
+  // A card of a local board has no issue state nor pull requests of GitHub: its status says it.
   const meta = [
     dependency.repository,
-    stateLabel(asIssueState(dependency.state)),
+    ...(local ? [] : [stateLabel(asIssueState(dependency.state))]),
     ...(dependency.status === "" ? [] : [dependency.status]),
-    pullRequestsText(dependency),
+    ...(local ? [] : [pullRequestsText(dependency)]),
   ].join(" · ");
   return {
     key: dependency.key,
-    title: `Depends on ${referenceOf(dependency, repository)}`,
+    title: `Depends on ${referenceOf(dependency, repository, local)}`,
     issueTitle: dependency.title,
     meta: `${meta}. ${place === "panel" ? "A warning only: it never blocks." : "A warning only: the task can start."}`,
   };
@@ -266,11 +268,15 @@ interface Issue {
 }
 
 // issueMeta is what a card of an epic says on the right: its status on the board, else Open or Closed.
-function issueMeta(status: string, state: string): string {
-  return status !== "" ? status : stateLabel(asIssueState(state));
+function issueMeta(status: string, state: string, local: boolean): string {
+  if (status !== "" || local) {
+    return status;
+  }
+  return stateLabel(asIssueState(state));
 }
 
 function boardRelations(card: BoardCard, ctx: CardPanelContext): BoardRelationGroup[] {
+  const local = isLocalBoard(ctx.board);
   const inReading = new Set((ctx.board.cards ?? []).map((candidate) => candidate.key));
   const withCard = (key: string): { cardKey?: string } =>
     inReading.has(key) ? { cardKey: key } : {};
@@ -294,9 +300,9 @@ function boardRelations(card: BoardCard, ctx: CardPanelContext): BoardRelationGr
       : [
           {
             key: child.key,
-            number: referenceOf(issue, card.repository),
+            number: referenceOf(issue, card.repository, local),
             title: issue.title,
-            meta: issueMeta(issue.status, issue.state),
+            meta: issueMeta(issue.status, issue.state, local),
             url: issue.url,
             ...withCard(child.key),
           },
@@ -311,7 +317,7 @@ function boardRelations(card: BoardCard, ctx: CardPanelContext): BoardRelationGr
           : [
               {
                 key: epic.key,
-                number: referenceOf(epic, card.repository),
+                number: referenceOf(epic, card.repository, local),
                 title: epic.title,
                 meta: inReading.has(epic.key) ? epicProgress(ctx.children.get(epic.key) ?? []) : "",
                 url: epic.url,
@@ -323,9 +329,9 @@ function boardRelations(card: BoardCard, ctx: CardPanelContext): BoardRelationGr
       label: `Cards of the epic · ${siblings.length}`,
       items: siblings.map((sibling) => ({
         key: sibling.key,
-        number: referenceOf(sibling, card.repository),
+        number: referenceOf(sibling, card.repository, local),
         title: sibling.title,
-        meta: issueMeta(sibling.status, sibling.state),
+        meta: issueMeta(sibling.status, sibling.state, local),
         url: sibling.url,
         ...withCard(sibling.key),
       })),
@@ -337,7 +343,11 @@ function boardRelations(card: BoardCard, ctx: CardPanelContext): BoardRelationGr
         const merged = (dependency.pullRequests ?? []).find((pr) => pr.state === "merged");
         const open = asIssueState(dependency.state) === "open";
         const meta = [
-          dependency.unconfirmed ? NOT_CONFIRMED : stateLabel(asIssueState(dependency.state)),
+          ...(local
+            ? []
+            : [
+                dependency.unconfirmed ? NOT_CONFIRMED : stateLabel(asIssueState(dependency.state)),
+              ]),
           ...(dependency.status === "" ? [] : [dependency.status]),
           ...(open && dependency.satisfied && merged !== undefined
             ? [`merged ${referenceOf(merged, dependency.repository)}`]
@@ -345,7 +355,7 @@ function boardRelations(card: BoardCard, ctx: CardPanelContext): BoardRelationGr
         ].join(" · ");
         return {
           key: dependency.key,
-          number: referenceOf(dependency, card.repository),
+          number: referenceOf(dependency, card.repository, local),
           title: dependency.title,
           meta,
           url: dependency.url,
@@ -381,7 +391,7 @@ export function cardPanelModel(card: BoardCard, ctx: CardPanelContext): CardPane
     },
     actions: panelActions(card, ctx),
     dependencies: unsatisfied(card).map((dependency) =>
-      dependencyNotice(dependency, card.repository),
+      dependencyNotice(dependency, card.repository, "panel", isLocalBoard(ctx.board)),
     ),
     task: taskOf(card, ctx.app),
     discussions: discussionsOf(card, ctx.app),

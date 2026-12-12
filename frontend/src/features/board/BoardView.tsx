@@ -89,7 +89,7 @@ function BoardScreen({ board }: { board: Board }) {
   // The list is windowed: the window reads the element that scrolls and the bar that sticks over it.
   const scrollRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  const now = useNow(READING_CLOCK_MS, board.readAt !== "" || board.failure !== null);
+  const now = useNow(READING_CLOCK_MS, isBoardRead(board) || board.failure !== null);
   const notice = useKeyNotice();
   const cards = board.cards ?? NO_CARDS;
 
@@ -510,7 +510,8 @@ function BoardScreen({ board }: { board: Board }) {
               key={openCard.key}
               board={board}
               card={openCard}
-              outOfReading={!cardKeys.has(openCard.key)}
+              // A local board has no reading to be out of.
+              outOfReading={!isLocalBoard(board) && !cardKeys.has(openCard.key)}
               start={start}
               now={now}
               onClose={closePanel}

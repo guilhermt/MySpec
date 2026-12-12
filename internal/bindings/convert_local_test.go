@@ -141,7 +141,7 @@ func TestFromLocalBoardsChoosesWhatStartTaskDoes(t *testing.T) {
 		want  string
 	}{
 		{"no clone", []repository.Repository{{ID: "r-web", Owner: "dev", Name: "web"}}, "clone"},
-		{"a clone that is gone", []repository.Repository{{ID: "r-web", Owner: "dev", Name: "web", Path: "/gone"}}, "start"},
+		{"a clone the app finds", []repository.Repository{{ID: "r-web", Owner: "dev", Name: "web", Path: "/clone"}}, "start"},
 	}
 	for _, tt := range startable {
 		if got := convertLocal(web, tt.repos, nil, nil, nil).Cards[0].Action; got != tt.want {

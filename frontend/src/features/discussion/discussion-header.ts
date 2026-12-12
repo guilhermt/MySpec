@@ -1,7 +1,7 @@
 import type { MenuRowItem } from "@/components/MenuRow";
 import type { PillView, StepperGlyph } from "@/components/system/Pill";
 import type { StepperStepView } from "@/components/system/Stepper";
-import { groupable } from "@/features/discussion/drafts-card";
+import { groupable, isLocalDiscussion } from "@/features/discussion/drafts-card";
 import { draftTitle, publishedOutcome } from "@/lib/drafts";
 import { modelLabel } from "@/lib/models";
 import { counted, lowerFirst, situationPillState } from "@/lib/situations";
@@ -180,6 +180,8 @@ export function discussionPauseRefusal(discussion: DiscussionSummary): string | 
 
 /** DetailsCard is a card of entry of the discussion, as Details lists it. */
 export interface DetailsCard {
+  /** key is the key of the card, unique in the discussion. */
+  key: string;
   number: number;
   title: string;
   /** inReading says the last reading of the board has the card, so the link opens it on the board; otherwise it opens the issue. */
@@ -229,14 +231,14 @@ export interface DiscussionDetailsModel {
  * "nothing published" without a publication; and, for the current round with something to decide,
  * how far it is, "3 drafts · 1 created · 2 of 3 decided".
  */
-export function roundSummary(drafts: readonly Draft[], round: number): string {
+export function roundSummary(drafts: readonly Draft[], round: number, local = false): string {
   const current = Math.max(0, ...drafts.map((draft) => draft.round));
   const mine = drafts.filter((draft) => draft.round === round);
-  const outcome = publishedOutcome(mine);
+  const outcome = publishedOutcome(mine, local);
   const decided = mine.filter((draft) => draft.decision !== "" || draft.published).length;
   return [
     counted(mine.length, "draft"),
-    outcome === "" ? "nothing published" : outcome,
+    outcome === "" ? `nothing ${local ? "added" : "published"}` : outcome,
     round === current && decided < mine.length ? `${decided} of ${mine.length} decided` : "",
   ]
     .filter((part) => part !== "")
@@ -257,13 +259,13 @@ function lastPublished(drafts: readonly Draft[], round: number, now: number): st
   return latest === "" ? "" : shortTime(latest, now);
 }
 
-function roundsOf(drafts: readonly Draft[], now: number): DetailsRound[] {
+function roundsOf(drafts: readonly Draft[], now: number, local: boolean): DetailsRound[] {
   const rounds = [...new Set(drafts.map((draft) => draft.round))].sort((a, b) => a - b);
   if (rounds.length === 0) {
     return [{ text: "No drafts yet", time: "" }];
   }
   return rounds.map((round) => ({
-    text: `Round ${round} · ${roundSummary(drafts, round)}`,
+    text: `Round ${round} · ${roundSummary(drafts, round, local)}`,
     time: lastPublished(drafts, round, now),
   }));
 }
@@ -285,10 +287,15 @@ export function discussionDetails(
           ? null
           : {
               title,
-              detail: board === null ? "" : `${board.owner} · project ${board.number}`,
+              detail: isLocalDiscussion(discussion)
+                ? "Local board"
+                : board === null
+                  ? ""
+                  : `${board.owner} · project ${board.number}`,
               open: board !== null,
             },
       cards: (discussion.cards ?? []).map((card) => ({
+        key: card.key,
         number: card.number,
         title: card.title,
         inReading: reading.has(card.key),
@@ -307,7 +314,7 @@ export function discussionDetails(
           : [modelLabel(discussion.sessionModel), effort].filter((part) => part !== "").join(" · "),
       started: startedTime(discussion.createdAt, now),
     },
-    rounds: roundsOf(discussion.drafts ?? [], now),
+    rounds: roundsOf(discussion.drafts ?? [], now, isLocalDiscussion(discussion)),
     documents: [{ name: "context.md", label: "Context", enabled: true }],
   };
 }

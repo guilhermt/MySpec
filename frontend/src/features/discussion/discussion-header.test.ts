@@ -438,12 +438,14 @@ describe("discussionDetails", () => {
       board: { title: "Platform Roadmap", detail: "acme · project 7", open: true },
       cards: [
         {
+          key: "acme/billing#455",
           number: 455,
           title: "Overage on the invoice",
           inReading: true,
           url: "https://github.com/acme/billing/issues/455",
         },
         {
+          key: "acme/gateway#461",
           number: 461,
           title: "Rate limits",
           inReading: false,

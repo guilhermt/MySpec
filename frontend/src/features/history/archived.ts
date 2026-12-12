@@ -1,5 +1,10 @@
 import type { MarkerView } from "@/features/chat/markers";
-import { epicGroups, kindLabel, looseDrafts } from "@/features/discussion/discussion-status";
+import {
+  epicGroups,
+  kindLabel,
+  looseDrafts,
+  outcomeLabel,
+} from "@/features/discussion/discussion-status";
 import { verdictLabel } from "@/features/reviews/review-status";
 import { draftTitle, publishedOutcome } from "@/lib/drafts";
 import { findingViewsOf } from "@/lib/findings";
@@ -17,7 +22,7 @@ import type {
   ReviewPass,
   StepReport,
 } from "@/lib/wails";
-import { asBoardKind, asDraftKind, asDraftOutcome } from "@/lib/wails";
+import { asBoardKind, asDraftKind } from "@/lib/wails";
 import { clockOrDateAt } from "@/lib/when";
 
 /** stepsOf are the steps of an archived task; the Go sends none as null. */
@@ -87,12 +92,13 @@ export function archivedTaskFacts(task: ArchivedTask, now: number): ArchivedFact
   if (card === null) {
     facts.push({ label: "Repository", value: task.repository });
   } else {
-    const ref = shortRef(`${card.repository}#${card.number}`);
+    // A card of a local board has no page on GitHub: it is named by its number, not linked.
+    const ref = card.local ? `#${card.number}` : shortRef(`${card.repository}#${card.number}`);
     const status = card.status === "" ? "" : ` · ${card.status}`;
     facts.push({
       label: "Repository",
       value: `${task.repository} · card ${ref}${status}`,
-      links: [githubLink(ref, card.url)],
+      ...(card.local ? {} : { links: [githubLink(ref, card.url)] }),
     });
   }
   if (pr !== null) {
@@ -171,12 +177,17 @@ export function reportMarker(report: StepReport | ArchivedPRReport, name: string
 }
 
 /**
- * deleteTaskStays is what the deletion of an archived task leaves on GitHub: the pull request and the
+ * deleteTaskStays is what the deletion of an archived task leaves: the pull request on GitHub and the
  * card, whichever the task has.
  */
 export function deleteTaskStays(task: ArchivedTask): string {
-  const card = task.card === null ? null : shortRef(`${task.card.repository}#${task.card.number}`);
   const pr = task.pr === null ? null : `PR #${task.pr.number}`;
+  if (task.card?.local === true) {
+    // A card of a local board stays on its board, which is not GitHub.
+    const card = `The card #${task.card.number} stays on its board.`;
+    return pr === null ? card : `Nothing changes on GitHub: ${pr} stays. ${card}`;
+  }
+  const card = task.card === null ? null : shortRef(`${task.card.repository}#${task.card.number}`);
   if (pr !== null && card !== null) {
     return `Nothing changes on GitHub: ${pr} and the card ${card} stay.`;
   }
@@ -259,7 +270,7 @@ export function archivedReviewFacts(review: ArchivedReview, now: number): Archiv
     facts.push({
       label: "Card",
       value: `${cardRef} · ${card.title}`,
-      links: [githubLink(cardRef, card.url)],
+      ...(card.url === "" ? {} : { links: [githubLink(cardRef, card.url)] }),
     });
   }
   facts.push({ label: "Started", value: archivedDate(review.createdAt, now) });
@@ -434,7 +445,7 @@ function outcomeOf(draft: Draft, board: { id: string; local: boolean }): Publish
   }
   if (draft.published) {
     const ref = shortRef(`${draft.repository}#${draft.number}`);
-    const done = asDraftOutcome(draft.outcome) === "updated" ? "Updated" : "Created";
+    const done = outcomeLabel(draft);
     return {
       kind: "link",
       text: `${done} ${ref}`,
@@ -459,7 +470,7 @@ function outcomeOf(draft: Draft, board: { id: string; local: boolean }): Publish
 function localOutcomeOf(draft: Draft, boardId: string): PublishedRow["outcome"] {
   if (draft.published) {
     const ref = `#${draft.number}`;
-    const done = asDraftOutcome(draft.outcome) === "updated" ? "Updated" : "Added";
+    const done = outcomeLabel(draft, true);
     return {
       kind: "card",
       text: `${done} ${ref}`,
