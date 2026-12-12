@@ -75,7 +75,7 @@ function cardPanel(card: TaskCard) {
   return {
     id: "card",
     label: "Card",
-    tooltip: `The card ${card.repository}#${card.number} on the board`,
+    tooltip: `The card ${card.local ? `#${card.number}` : `${card.repository}#${card.number}`} on the board`,
     icon: ICONS.card,
   } as const;
 }

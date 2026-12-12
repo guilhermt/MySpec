@@ -1943,7 +1943,11 @@ describe("publishedLineOf", () => {
           glyph: "check",
           title: "Created one",
           status: "Created billing#479",
-          link: { label: "billing#479", url: "https://github.com/acme/billing/issues/479" },
+          link: {
+            label: "billing#479",
+            url: "https://github.com/acme/billing/issues/479",
+            key: "",
+          },
         }),
         row({ key: "d3", glyph: "spinner", title: "Running", status: "Publishing…" }),
         row({ key: "d4", title: "Next one", status: "Next", tone: "quiet" }),
@@ -1998,7 +2002,11 @@ describe("publishedLineOf", () => {
           prefix: "Update gateway#461 · ",
           title: "Update",
           status: "Updated gateway#461",
-          link: { label: "gateway#461", url: "https://github.com/acme/gateway/issues/461" },
+          link: {
+            label: "gateway#461",
+            url: "https://github.com/acme/gateway/issues/461",
+            key: "",
+          },
         }),
       ],
     });
@@ -2068,7 +2076,11 @@ describe("roundLineOf", () => {
           glyph: "check",
           title: "Title of d1",
           status: "Created billing#479",
-          link: { label: "billing#479", url: "https://github.com/acme/billing/issues/479" },
+          link: {
+            label: "billing#479",
+            url: "https://github.com/acme/billing/issues/479",
+            key: "",
+          },
         }),
         row({
           key: "d2",

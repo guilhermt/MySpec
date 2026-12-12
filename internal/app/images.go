@@ -13,7 +13,9 @@ import (
 
 	"github.com/guilhermt/myspec/internal/bindings"
 	"github.com/guilhermt/myspec/internal/cardimages"
+	"github.com/guilhermt/myspec/internal/discussion"
 	"github.com/guilhermt/myspec/internal/images"
+	"github.com/guilhermt/myspec/internal/localboard"
 )
 
 // itemPattern and filePattern are all a request path may name: an item is a
@@ -30,6 +32,8 @@ var (
 type imageFiles struct {
 	artifactsDir func(itemID string) (string, bool)
 	cards        *cardimages.Service
+	localBoards  *localboard.Service
+	discussions  *discussion.Service
 }
 
 // artifactsDirOf is the artifacts folder of a task, a review of a pull request
@@ -53,7 +57,8 @@ func (a *App) imagesMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
 		switch {
-		case strings.HasPrefix(path, bindings.ImagesRoute), strings.HasPrefix(path, bindings.CardImagesRoute):
+		case strings.HasPrefix(path, bindings.ImagesRoute), strings.HasPrefix(path, bindings.CardImagesRoute),
+			strings.HasPrefix(path, bindings.LocalCardImagesRoute):
 		default:
 			next.ServeHTTP(w, r)
 			return
@@ -70,6 +75,10 @@ func (a *App) imagesMiddleware(next http.Handler) http.Handler {
 		}
 		if strings.HasPrefix(path, bindings.ImagesRoute) {
 			files.serveItemImage(w, r, strings.TrimPrefix(path, bindings.ImagesRoute))
+			return
+		}
+		if strings.HasPrefix(path, bindings.LocalCardImagesRoute) {
+			files.serveLocalCardImage(w, r, strings.TrimPrefix(path, bindings.LocalCardImagesRoute))
 			return
 		}
 		files.serveCardImage(w, r, strings.TrimPrefix(path, bindings.CardImagesRoute))
@@ -91,9 +100,49 @@ func (f *imageFiles) serveItemImage(w http.ResponseWriter, r *http.Request, rest
 	//nolint:gosec // G703: item and file matched strict patterns above, so they name only an image in the folder of the item.
 	data, err := os.ReadFile(filepath.Join(dir, images.DirName, file))
 	if err != nil {
+		// The image of a card of the local board that an update draft keeps is
+		// in the folder of the board, not in the one of the discussion.
+		data, err = f.localBoardImageOf(item, file)
+	}
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
+	serveImage(w, r, file, data)
+}
+
+// localBoardImageOf is the file of the images of the local board of a
+// discussion, for a discussion of a local board.
+func (f *imageFiles) localBoardImageOf(item, file string) ([]byte, error) {
+	if f.discussions == nil || f.localBoards == nil {
+		return nil, os.ErrNotExist
+	}
+	d, ok := f.discussions.Lookup(item)
+	if !ok || !d.Local() {
+		return nil, os.ErrNotExist
+	}
+	return f.localBoards.ImageData(d.BoardID, file)
+}
+
+// serveLocalCardImage serves <board>/<file>, an image of the body of a card of
+// a local board.
+func (f *imageFiles) serveLocalCardImage(w http.ResponseWriter, r *http.Request, rest string) {
+	boardID, file, ok := strings.Cut(rest, "/")
+	if !ok || !itemPattern.MatchString(boardID) || !filePattern.MatchString(file) || f.localBoards == nil || !f.localBoards.Has(boardID) {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := f.localBoards.ImageData(boardID, file)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	serveImage(w, r, file, data)
+}
+
+// serveImage answers with the bytes of an image of a file named by id, which
+// never changes.
+func serveImage(w http.ResponseWriter, r *http.Request, file string, data []byte) {
 	w.Header().Set("Content-Type", mime.TypeByExtension(filepath.Ext(file)))
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))

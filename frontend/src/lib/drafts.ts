@@ -15,13 +15,16 @@ export function draftTitle(draft: Draft): string {
 
 /**
  * publishedOutcome is what the drafts given became on GitHub: "4 created, 1 updated", "1 created";
- * "" when none of them is published.
+ * "" when none of them is published. On a local board the cards are added: "4 added, 1 updated".
  */
-export function publishedOutcome(drafts: readonly Draft[]): string {
+export function publishedOutcome(drafts: readonly Draft[], local = false): string {
   const published = drafts.filter((draft) => draft.published);
   const created = published.filter((draft) => asDraftOutcome(draft.outcome) === "created").length;
   const updated = published.filter((draft) => asDraftOutcome(draft.outcome) === "updated").length;
-  return [created > 0 ? `${created} created` : "", updated > 0 ? `${updated} updated` : ""]
+  return [
+    created > 0 ? `${created} ${local ? "added" : "created"}` : "",
+    updated > 0 ? `${updated} updated` : "",
+  ]
     .filter((part) => part !== "")
     .join(", ");
 }

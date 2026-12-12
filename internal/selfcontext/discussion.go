@@ -50,17 +50,20 @@ func draftLines(s discussionflow.State) []string {
 	lines := []string{fmt.Sprintf("Drafts of round %d:", s.Round)}
 	for _, ds := range s.Drafts {
 		if ds.Draft.Round == s.Round {
-			lines = append(lines, draftLine(ds.Draft))
+			lines = append(lines, draftLine(ds.Draft, s.Discussion.Local()))
 		}
 	}
 	return lines
 }
 
 // draftLine is one draft: what it is, what the user decided and, when there is
-// one, how its publication went.
-func draftLine(d discussion.Draft) string {
-	line := fmt.Sprintf("- %s · %s · %s · %s", d.ID, draftKind(d), d.Title, draftDecision(d.Decision))
+// one, how its publication went. A card of a local board is added to the board
+// and has no address.
+func draftLine(d discussion.Draft, local bool) string {
+	line := fmt.Sprintf("- %s · %s · %s · %s", d.ID, draftKind(d, local), d.Title, draftDecision(d.Decision))
 	switch {
+	case d.Published.Outcome != discussion.OutcomeNone && local:
+		line += fmt.Sprintf(" · added to the board as #%d", d.Published.Number)
 	case d.Published.Outcome != discussion.OutcomeNone:
 		line += fmt.Sprintf(" · published as %s/%s#%d %s", d.Owner, d.Name, d.Published.Number, d.Published.URL)
 	case d.PublishError != "":
@@ -69,10 +72,13 @@ func draftLine(d discussion.Draft) string {
 	return line
 }
 
-// draftKind says what the draft would do on GitHub.
-func draftKind(d discussion.Draft) string {
+// draftKind says what the draft would do on the board.
+func draftKind(d discussion.Draft, local bool) string {
 	switch d.Kind {
 	case discussion.KindUpdate:
+		if d.Card != nil && local {
+			return fmt.Sprintf("update of #%d", d.Card.Number)
+		}
 		if d.Card != nil {
 			return fmt.Sprintf("update of %s/%s#%d", d.Card.Owner, d.Card.Name, d.Card.Number)
 		}
@@ -96,7 +102,7 @@ func draftDecision(d discussion.Decision) string {
 	return "To decide"
 }
 
-// publishedEarlier counts the drafts of earlier rounds that went to GitHub.
+// publishedEarlier counts the drafts of earlier rounds that reached the board.
 func publishedEarlier(s discussionflow.State) int {
 	n := 0
 	for _, ds := range s.Drafts {

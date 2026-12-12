@@ -335,7 +335,7 @@ func (s *Service) readStructure(ctx context.Context, loc Locator) (structure, er
 		if f.Name != statusField && slices.Contains(valueDataTypes, f.DataType) {
 			st.ValueFields[f.Name] = true
 		}
-		if st.Module != nil || f.DataType != singleSelectType || !slices.Contains(moduleNames, fold(strings.TrimSpace(f.Name))) {
+		if st.Module != nil || f.DataType != singleSelectType || !slices.Contains(moduleNames, Fold(strings.TrimSpace(f.Name))) {
 			continue
 		}
 		options := f.Options

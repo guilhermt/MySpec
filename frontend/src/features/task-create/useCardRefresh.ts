@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { needsRereading } from "@/lib/boards";
 import { messageOf } from "@/lib/errors";
-import type { BoardCard } from "@/lib/wails";
+import type { Board, BoardCard } from "@/lib/wails";
 import { refreshCard } from "@/store/actions";
 
 export interface CardRefresh {
@@ -15,16 +15,20 @@ export interface CardRefresh {
 
 /**
  * useCardRefresh reads a card again when its reading is stale or its relations are not confirmed, once per opening of the dialog.
- * Without a card it does nothing.
+ * Without a card, or with a card of a local board, it does nothing.
  */
-export function useCardRefresh(boardId: string, card: BoardCard | null): CardRefresh {
+export function useCardRefresh(
+  boardId: string,
+  card: BoardCard | null,
+  board: Pick<Board, "kind"> | null = null,
+): CardRefresh {
   // A stale card is refreshing from the first render, so nothing is read from it before.
-  const [refreshing, setRefreshing] = useState(() => card !== null && needsRereading(card));
+  const [refreshing, setRefreshing] = useState(() => card !== null && needsRereading(card, board));
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const refreshStarted = useRef(false);
   const key = card?.key;
-  const stale = card !== null && needsRereading(card);
+  const stale = card !== null && needsRereading(card, board);
 
   useEffect(() => {
     if (key === undefined || refreshStarted.current || !stale) {

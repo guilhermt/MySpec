@@ -22,6 +22,7 @@ import (
 	"github.com/guilhermt/myspec/internal/flow"
 	"github.com/guilhermt/myspec/internal/gh"
 	"github.com/guilhermt/myspec/internal/git"
+	"github.com/guilhermt/myspec/internal/localboard"
 	"github.com/guilhermt/myspec/internal/machine"
 	"github.com/guilhermt/myspec/internal/models"
 	"github.com/guilhermt/myspec/internal/newdiscussion"
@@ -253,13 +254,15 @@ func (a *App) attempt(ctx context.Context, p *progress) (err error) {
 		Log:           log,
 		OnChange:      a.publish,
 		OnPathChanged: a.onRepositoryPathChanged,
+		// Read when called, once a.localBoards exists.
+		OnRemove: func(id string) { a.localBoards.ForgetRepository(id) },
 	})
 	tasks, err := task.New(task.Deps{
 		Repo:         st.Tasks,
 		DataDir:      a.dirs.Data,
 		Log:          log,
 		Repositories: repositories.Get,
-		OnChange:     a.publish,
+		OnChange:     func() { a.kickLocalCards(); a.publish() },
 		OnArtifact:   a.onArtifact,
 	})
 	if err != nil {
@@ -273,12 +276,31 @@ func (a *App) attempt(ctx context.Context, p *progress) (err error) {
 		Log:       log, OnChange: a.publish, OnRead: a.onBoardRead, OnRemove: a.onBoardRemoved,
 		// Read when called, once a.deploys exists.
 		OnLinks: func(ctx context.Context) error { return a.deploys.Reload(ctx) },
+		// Read when called, once a.localBoards exists.
+		LocalBoards: func(id string) int { return len(a.localBoards.BoardsOf(id)) },
+	})
+	localBoards := localboard.New(localboard.Deps{
+		Store:        st.LocalBoards,
+		Repositories: repositories,
+		GitHubTitles: func() []string {
+			list := boards.List()
+			titles := make([]string, len(list))
+			for i, b := range list {
+				titles[i] = b.Title
+			}
+			return titles
+		},
+		DataDir:  a.dirs.Data,
+		Log:      log,
+		OnChange: a.publish,
+		OnCards:  a.onLocalCards,
+		OnRemove: a.onLocalBoardRemoved,
 	})
 	newDiscussionDrafts := newdiscussion.New(newdiscussion.Deps{
 		Store: st,
 		HasBoard: func(id string) bool {
 			_, ok := boards.Get(id)
-			return ok
+			return ok || localBoards.Has(id)
 		},
 		Log: log, OnChange: a.publish,
 	})
@@ -358,12 +380,14 @@ func (a *App) attempt(ctx context.Context, p *progress) (err error) {
 	})
 	discussions := discussion.New(discussion.Deps{
 		Store: st.Discussions, DataDir: a.dirs.Data, Log: log, OnChange: a.publish,
+		LocalImagesDir: func(boardID string) string { return filepath.Dir(localBoards.ImagesDir(boardID)) },
 	})
 	discussionFlow := discussionflow.New(discussionflow.Deps{
 		Discussions:  discussions,
 		Divergences:  divergences,
 		Sessions:     sessions,
 		Boards:       boards,
+		LocalBoards:  localBoards,
 		Repositories: repositories,
 		GH:           ghRunner,
 		Log:          log,
@@ -372,7 +396,8 @@ func (a *App) attempt(ctx context.Context, p *progress) (err error) {
 	a.theme, a.repositories, a.tasks, a.sessions, a.flow = themeSvc, repositories, tasks, sessions, flowSvc
 	a.worktrees, a.review, a.models, a.machine, a.update = worktrees, reviews, modelsSvc, machineSvc, updateSvc
 	a.paintTitleBar(themeSvc.Effective())
-	a.reviewModes, a.boards = reviewModesSvc, boards
+	a.reviewModes, a.boards, a.localBoards = reviewModesSvc, boards, localBoards
+	a.localCardsDue = make(chan struct{}, 1)
 	a.pulls, a.prReviews, a.reviewFlow = pullRequests, prReviews, reviewFlow
 	a.deploys = deploySvc
 	a.discussions, a.discussionFlow = discussions, discussionFlow
@@ -396,7 +421,9 @@ func (a *App) attempt(ctx context.Context, p *progress) (err error) {
 
 	a.resume(ctx)
 
-	a.images.Store(&imageFiles{artifactsDir: a.artifactsDirOf, cards: cardImages})
+	a.images.Store(&imageFiles{
+		artifactsDir: a.artifactsDirOf, cards: cardImages, localBoards: a.localBoards, discussions: a.discussions,
+	})
 	a.services.Bind(a.bound(
 		repositories, boards, themeSvc, modelsSvc, reviewModesSvc, tasks, sessions, flowSvc,
 		cardImages, a.dirs.Data, log,
@@ -422,6 +449,9 @@ func (a *App) runInBackground() {
 	// The pull requests the app waits for are merged outside it, so it asks
 	// GitHub about them on a timer of its own for as long as it runs.
 	go a.pollPRs(a.pollCtx)
+	// The status of the cards of the local boards follows the tasks, which can
+	// change while the lock of their service is held: it is reconciled here.
+	go a.runLocalCards(a.pollCtx)
 	// The cache of the images of the cards drops what was downloaded over 30
 	// days ago, used or not.
 	go a.cardImages.Prune()
@@ -448,14 +478,14 @@ func (a *App) bound(
 		Settings: bindings.NewSettingsService(themeSvc, modelsSvc, reviewModesSvc, a.checkMachine,
 			bindings.UpdateActions{Check: a.checkForUpdates, Install: a.installUpdate, Restart: a.restartForUpdate}, dataDir, log),
 		Task: bindings.NewTaskService(
-			tasks, sessions, flowSvc, modelsSvc, reviewModesSvc, repositories, boards, cardImages, editor.Open,
+			tasks, sessions, flowSvc, modelsSvc, reviewModesSvc, repositories, boards, a.localBoards, cardImages, editor.Open,
 			a.discussionFlow.UnseenDraftImages, a.hasConversation, log,
 		),
-		Board: bindings.NewBoardService(boards, cardImages, a.deploys, log),
+		Board: bindings.NewBoardService(boards, a.localBoards, cardImages, a.deploys, a.discussions, tasks, log),
 		Review: bindings.NewReviewService(
 			a.reviewFlow, a.prReviews, a.pulls, a.worktrees, editor.Open, log,
 		),
-		Discussion: bindings.NewDiscussionService(a.discussionFlow, a.discussions, a.newDiscussionDrafts, repositories, cardImages, log),
+		Discussion: bindings.NewDiscussionService(a.discussionFlow, a.discussions, a.newDiscussionDrafts, repositories, cardImages, a.localBoards, log),
 		Attention:  bindings.NewAttentionService(a.attention),
 		History:    bindings.NewHistoryService(a.historySources(), log),
 		Deploy:     bindings.NewDeployService(a.deploys, repositories.List, log),
@@ -471,6 +501,7 @@ func (a *App) read(ctx context.Context) error {
 	}{
 		{"repositories", a.repositories.Load},
 		{"boards", a.boards.Sync},
+		{"local boards", a.localBoards.Load},
 		{"tasks", a.tasks.Sync},
 		{"review filters", a.pulls.Sync},
 		{"deploys", a.deploys.Sync},

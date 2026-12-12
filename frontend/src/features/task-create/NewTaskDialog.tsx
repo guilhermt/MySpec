@@ -32,7 +32,7 @@ import {
   repositoryOptions,
 } from "@/features/task-create/create-task";
 import { useCardRefresh } from "@/features/task-create/useCardRefresh";
-import { findBoard } from "@/lib/boards";
+import { findBoard, isLocalBoard } from "@/lib/boards";
 import { messageOf } from "@/lib/errors";
 import {
   type Attachment,
@@ -63,7 +63,7 @@ import {
   type TaskMode,
 } from "@/lib/wails";
 import { cloneRepository, createTask } from "@/store/actions";
-import { useAppStore, useModelCatalog, useOpenTaskId } from "@/store/app-store";
+import { useAppStore, useBoard, useModelCatalog, useOpenTaskId } from "@/store/app-store";
 
 const NO_MODELS: readonly StageModel[] = [];
 const NO_KEYS: readonly string[] = [];
@@ -91,11 +91,17 @@ export function NewTaskDialog() {
 interface CardOrigin {
   boardId: string;
   card: BoardCard;
+  /** local is whether the board of the card is kept only in MySpec. */
+  local: boolean;
 }
 
 function NewTaskForm() {
   const closeNewTask = useAppStore((state) => state.closeNewTask);
   const cardRef = useAppStore((state) => state.newTaskCard);
+  const local = useAppStore((state) => {
+    const board = cardRef === null ? null : findBoard(state.app, cardRef.boardId);
+    return board !== null && isLocalBoard(board);
+  });
   const card = useAppStore((state) =>
     cardRef === null
       ? null
@@ -130,7 +136,7 @@ function NewTaskForm() {
   }
   return (
     <NewTaskFields
-      origin={cardRef === null || card === null ? null : { boardId: cardRef.boardId, card }}
+      origin={cardRef === null || card === null ? null : { boardId: cardRef.boardId, card, local }}
     />
   );
 }
@@ -179,7 +185,8 @@ function NewTaskFields({ origin }: NewTaskFieldsProps) {
   // The choices hold every stage, so an adjustment to a stage both modes have
   // survives a change of mode; the list and its summary show the mode's own.
   const modelStages = modelStagesOf(mode);
-  const refresh = useCardRefresh(origin?.boardId ?? "", origin?.card ?? null);
+  const originBoard = useBoard(origin?.boardId ?? "");
+  const refresh = useCardRefresh(origin?.boardId ?? "", origin?.card ?? null, originBoard);
   const cardImages = useCardImages(
     origin?.boardId ?? "",
     origin === null ? NO_KEYS : [origin.card.key],
@@ -416,7 +423,12 @@ function NewTaskFields({ origin }: NewTaskFieldsProps) {
 
         {origin !== null &&
           dependencies.map((dependency) => {
-            const model = dependencyNotice(dependency, origin.card.repository, "dialog");
+            const model = dependencyNotice(
+              dependency,
+              origin.card.repository,
+              "dialog",
+              origin.local,
+            );
             return <DependencyNotice key={model.key} model={model} />;
           })}
 

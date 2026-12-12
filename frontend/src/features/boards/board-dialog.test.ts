@@ -245,6 +245,21 @@ describe("consequence", () => {
     );
   });
 
+  it("counts the local boards among the parts", () => {
+    expect(consequence({ ...moving, localBoards: 1 }, makeRepository())).toBe(
+      "Moves to No board: it has a clone and 1 local board.",
+    );
+    expect(consequence({ ...moving, localBoards: 2 }, makeRepository({ archivedTasks: 1 }))).toBe(
+      "Moves to No board: it has a clone, 1 archived task and 2 local boards. Its tasks keep working.",
+    );
+  });
+
+  it("closes with the local boards when they are all it has", () => {
+    expect(consequence({ ...moving, localBoards: 1 }, makeRepository({ cloned: false }))).toBe(
+      "Moves to No board: it has 1 local board. Its local boards keep it.",
+    );
+  });
+
   it("says its deploy configuration is removed", () => {
     expect(consequence({ ...moving, release: "leave", deploys: true }, null)).toBe(
       "Leaves MySpec: it has no clone, tasks or reviews. Its deploy configuration is removed.",

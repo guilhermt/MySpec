@@ -3,13 +3,23 @@ import {
   boardRowName,
   deploysLine,
   finalsLine,
+  localCountsLine,
+  localRemovalSentence,
+  localRepositoriesLine,
   namesOf,
   projectRef,
   removalLines,
   removalSentence,
   repositoriesLine,
 } from "@/features/boards/boards-page";
-import { makeBoard, makeBoardRemoval, makeRepository } from "@/test/wails-mock";
+import {
+  makeBoard,
+  makeBoardCard,
+  makeBoardRemoval,
+  makeLocalBoard,
+  makeLocalBoardRemoval,
+  makeRepository,
+} from "@/test/wails-mock";
 
 const NOW = Date.parse("2026-09-16T12:05:00Z");
 const TRAILER = "Tasks keep their cards, and nothing changes on GitHub or on disk.";
@@ -198,6 +208,98 @@ describe("removalLines", () => {
 
     expect(removalLines(makeBoard(), removal)).toEqual([
       { label: "Leaves MySpec:", names: "ana/api, dev/api, with no clone, tasks or reviews" },
+    ]);
+  });
+});
+
+describe("localRepositoriesLine", () => {
+  const repositories = [
+    repository("docs", "acme"),
+    repository("api", "acme"),
+    repository("billing", "acme"),
+    repository("api", "ana"),
+  ];
+  const on = (...names: string[]) =>
+    makeLocalBoard({
+      repositoryIds: repositories.filter((r) => names.includes(r.fullName)).map((r) => r.id),
+    });
+
+  it("counts the repositories with their short names, alphabetical", () => {
+    expect(localRepositoriesLine(on("acme/docs", "acme/api", "acme/billing"), repositories)).toBe(
+      "3 repositories: api, billing, docs",
+    );
+    expect(localRepositoriesLine(on("acme/api"), repositories)).toBe("1 repository: api");
+  });
+
+  it("uses owner/name in all when the owners differ", () => {
+    expect(localRepositoriesLine(on("acme/api", "ana/api"), repositories)).toBe(
+      "2 repositories: acme/api, ana/api",
+    );
+  });
+
+  it("says no repositories for none", () => {
+    expect(localRepositoriesLine(on(), repositories)).toBe("No repositories");
+  });
+});
+
+describe("localCountsLine", () => {
+  const cards = (statusId: string, count: number) =>
+    Array.from({ length: count }, (_, at) => makeBoardCard({ key: `#${statusId}${at}`, statusId }));
+
+  it("counts the cards by status, in the order of the statuses, without the empty ones", () => {
+    const board = makeLocalBoard({
+      cards: [...cards("done", 12), ...cards("todo", 3), ...cards("in_progress", 1)],
+    });
+
+    expect(localCountsLine(board)).toBe("3 Todo · 1 In progress · 12 Done");
+    expect(localCountsLine(makeLocalBoard({ cards: cards("done", 2) }))).toBe("2 Done");
+  });
+
+  it("says no cards for an empty board", () => {
+    expect(localCountsLine(makeLocalBoard({ cards: [] }))).toBe("No cards");
+  });
+});
+
+describe("localRemovalSentence", () => {
+  const TAIL = "Nothing changes on GitHub or on disk.";
+
+  it("says the cards are deleted, the tasks keep theirs and the discussions move", () => {
+    expect(localRemovalSentence(makeLocalBoardRemoval({ cards: 15, discussions: 2 }))).toBe(
+      `Its 15 cards are deleted. Tasks created from them keep their cards as they were, and its 2 active discussions move to No board. ${TAIL}`,
+    );
+  });
+
+  it("uses the singular and leaves out the discussions when there are none", () => {
+    expect(localRemovalSentence(makeLocalBoardRemoval({ cards: 1, discussions: 1 }))).toBe(
+      `1 card is deleted. Tasks created from them keep their cards as they were, and its active discussion moves to No board. ${TAIL}`,
+    );
+    expect(localRemovalSentence(makeLocalBoardRemoval({ cards: 4, discussions: 0 }))).toBe(
+      `Its 4 cards are deleted. Tasks created from them keep their cards as they were. ${TAIL}`,
+    );
+  });
+
+  it("says the board has no cards", () => {
+    expect(localRemovalSentence(makeLocalBoardRemoval())).toBe(`The board has no cards. ${TAIL}`);
+    expect(localRemovalSentence(makeLocalBoardRemoval({ discussions: 2 }))).toBe(
+      `The board has no cards. Its 2 active discussions move to No board. ${TAIL}`,
+    );
+  });
+});
+
+describe("removalLines with local boards", () => {
+  it("counts the local boards that keep a repository leaving the board", () => {
+    const repositories = [
+      makeRepository({ fullName: "dev/api", localBoardIds: ["Notes", "Ideas"] }),
+      makeRepository({ id: "repo-2", fullName: "dev/web", localBoardIds: ["Notes"] }),
+      makeRepository({ id: "repo-3", fullName: "dev/docs" }),
+    ];
+    const removal = makeBoardRemoval({
+      toNoBoard: 3,
+      toNoBoardNames: ["dev/api", "dev/web", "dev/docs"],
+    });
+
+    expect(removalLines(makeBoard(), removal, repositories)).toEqual([
+      { label: "To No board:", names: "api (2 local boards), docs, web (1 local board)" },
     ]);
   });
 });

@@ -1471,3 +1471,128 @@ func nonNil(s []string) []string {
 	}
 	return s
 }
+
+func TestARepositoryOnALocalBoardMovesToNoBoardWhenItLeavesTheBoard(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, board.Stored{})
+	f.github.answer(structureMatch, "", structure("Roadmap"))
+	f.repos.items = []repository.Repository{
+		{ID: "repo-web", Owner: "acme", Name: "web", BoardID: boardID},
+		{ID: "repo-api", Owner: "acme", Name: "api", BoardID: boardID},
+	}
+	f.local["repo-web"] = 1
+
+	removal, err := f.service.RemovalPreview(boardID)
+	if err != nil {
+		t.Fatalf("RemovalPreview() = %v, want nil", err)
+	}
+	if diff := cmp.Diff(board.Removal{ToNoBoard: []string{"acme/web"}, Removed: []string{"acme/api"}}, removal); diff != "" {
+		t.Errorf("RemovalPreview() (-want +got):\n%s", diff)
+	}
+
+	err = f.service.Update(t.Context(), boardID, board.SaveParams{FinalStatuses: []string{done.ID}})
+	if err != nil {
+		t.Fatalf("Update() = %v, want nil", err)
+	}
+	wantReleases := []board.Release{{RepositoryID: "repo-web"}, {RepositoryID: "repo-api", Remove: true}}
+	if diff := cmp.Diff(wantReleases, f.store.releases); diff != "" {
+		t.Errorf("the releases of Update() (-want +got):\n%s", diff)
+	}
+
+	if err = f.service.Remove(t.Context(), boardID); err != nil {
+		t.Fatalf("Remove() = %v, want nil", err)
+	}
+	if diff := cmp.Diff(wantReleases, f.store.releases); diff != "" {
+		t.Errorf("the releases of Remove() (-want +got):\n%s", diff)
+	}
+}
+
+func TestCheckRepositoryCountsTheLocalBoardsOfARegisteredRepository(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, board.Stored{})
+	f.github.answer(repoMatch, "", data(node{"repository": node{"nameWithOwner": "acme/web"}}))
+	f.repos.items = []repository.Repository{{ID: "repo-web", Owner: "acme", Name: "web", BoardID: boardID}}
+	f.local["repo-web"] = 2
+
+	got, err := f.service.CheckRepository(t.Context(), boardID, "acme/web")
+	if err != nil {
+		t.Fatalf("CheckRepository() = %v, want nil", err)
+	}
+	if got.LocalBoards != 2 {
+		t.Errorf("CheckRepository().LocalBoards = %d, want 2", got.LocalBoards)
+	}
+}
+
+func TestCheckLocalRepositoryDoesNotRefuseARepositoryOfAnotherBoard(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, board.Stored{})
+	f.github.answer(repoMatch, "", data(node{"repository": node{"nameWithOwner": "acme/web"}}))
+	f.repos.items = []repository.Repository{{ID: "repo-web", Owner: "acme", Name: "web", Path: "/src/web", BoardID: boardID}}
+
+	other, err := f.service.CheckRepository(t.Context(), "another-board", "acme/web")
+	if err != nil {
+		t.Fatalf("CheckRepository() = %v, want nil", err)
+	}
+	if other.Link != board.LinkOtherBoard || other.Checked {
+		t.Errorf("CheckRepository() = %+v, want the link other_board, unchecked", other)
+	}
+
+	got, err := f.service.CheckLocalRepository(t.Context(), " acme/web ")
+	if err != nil {
+		t.Fatalf("CheckLocalRepository() = %v, want nil", err)
+	}
+	want := board.RepositoryOption{
+		Identity:     repository.Identity{Owner: "acme", Name: "web"},
+		Checked:      true,
+		Link:         board.LinkRegistered,
+		RepositoryID: "repo-web",
+		Path:         "/src/web",
+		Clones:       []string{},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("CheckLocalRepository() (-want +got):\n%s", diff)
+	}
+
+	_, err = f.service.CheckLocalRepository(t.Context(), "web")
+	if diff := cmp.Diff(error(&board.Refusal{Reason: board.RefusalInvalidRepository}), err); diff != "" {
+		t.Errorf("CheckLocalRepository() error (-want +got):\n%s", diff)
+	}
+}
+
+func TestLocalLinkResolvesAChoiceWithoutTheRuleOfOneBoard(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, board.Stored{})
+	f.repos.items = []repository.Repository{{ID: "repo-web", Owner: "acme", Name: "web", BoardID: boardID}}
+	f.clones["/src/api"] = repository.Identity{Owner: "acme", Name: "api"}
+	f.clones["/src/other"] = repository.Identity{Owner: "acme", Name: "other"}
+
+	registered, err := f.service.LocalLink(t.Context(), board.RepositoryChoice{Owner: "acme", Name: "web"})
+	if err != nil {
+		t.Fatalf("LocalLink(registered) = %v, want nil", err)
+	}
+	if diff := cmp.Diff(board.Link{RepositoryID: "repo-web"}, registered); diff != "" {
+		t.Errorf("LocalLink(registered) (-want +got):\n%s", diff)
+	}
+
+	cloned, err := f.service.LocalLink(t.Context(), board.RepositoryChoice{Owner: "acme", Name: "api", Path: filepath.FromSlash("/src/api")})
+	if err != nil {
+		t.Fatalf("LocalLink(clone) = %v, want nil", err)
+	}
+	if cloned.RepositoryID != "" || cloned.Owner != "acme" || cloned.Name != "api" || cloned.Path != filepath.FromSlash("/src/api") || cloned.NewID == "" {
+		t.Errorf("LocalLink(clone) = %+v, want a new repository with its clone", cloned)
+	}
+
+	uncloned, err := f.service.LocalLink(t.Context(), board.RepositoryChoice{Owner: "acme", Name: "docs"})
+	if err != nil {
+		t.Fatalf("LocalLink(uncloned) = %v, want nil", err)
+	}
+	if uncloned.Path != "" || uncloned.NewID == "" {
+		t.Errorf("LocalLink(uncloned) = %+v, want a new repository without a clone", uncloned)
+	}
+
+	_, err = f.service.LocalLink(t.Context(), board.RepositoryChoice{Owner: "acme", Name: "api", Path: filepath.FromSlash("/src/other")})
+	var refusal *repository.Refusal
+	if !errors.As(err, &refusal) || refusal.Reason != repository.ReasonOtherRepository {
+		t.Errorf("LocalLink(a clone of another repository) = %v, want that refusal", err)
+	}
+}

@@ -6,9 +6,11 @@ import {
   makeArchivedTask,
   makeBoard,
   makeDiscussion,
+  makeLocalBoard,
   makeRepository,
   makeState,
   makeTask,
+  makeTaskCard,
 } from "@/test/wails-mock";
 
 const ALPHA = makeBoard({ id: "alpha", title: "Alpha" });
@@ -129,5 +131,36 @@ describe("discussionTarget", () => {
 
   it.each(cases)("is $name", ({ app, location, want }) => {
     expect(discussionTarget(app, location)).toEqual(want);
+  });
+});
+
+describe("discussionTarget with a local board", () => {
+  const local = makeLocalBoard({ id: "local-1", title: "Notes" });
+  const app = makeState({
+    boards: [local],
+    repositories: [makeRepository({ id: "web", boardId: "" })],
+    tasks: [
+      makeTask({
+        id: "on-local",
+        repositoryId: "web",
+        card: makeTaskCard({ boardId: "local-1", local: true }),
+      }),
+    ],
+  });
+
+  it("counts a local board as read, though it never was", () => {
+    expect(discussionTarget(app, HOME)).toEqual({
+      kind: "open",
+      boardId: "local-1",
+      askBoard: false,
+    });
+  });
+
+  it("opens on the board of the card of a task", () => {
+    expect(discussionTarget(app, { kind: "task", id: "on-local" })).toEqual({
+      kind: "open",
+      boardId: "local-1",
+      askBoard: false,
+    });
   });
 });

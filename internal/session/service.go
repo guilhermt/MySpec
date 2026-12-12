@@ -104,6 +104,7 @@ type TaskInfo struct {
 	// PR sessions of a task created from a card.
 	Card          string
 	CardReference string
+	CardLocal     bool // the card is of a local board
 
 	// The review of a pull request that comes from no task.
 	ContextPath string // the single document the prompts read in place of the PRD and the tech spec
@@ -131,6 +132,7 @@ type TaskInfo struct {
 	ExtraDirs  []string // the clones the agent may read, passed to the CLI with --add-dir; discussions only
 	DraftsPath string   // the file of drafts the agent writes and the app reads
 	Board      string   // the section that describes the board of the discussion
+	LocalBoard bool     // the board of the discussion is a local one
 	BoardTitle string   // the title of the board, for the start of the discussion
 	Epics      []string // owner/name#number of the epics of the cards it started from
 }

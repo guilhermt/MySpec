@@ -13,7 +13,7 @@ import {
 import { currentReport } from "@/features/task/pr-findings";
 import { independentReviewName } from "@/features/task/pr-status";
 import { divergenceOf, STEP_BLOCK_WORDS } from "@/features/task/step-status";
-import { boardOfRepository } from "@/lib/boards";
+import { boardOfRepository, boardOfTask, isLocalBoard } from "@/lib/boards";
 import { divergenceText } from "@/lib/divergences";
 import { checkCounts, prChecks } from "@/lib/pull-requests";
 import { ALL_REPOSITORIES, findRepository, shortName, tasksInFilter } from "@/lib/repositories";
@@ -29,6 +29,7 @@ import type {
   TaskSummary,
 } from "@/lib/wails";
 import {
+  asBoardKind,
   asPlaceKind,
   asPRStatus,
   asPullReviewStatus,
@@ -564,8 +565,10 @@ function situationText(owner: Owner, situation: Situation): RowText {
     case "ready_to_archive": {
       const drafts = owner.kind === "discussion" ? (owner.discussion.drafts ?? []) : [];
       const published = drafts.filter((draft) => draft.published).length;
+      const added =
+        owner.kind === "discussion" && asBoardKind(owner.discussion.boardKind) === "local";
       return {
-        long: `Ready to archive · ${published === 0 ? "nothing" : published} published`,
+        long: `Ready to archive · ${published === 0 ? "nothing" : published} ${added ? "added" : "published"}`,
         short: "Ready to archive",
       };
     }
@@ -1081,14 +1084,16 @@ export function sidebarTree(app: State, filter: string, now: number): TreeNode[]
   );
   const boardOf = (repositoryId: string | null) =>
     boardOfRepository(app, repositoryId ?? "")?.id ?? null;
+  // A task sits under the board of its card, or of its repository when it has no card.
+  const boardOfRow = (row: ItemRow) => boardOfTask(app, row.item as TaskSummary)?.id ?? null;
 
   let boards: readonly Board[] = app.boards ?? [];
   if (filter !== ALL_REPOSITORIES) {
-    const board = boardOfRepository(app, filter);
-    boards = board === null ? [] : [board];
+    const shown = new Set([boardOf(filter), ...tasks.map(boardOfRow)]);
+    boards = boards.filter((board) => shown.has(board.id));
   }
   for (const board of boards) {
-    const own = tasks.filter((row) => boardOf(row.repositoryId) === board.id);
+    const own = tasks.filter((row) => boardOfRow(row) === board.id);
     nodes.push({
       kind: "board",
       id: boardNodeId(board.id),
@@ -1106,7 +1111,7 @@ export function sidebarTree(app: State, filter: string, now: number): TreeNode[]
   // no board, whatever the filter keeps.
   const known = new Set((app.boards ?? []).map((board) => board.id));
   const looseRows = [
-    ...tasks.filter((row) => boardOf(row.repositoryId) === null),
+    ...tasks.filter((row) => boardOfRow(row) === null),
     ...discussions.filter((entry) => !known.has(entry.boardId)).map((entry) => entry.row),
   ];
   const looseNotices = notices
@@ -1250,6 +1255,9 @@ export function nodeStatus(node: TreeNode | EpicNode): string | null {
     return parts.length > 0 ? parts.join(", ") : null;
   }
   if (node.kind === "board") {
+    if (isLocalBoard(node.board)) {
+      return null;
+    }
     if (node.board.failure !== null) {
       return `read failed: ${node.board.failure.message}`;
     }

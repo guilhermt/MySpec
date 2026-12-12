@@ -12,6 +12,7 @@ import (
 	"github.com/guilhermt/myspec/internal/discussion"
 	"github.com/guilhermt/myspec/internal/discussionflow"
 	"github.com/guilhermt/myspec/internal/images"
+	"github.com/guilhermt/myspec/internal/localboard"
 	"github.com/guilhermt/myspec/internal/models"
 	"github.com/guilhermt/myspec/internal/newdiscussion"
 	"github.com/guilhermt/myspec/internal/repository"
@@ -32,6 +33,7 @@ type DiscussionService struct {
 	drafts       *newdiscussion.Service
 	repositories *repository.Service
 	cardImages   *cardimages.Service
+	localBoards  *localboard.Service
 	log          *slog.Logger
 }
 
@@ -42,6 +44,7 @@ func NewDiscussionService(
 	drafts *newdiscussion.Service,
 	repositories *repository.Service,
 	cardImages *cardimages.Service,
+	localBoards *localboard.Service,
 	log *slog.Logger,
 ) *DiscussionService {
 	return &DiscussionService{
@@ -50,6 +53,7 @@ func NewDiscussionService(
 		drafts:       drafts,
 		repositories: repositories,
 		cardImages:   cardImages,
+		localBoards:  localBoards,
 		log:          log,
 	}
 }
@@ -71,7 +75,7 @@ func (s *DiscussionService) StartDiscussion(req StartDiscussionRequest) (string,
 		return "", s.fail("StartDiscussion", err)
 	}
 
-	uploads, err := creationUploads(s.cardImages, s.log, req.CardImages, req.Images)
+	uploads, err := creationUploads(s.cardImages, s.localBoards, s.log, req.CardImages, req.Images)
 	if err != nil {
 		return "", s.fail("StartDiscussion", err)
 	}

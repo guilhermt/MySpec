@@ -281,7 +281,10 @@ func fresh(discussionID string, parsed ParsedDraft) Draft {
 			Title:  parsed.CardTitle,
 			URL:    parsed.CardURL,
 		}
-		draft.Owner, draft.Name = parsed.Card.Owner, parsed.Card.Name
+		if parsed.Card.Local {
+			draft.Card.Owner, draft.Card.Name, draft.Card.Board = parsed.CardOwner, parsed.CardName, parsed.CardBoard
+		}
+		draft.Owner, draft.Name = draft.Card.Owner, draft.Card.Name
 	}
 	if parsed.Epic != nil {
 		draft.EpicOriginal, draft.Epic = parsed.Epic.String(), parsed.Epic.String()
@@ -301,7 +304,7 @@ func same(stored Draft, parsed ParsedDraft) bool {
 		stored.ModuleOriginal != parsed.Module || stored.EpicOriginal != epicOf(parsed) {
 		return false
 	}
-	if cardKey(stored.Card) != refKey(parsed.Card) {
+	if !sameCard(stored.Card, parsed.Card) {
 		return false
 	}
 
@@ -336,6 +339,16 @@ func cardKey(card *InputCard) string {
 		return ""
 	}
 	return card.Key()
+}
+
+// sameCard reports whether a stored card is the one a reference names. A card
+// of a local board is named #number, and a discussion has a single board, so
+// the two are compared by number.
+func sameCard(card *InputCard, ref *Ref) bool {
+	if card != nil && ref != nil && ref.Local {
+		return card.Number == ref.Number
+	}
+	return cardKey(card) == refKey(ref)
 }
 
 // refKey identifies what a reference points at, "" when there is none.

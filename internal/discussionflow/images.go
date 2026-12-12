@@ -42,7 +42,7 @@ func (s *Service) UnseenDraftImages(ctx context.Context, id string) []images.Ima
 		if d.Published.Started() {
 			continue
 		}
-		for _, bi := range stored.DraftImages(d.Body) {
+		for _, bi := range s.discussions.DraftImages(stored, d.Body) {
 			if !bi.Local || bi.Image.ID == "" || bi.Problem == discussion.ImageMissing || seen[bi.Image.ID] {
 				continue
 			}

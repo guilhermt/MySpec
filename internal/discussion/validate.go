@@ -12,8 +12,10 @@ import (
 // Catalog is what an artifact is checked against: the board as the app holds
 // it.
 type Catalog struct {
+	// Local says the board is a local board: its cards are named #number.
+	Local         bool
 	Repositories  []string             // owner/name managed by the board
-	Cards         map[string]InputCard // by task.IssueKey: the cards of the stored reading
+	Cards         map[string]InputCard // by task.IssueKey, or by "#number" on a local board: the cards of the stored reading
 	HasModule     bool
 	ModuleOptions []string // the names of the options of the module field
 }
@@ -27,6 +29,9 @@ type Catalog struct {
 func Validate(a Artifact, c Catalog) error {
 	for i := range a.Drafts {
 		draft := &a.Drafts[i]
+		if err := validateRefKinds(draft, c); err != nil {
+			return err
+		}
 		if err := validateRepository(draft, c); err != nil {
 			return err
 		}
@@ -41,6 +46,32 @@ func Validate(a Artifact, c Catalog) error {
 	return nil
 }
 
+// validateRefKinds checks that every card a draft names is written the way the
+// board names its cards: #number on a local board, owner/name#number on GitHub.
+func validateRefKinds(draft *ParsedDraft, c Catalog) error {
+	refs := slices.Clone(draft.Dependencies)
+	if draft.Epic != nil {
+		refs = append(refs, *draft.Epic)
+	}
+	if draft.Card != nil {
+		refs = append(refs, *draft.Card)
+	}
+	for _, ref := range refs {
+		switch {
+		case ref.IsDraft():
+		case c.Local && !ref.Local:
+			return fmt.Errorf("%w: draft %s: %s isn't a card of this board: write it as #number", ErrUnreadable, draft.ID, ref)
+		case !c.Local && ref.Local:
+			return fmt.Errorf("%w: draft %s: write the issue as owner/name#number", ErrUnreadable, draft.ID)
+		case c.Local:
+			if _, ok := c.Cards[ref.Key()]; !ok {
+				return fmt.Errorf("%w: draft %s: %s isn't a card of this board", ErrUnreadable, draft.ID, ref)
+			}
+		}
+	}
+	return nil
+}
+
 // fillCard copies onto an update draft what the board knows about the card it
 // rewrites, which is what the interface links to. The card is there, because
 // validateRepository refuses a draft whose card the board has none of.
@@ -50,6 +81,9 @@ func fillCard(draft *ParsedDraft, c Catalog) {
 	}
 	card := c.Cards[draft.Card.Key()]
 	draft.CardTitle, draft.CardURL = card.Title, card.URL
+	if draft.Card.Local {
+		draft.CardOwner, draft.CardName, draft.CardBoard = card.Owner, card.Name, card.Board
+	}
 }
 
 // validateRepository checks that the draft writes to a repository of the

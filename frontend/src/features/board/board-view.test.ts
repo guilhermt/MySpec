@@ -33,11 +33,13 @@ import {
   startNotice,
   unsatisfied,
 } from "@/features/board/board-view";
+import { isBoardRead } from "@/lib/boards";
 import {
   makeBoard,
   makeBoardCard,
   makeDiscussion,
   makeDiscussionCard,
+  makeLocalBoard,
   makeRepository,
   makeSituation,
   makeState,
@@ -213,16 +215,20 @@ describe("assigneesOf and unsatisfied", () => {
 });
 
 describe("isCheckable", () => {
-  const app = makeState({ repositories: [makeRepository({ boardId: "board-1" })] });
+  const board = makeBoard({ repositoryIds: ["repo-1"] });
 
   it("takes a card whose repository the board manages", () => {
-    expect(isCheckable(makeBoardCard(), app, "board-1")).toBe(true);
+    expect(isCheckable(makeBoardCard(), board)).toBe(true);
+  });
+
+  it("takes a card of a repository a local board manages", () => {
+    expect(isCheckable(makeBoardCard(), makeLocalBoard({ repositoryIds: ["repo-1"] }))).toBe(true);
   });
 
   it("leaves out a card of another board, or of no repository at all", () => {
-    expect(isCheckable(makeBoardCard(), app, "board-2")).toBe(false);
-    expect(isCheckable(makeBoardCard({ repositoryId: "" }), app, "board-1")).toBe(false);
-    expect(isCheckable(makeBoardCard({ repositoryId: "repo-9" }), app, "board-1")).toBe(false);
+    expect(isCheckable(makeBoardCard(), makeBoard({ repositoryIds: ["repo-2"] }))).toBe(false);
+    expect(isCheckable(makeBoardCard({ repositoryId: "" }), board)).toBe(false);
+    expect(isCheckable(makeBoardCard({ repositoryId: "repo-9" }), board)).toBe(false);
   });
 });
 
@@ -957,6 +963,8 @@ describe("cardRowModel", () => {
       ["other_board", false],
       ["has_task", false],
       ["closed", false],
+      ["done", false],
+      ["epic", false],
     ])("says S for %s: %s", (action, want) => {
       expect(startable(card({ action }))).toBe(want);
       expect(cardRowModel(card({ action }), context()).canStart).toBe(want);
@@ -980,6 +988,7 @@ describe("the key notices", () => {
     repositories: [makeRepository({ id: "repo-1", boardId: "board-1", path: "~/code/api" })],
     tasks: [makeTask({ id: "task-1", name: "412-rate-limit-per-api-key" })],
   });
+  const BOARD = makeBoard({ id: "board-1", repositoryIds: ["repo-1"] });
   const card = (overrides = {}) =>
     makeBoardCard({ number: 412, repository: "acme/api", ...overrides });
 
@@ -1011,6 +1020,16 @@ describe("the key notices", () => {
         card: { action: "clone_missing" },
         want: { title: "No task from #412", reason: "The clone at ~/code/api is missing." },
       },
+      {
+        name: "a card that is done",
+        card: { action: "done" },
+        want: { title: "No task from #412", reason: "the card is done." },
+      },
+      {
+        name: "an epic",
+        card: { action: "epic" },
+        want: { title: "No task from #412", reason: "an epic isn't implemented itself." },
+      },
       { name: "a card that starts", card: { action: "start" }, want: null },
       { name: "a card that clones", card: { action: "clone" }, want: null },
       { name: "a card that adds to the board", card: { action: "add_to_board" }, want: null },
@@ -1032,11 +1051,11 @@ describe("the key notices", () => {
     const acts = { outOfReading: false, selecting: false, selected: 0 };
 
     it("acts on a card the board manages", () => {
-      expect(discussNotice(card({ repositoryId: "repo-1" }), app, "board-1", acts)).toBeNull();
+      expect(discussNotice(card({ repositoryId: "repo-1" }), BOARD, acts)).toBeNull();
     });
 
     it("says a card of a repository the board does not manage", () => {
-      expect(discussNotice(card({ repositoryId: "repo-9" }), app, "board-1", acts)).toEqual({
+      expect(discussNotice(card({ repositoryId: "repo-9" }), BOARD, acts)).toEqual({
         title: "#412 can't go into a discussion",
         reason: "acme/api isn't a repository of this board.",
       });
@@ -1044,7 +1063,7 @@ describe("the key notices", () => {
 
     it("says a card out of the reading", () => {
       expect(
-        discussNotice(card({ repositoryId: "repo-1" }), app, "board-1", {
+        discussNotice(card({ repositoryId: "repo-1" }), BOARD, {
           ...acts,
           outOfReading: true,
         }),
@@ -1055,10 +1074,11 @@ describe("the key notices", () => {
     });
 
     it("says no card is selected in the select mode", () => {
-      expect(
-        discussNotice(card(), app, "board-1", { ...acts, selecting: true, selected: 0 }),
-      ).toEqual({ title: "No card is selected", reason: "Select a card with Space." });
-      expect(discussNotice(null, app, "board-1", { ...acts, selecting: true })).toEqual({
+      expect(discussNotice(card(), BOARD, { ...acts, selecting: true, selected: 0 })).toEqual({
+        title: "No card is selected",
+        reason: "Select a card with Space.",
+      });
+      expect(discussNotice(null, BOARD, { ...acts, selecting: true })).toEqual({
         title: "No card is selected",
         reason: "Select a card with Space.",
       });
@@ -1066,7 +1086,7 @@ describe("the key notices", () => {
 
     it("acts on the selection", () => {
       expect(
-        discussNotice(card({ repositoryId: "repo-9" }), app, "board-1", {
+        discussNotice(card({ repositoryId: "repo-9" }), BOARD, {
           ...acts,
           selecting: true,
           selected: 2,
@@ -1075,20 +1095,20 @@ describe("the key notices", () => {
     });
 
     it("has nothing to say without a card", () => {
-      expect(discussNotice(null, app, "board-1", acts)).toBeNull();
+      expect(discussNotice(null, BOARD, acts)).toBeNull();
     });
   });
 
   describe("Space", () => {
     it("says a card of a repository the board does not manage", () => {
-      expect(selectNotice(card({ repositoryId: "repo-9" }), app, "board-1")).toEqual({
+      expect(selectNotice(card({ repositoryId: "repo-9" }), BOARD)).toEqual({
         title: "#412 can't go into a discussion",
         reason: "acme/api isn't a repository of this board.",
       });
     });
 
     it("selects a card the board manages", () => {
-      expect(selectNotice(card({ repositoryId: "repo-1" }), app, "board-1")).toBeNull();
+      expect(selectNotice(card({ repositoryId: "repo-1" }), BOARD)).toBeNull();
     });
   });
 
@@ -1102,6 +1122,10 @@ describe("the key notices", () => {
 
     it("acts on a board read", () => {
       expect(newDiscussionNotice(makeBoard())).toBeNull();
+    });
+
+    it("acts on a local board, which is never read", () => {
+      expect(newDiscussionNotice(makeLocalBoard())).toBeNull();
     });
   });
 });
@@ -1179,6 +1203,23 @@ describe("the states of the reading", () => {
       strip: true,
     },
   ];
+
+  it("is the list or what stands in for it on a local board, never read and never failed", () => {
+    const failure = { reason: "gh", message: "gh failed", failedAt: "2026-09-24T14:06:00Z" };
+    const local = (overrides: Partial<ReturnType<typeof makeBoard>> = {}) =>
+      makeLocalBoard({ readAt: "", failure, reading: true, ...overrides });
+
+    expect(readingView(local({ cards: [] }), []).kind).toBe("no-cards");
+    expect(readingView(local({ cards: [LOGIN] }), []).kind).toBe("no-match");
+    expect(readingView(local({ cards: [LOGIN] }), [LOGIN]).kind).toBe("list");
+    expect(showsFailureStrip(local({ cards: [LOGIN] }))).toBe(false);
+  });
+
+  it("is a board read as soon as it is local", () => {
+    expect(isBoardRead(makeLocalBoard({ readAt: "" }))).toBe(true);
+    expect(isBoardRead(makeBoard({ readAt: "" }))).toBe(false);
+    expect(isBoardRead(makeBoard())).toBe(true);
+  });
 
   it.each(cases)("is $view for a board $name", ({ board, filtered = [], view, strip }) => {
     const value = makeBoard(board);

@@ -36,7 +36,8 @@ import (
 // brought the statuses saved with a board, prReviewFixesVersion the one that
 // brought the implementer of the review of a pull request,
 // documentMarkersVersion the one that dropped the markers of the document of a
-// discussion, and latestVersion the version the embedded migrations end at.
+// discussion, parallelStepsVersion the one that brought the steps in parallel,
+// localBoardsVersion the one that brought the local boards, and latestVersion the version the embedded migrations end at.
 const (
 	stagesVersion          = 3
 	commitsVersion         = 5
@@ -54,7 +55,8 @@ const (
 	prReviewFixesVersion   = 26
 	documentMarkersVersion = 32
 	parallelStepsVersion   = 34
-	latestVersion          = 34
+	localBoardsVersion     = 35
+	latestVersion          = 35
 )
 
 // upgradeTime is the instant the repositories of the fake upgrades are stamped
@@ -1441,5 +1443,40 @@ func TestTheParallelStepsMigrationKeepsTheWorktreeAndTheDivergenceOfAnItem(t *te
 		(SELECT number, in_task_worktree FROM steps WHERE task_id = 't-1' ORDER BY number)`
 	if got, want := readOne(t, db, legacyQuery), "1:0,2:1,3:0"; got != want {
 		t.Errorf("in_task_worktree = %q, want %q", got, want)
+	}
+}
+
+func TestTheLocalBoardsMigrationKeepsTheDraftsOfTheNewDiscussionDialog(t *testing.T) {
+	t.Parallel()
+
+	db := openAt(t, localBoardsVersion-1)
+	for _, stmt := range []string{
+		`INSERT INTO boards (id, owner, owner_type, number, title, url, created_at)
+			VALUES ('b-1', 'acme', 'organization', 1, 'Board', 'https://example.test', '2026-09-06T10:00:00Z')`,
+		`INSERT INTO new_discussion_drafts (id, board_id, title, text, created_at, saved_at)
+			VALUES ('d-1', 'b-1', 'Title', 'Text', '2026-09-06T10:00:00Z', '2026-09-06T11:00:00Z')`,
+	} {
+		if _, err := db.ExecContext(t.Context(), stmt); err != nil {
+			t.Fatalf("seed %q: %v", stmt, err)
+		}
+	}
+
+	if err := migrate(t.Context(), db, slog.New(slog.DiscardHandler), carryOver(t)); err != nil {
+		t.Fatalf("migrate() = %v, want nil", err)
+	}
+
+	const query = `SELECT id || '|' || board_id || '|' || title || '|' || text || '|' || created_at || '|' || saved_at
+		FROM new_discussion_drafts`
+	if got, want := readOne(t, db, query), "d-1|b-1|Title|Text|2026-09-06T10:00:00Z|2026-09-06T11:00:00Z"; got != want {
+		t.Errorf("draft = %q, want %q", got, want)
+	}
+	// A draft of a board that is in no table of boards is allowed: it may be
+	// of a local board.
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO new_discussion_drafts
+		(id, board_id, title, text, created_at, saved_at) VALUES ('d-2', 'local-1', '', '', 'now', 'now')`); err != nil {
+		t.Errorf("insert draft of another board = %v, want nil", err)
+	}
+	if got := readOne(t, db, `SELECT count(*) FROM local_boards`); got != "0" {
+		t.Errorf("local boards = %q, want 0", got)
 	}
 }

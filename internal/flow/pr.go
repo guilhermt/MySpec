@@ -1492,7 +1492,13 @@ func prInfo(t task.Task, wt worktree.Worktree, base string, repo repository.Repo
 	info.DraftPath = t.DraftPath()
 	info.Choice = t.Models.Stage(models.PR)
 	if t.Card != nil {
-		info.Card, info.CardReference = t.Card.Markdown(), t.Card.Reference()
+		info.Card = t.Card.Markdown()
+		if t.Card.Local {
+			// GitHub knows nothing of the card: the draft never references it.
+			info.CardLocal = true
+		} else {
+			info.CardReference = t.Card.Reference()
+		}
 	}
 	return info
 }
@@ -1593,7 +1599,7 @@ func (s *Service) OpenPR(ctx context.Context, id, title, body string) error {
 	if title == "" || body == "" {
 		return fmt.Errorf("open the pull request of task %s: %w", id, ErrEmptyDraft)
 	}
-	if t.Card != nil {
+	if t.Card != nil && !t.Card.Local {
 		body = task.EnsureClosingReference(body, *t.Card)
 	}
 	wt, ok := s.worktrees.Get(id)

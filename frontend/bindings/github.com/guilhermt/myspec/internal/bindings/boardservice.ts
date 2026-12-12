@@ -22,6 +22,14 @@ export function AddBoard(url: string, req: $models.SaveBoardRequest): $Cancellab
 }
 
 /**
+ * AddLocalBoard creates a local board. A name the board refuses comes back in
+ * NameError, for the field of the name; any other refusal is an error.
+ */
+export function AddLocalBoard(req: $models.SaveLocalBoardRequest): $CancellablePromise<$models.SaveLocalBoardResult> {
+    return $Call.ByID(1964517167, req);
+}
+
+/**
  * AddRepositoryToBoard ties one more repository to a board.
  */
 export function AddRepositoryToBoard(boardID: string, choice: $models.BoardRepositoryChoice): $CancellablePromise<void> {
@@ -55,11 +63,27 @@ export function CheckBoardRepository(boardID: string, fullName: string): $Cancel
 }
 
 /**
+ * DeleteCard deletes a card of a local board, unless something holds it.
+ */
+export function DeleteCard(boardID: string, $number: number): $CancellablePromise<void> {
+    return $Call.ByID(2557610658, boardID, $number);
+}
+
+/**
  * PreviewBoard reads the board at url for registering it: its statuses, with
  * the final ones pre-marked, and the repositories its issues are in.
  */
 export function PreviewBoard(url: string): $CancellablePromise<$models.BoardPreview> {
     return $Call.ByID(858145895, url);
+}
+
+/**
+ * PreviewDeleteCard is what deleting a card of a local board does: why it can't
+ * be deleted, the cards that lose the dependency and the ones left without the
+ * epic.
+ */
+export function PreviewDeleteCard(boardID: string, $number: number): $CancellablePromise<$models.CardDeletion> {
+    return $Call.ByID(2139711084, boardID, $number);
 }
 
 /**
@@ -74,6 +98,14 @@ export function PreviewEditBoard(id: string): $CancellablePromise<$models.BoardP
  */
 export function PreviewRemoveBoard(id: string): $CancellablePromise<$models.BoardRemoval> {
     return $Call.ByID(894141847, id);
+}
+
+/**
+ * PreviewRemoveLocalBoard is what removing a local board takes with it: its
+ * cards, and the active discussions that move to No board.
+ */
+export function PreviewRemoveLocalBoard(id: string): $CancellablePromise<$models.LocalBoardRemoval> {
+    return $Call.ByID(509816964, id);
 }
 
 /**
@@ -99,8 +131,23 @@ export function RemoveBoard(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * RemoveLocalBoard removes a local board with its cards.
+ */
+export function RemoveLocalBoard(id: string): $CancellablePromise<void> {
+    return $Call.ByID(3039953570, id);
+}
+
+/**
  * UpdateBoard saves what the user chose for a registered board.
  */
 export function UpdateBoard(id: string, req: $models.SaveBoardRequest): $CancellablePromise<void> {
     return $Call.ByID(2521260950, id, req);
+}
+
+/**
+ * UpdateLocalBoard saves what the user chose for a local board, as
+ * AddLocalBoard does.
+ */
+export function UpdateLocalBoard(id: string, req: $models.SaveLocalBoardRequest): $CancellablePromise<$models.SaveLocalBoardResult> {
+    return $Call.ByID(2321830059, id, req);
 }

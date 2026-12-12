@@ -438,12 +438,14 @@ describe("discussionDetails", () => {
       board: { title: "Platform Roadmap", detail: "acme · project 7", open: true },
       cards: [
         {
+          key: "acme/billing#455",
           number: 455,
           title: "Overage on the invoice",
           inReading: true,
           url: "https://github.com/acme/billing/issues/455",
         },
         {
+          key: "acme/gateway#461",
           number: 461,
           title: "Rate limits",
           inReading: false,
@@ -576,6 +578,19 @@ describe("archiveSummary", () => {
     ];
 
     expect(archiveSummary(drafts)).toBe("Published: 5 issues in round 1: 4 created, 1 updated");
+  });
+
+  it("says what a local board got: cards added, and what is left out", () => {
+    const drafts = [
+      published("a", 1, "created"),
+      published("b", 1, "updated"),
+      makeDraft({ id: "c", round: 1, title: "Later" }),
+    ];
+
+    expect(archiveSummary(drafts, true)).toBe(
+      "Added: 2 cards in round 1: 1 added, 1 updated · Not added: Later",
+    );
+    expect(archiveSummary([], true)).toBe("Added: nothing");
   });
 
   it("counts the rounds when there are more", () => {

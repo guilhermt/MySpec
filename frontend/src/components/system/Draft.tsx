@@ -1,5 +1,6 @@
 import { type ReactElement, type ReactNode, useId, useState } from "react";
 import type {
+  CardLinkView,
   DecisionView,
   DependencyView,
   DiffLine,
@@ -30,7 +31,7 @@ export interface DraftProps {
   requestTarget: "draft" | "approve" | "retry" | null;
   kind: string;
   /** cardLink is the card of an update: "gateway#461", opened on GitHub. */
-  cardLink: { label: string; url: string } | null;
+  cardLink: CardLinkView | null;
   revised: boolean;
   title: string;
   /** untitled draws "Untitled epic" in --ink-3. */
@@ -59,6 +60,10 @@ export interface DraftProps {
   onRetry: () => void;
   onOpenDependency: (dependency: DependencyView) => void;
   onOpenLink: (url: string) => void;
+  /** onOpenCard opens a card of a local board on its board. */
+  onOpenCard: (key: string) => void;
+  /** local is a draft of a discussion on a local board: its cards are added to the board, not created on GitHub. */
+  local: boolean;
 }
 
 const META = "text-(length:--text-meta) leading-(--leading-meta)";
@@ -75,21 +80,27 @@ const RINGS = {
 
 /** OutLink is a link that leaves the app: the caller opens it. */
 function OutLink({
-  label,
-  url,
+  link,
   onOpen,
+  onOpenCard,
 }: {
-  label: string;
-  url: string;
+  link: CardLinkView;
   onOpen: (url: string) => void;
+  onOpenCard: (key: string) => void;
 }): ReactElement {
+  const { label, url, key } = link;
+  const local = key !== "";
   return (
     <Link
-      href={url}
-      external
+      href={local ? "#" : url}
+      external={!local}
       onClick={(event) => {
         event.preventDefault();
-        onOpen(url);
+        if (local) {
+          onOpenCard(key);
+        } else {
+          onOpen(url);
+        }
       }}
     >
       {label}
@@ -101,9 +112,11 @@ function OutLink({
 function StateText({
   state,
   onOpenLink,
+  onOpenCard,
 }: {
   state: DraftStateView;
   onOpenLink: (url: string) => void;
+  onOpenCard: (key: string) => void;
 }): ReactElement {
   const text = state.open ?? "";
   const { link } = state;
@@ -116,7 +129,7 @@ function StateText({
       ) : (
         <span>
           {text.slice(0, at)}
-          <OutLink label={link.label} url={link.url} onOpen={onOpenLink} />
+          <OutLink link={link} onOpen={onOpenLink} onOpenCard={onOpenCard} />
           {text.slice(at + link.label.length)}
         </span>
       )}
@@ -159,6 +172,8 @@ export function Draft({
   onRetry,
   onOpenDependency,
   onOpenLink,
+  onOpenCard,
+  local,
 }: DraftProps) {
   const gestureId = useId();
   const reasonId = useId();
@@ -192,7 +207,7 @@ export function Draft({
         failed ? "text-state-error" : state.strong ? "font-medium text-ink-1" : "text-ink-2",
       )}
     >
-      <StateText state={state} onOpenLink={onOpenLink} />
+      <StateText state={state} onOpenLink={onOpenLink} onOpenCard={onOpenCard} />
     </LiveRegion>
   );
 
@@ -226,8 +241,14 @@ export function Draft({
           <Badge>
             {kind}
             {cardLink !== null && (
-              <Tooltip content={`Open ${cardLink.label} on GitHub`}>
-                <OutLink label={cardLink.label} url={cardLink.url} onOpen={onOpenLink} />
+              <Tooltip
+                content={
+                  cardLink.key === ""
+                    ? `Open ${cardLink.label} on GitHub`
+                    : `Open ${cardLink.label} on the board`
+                }
+              >
+                <OutLink link={cardLink} onOpen={onOpenLink} onOpenCard={onOpenCard} />
               </Tooltip>
             )}
           </Badge>
@@ -256,7 +277,7 @@ export function Draft({
                   const link = (
                     <Link
                       href={dependency.url !== "" ? dependency.url : "#"}
-                      external={dependency.draft === null}
+                      external={dependency.draft === null && dependency.card === ""}
                       onClick={(event) => {
                         event.preventDefault();
                         onOpenDependency(dependency);
@@ -269,7 +290,9 @@ export function Draft({
                     <span key={`${dependency.draft ?? dependency.url}:${dependency.title}`}>
                       {index > 0 && ", "}
                       {dependency.linked ? (
-                        <Tooltip content="Linked on GitHub">{link}</Tooltip>
+                        <Tooltip content={local ? "On the board" : "Linked on GitHub"}>
+                          {link}
+                        </Tooltip>
                       ) : (
                         link
                       )}
@@ -278,7 +301,7 @@ export function Draft({
                 })}
                 {onGitHub !== "" && (
                   <span className="text-ink-3">
-                    {`${dependencies.length > 0 ? " · " : ""}On GitHub: ${onGitHub}`}
+                    {`${dependencies.length > 0 ? " · " : ""}${local ? "On the board" : "On GitHub"}: ${onGitHub}`}
                   </span>
                 )}
               </p>
@@ -324,8 +347,8 @@ export function Draft({
           <p className={cn("inline-flex items-center gap-(--space-1-5) text-ink-2", META)}>
             <DraftGlyph glyph="check" />
             <span>
-              {"Created "}
-              <OutLink label={state.created.label} url={state.created.url} onOpen={onOpenLink} />
+              {local ? "Added " : "Created "}
+              <OutLink link={state.created} onOpen={onOpenLink} onOpenCard={onOpenCard} />
             </span>
           </p>
         )}
@@ -363,7 +386,13 @@ export function Draft({
           )}
           {!reasonShown && state.open !== null && stateLine}
           {retry !== null && (
-            <Tooltip content="Goes on from this draft; nothing is created twice">
+            <Tooltip
+              content={
+                local
+                  ? "Goes on from this draft; nothing is added twice"
+                  : "Goes on from this draft; nothing is created twice"
+              }
+            >
               <Button
                 variant="primary"
                 size="sm"

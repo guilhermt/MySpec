@@ -12,6 +12,8 @@ import {
   imagesPart,
   imageTitle,
   isRemoteImage,
+  LOCAL_CARD_IMAGES_ROUTE,
+  localCardImageUrl,
   MAX_CARD_IMAGE_BYTES,
   MAX_IMAGE_BYTES,
   readAttachments,
@@ -211,6 +213,30 @@ describe("draftImageUrl", () => {
     expect(draftImageUrl("d-1", null, "images/x.png")).toBeNull();
     expect(draftImageUrl("d-1", null, `../images/${FILE}`)).toBeNull();
     expect(draftImageUrl("d-1", null, "")).toBeNull();
+  });
+});
+
+describe("localCardImageUrl", () => {
+  const FILE = "0b6c3c1e-2f8a-4c7e-9b1d-2a4f5e6d7c8b.png";
+
+  it("loads a file of the board, with or without the leading dot", () => {
+    expect(LOCAL_CARD_IMAGES_ROUTE).toBe("/myspec/local-card-images/");
+    expect(localCardImageUrl("lb-1", `images/${FILE}`)).toBe(
+      `/myspec/local-card-images/lb-1/${FILE}`,
+    );
+    expect(localCardImageUrl("lb-1", `./images/${FILE}`)).toBe(
+      `/myspec/local-card-images/lb-1/${FILE}`,
+    );
+  });
+
+  it("draws a link as it is", () => {
+    expect(localCardImageUrl("lb-1", "https://x/a.png")).toBe("https://x/a.png");
+  });
+
+  it("has nothing for any other form", () => {
+    expect(localCardImageUrl("lb-1", "images/x.png")).toBeNull();
+    expect(localCardImageUrl("lb-1", `../images/${FILE}`)).toBeNull();
+    expect(localCardImageUrl("lb-1", "")).toBeNull();
   });
 });
 

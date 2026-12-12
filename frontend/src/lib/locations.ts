@@ -1,4 +1,4 @@
-import { boardOfRepository, findBoard } from "@/lib/boards";
+import { boardOfTask, findBoard } from "@/lib/boards";
 import { hasStepGraph } from "@/lib/step-graph";
 import type { PromptStage, State } from "@/lib/wails";
 import type { OlderArchived } from "@/store/app-store";
@@ -255,7 +255,7 @@ export function breadcrumbOf(app: State | null, location: Location): Crumb[] {
       if (task === null) {
         return [];
       }
-      const board = boardOfRepository(app, task.repositoryId);
+      const board = boardOfTask(app, task);
       if (board === null) {
         return [{ label: "No board", location: null }];
       }

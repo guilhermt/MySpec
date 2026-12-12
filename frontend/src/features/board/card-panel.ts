@@ -7,14 +7,16 @@ import {
   unsatisfied,
 } from "@/features/board/board-view";
 import { referenceOf } from "@/features/task/card-panel";
-import { NOT_CONFIRMED, prStateLabel, stateLabel } from "@/lib/boards";
+import { isLocalBoard, NOT_CONFIRMED, prStateLabel, stateLabel } from "@/lib/boards";
 import { displayPath } from "@/lib/paths";
 import { findRepository } from "@/lib/repositories";
+import { andList } from "@/lib/sentence";
 import {
   asIssueState,
   asPullRequestState,
   type Board,
   type BoardCard,
+  type CardDeletion,
   type CardDependency,
   type State,
 } from "@/lib/wails";
@@ -39,6 +41,11 @@ export interface PanelActions {
   reason: { text: string; tone: "neutral" | "error" } | null;
   /** discussReason is why Discuss is dashed, for its aria-describedby. */
   discussReason: string | null;
+  /**
+   * deleteCard is Delete card…, the secondary and dangerous action of a card of a local board: null on
+   * a board of GitHub, dashed with the reason when the card isn't empty.
+   */
+  deleteCard: { blocked: string } | null;
 }
 
 /** DependencyNoticeModel is a dependency not satisfied, as the panel warns of it. */
@@ -101,7 +108,8 @@ export interface CardPanelContext {
 
 // panelActions is the table of the actions of a card: one row for each case.
 function panelActions(card: BoardCard, ctx: CardPanelContext): PanelActions {
-  const checkable = isCheckable(card, ctx.app, ctx.board.id);
+  const checkable = isCheckable(card, ctx.board);
+  const local = isLocalBoard(ctx.board);
   const notIn = `${card.repository} isn't a repository of this board.`;
   const build = (
     primary: PrimaryAction | null,
@@ -114,6 +122,7 @@ function panelActions(card: BoardCard, ctx: CardPanelContext): PanelActions {
     discuss: { disabled: discussDisabled },
     reason,
     discussReason: discussDisabled ? notIn : null,
+    deleteCard: local ? { blocked: card.deleteBlocked } : null,
   });
   const neutral = (text: string) => ({ text, tone: "neutral" as const });
   if (ctx.outOfReading) {
@@ -155,7 +164,19 @@ function panelActions(card: BoardCard, ctx: CardPanelContext): PanelActions {
       return build(
         { kind: "add" },
         true,
-        neutral(`${card.repository} isn't managed by this board. Start task adds it first.`),
+        neutral(
+          local
+            ? `${card.repository} isn't on this board. Start task adds it first.`
+            : `${card.repository} isn't managed by this board. Start task adds it first.`,
+        ),
+      );
+    case "done":
+      return build(null, !checkable, neutral("The card is done."));
+    case "epic":
+      return build(
+        null,
+        !checkable,
+        neutral("An epic isn't implemented itself: start tasks from its cards."),
       );
     case "other_board":
       return build(
@@ -194,16 +215,18 @@ export function dependencyNotice(
   dependency: CardDependency,
   repository: string,
   place: "panel" | "dialog" = "panel",
+  local = false,
 ): DependencyNoticeModel {
+  // A card of a local board has no issue state nor pull requests of GitHub: its status says it.
   const meta = [
     dependency.repository,
-    stateLabel(asIssueState(dependency.state)),
+    ...(local ? [] : [stateLabel(asIssueState(dependency.state))]),
     ...(dependency.status === "" ? [] : [dependency.status]),
-    pullRequestsText(dependency),
+    ...(local ? [] : [pullRequestsText(dependency)]),
   ].join(" · ");
   return {
     key: dependency.key,
-    title: `Depends on ${referenceOf(dependency, repository)}`,
+    title: `Depends on ${referenceOf(dependency, repository, local)}`,
     issueTitle: dependency.title,
     meta: `${meta}. ${place === "panel" ? "A warning only: it never blocks." : "A warning only: the task can start."}`,
   };
@@ -245,11 +268,15 @@ interface Issue {
 }
 
 // issueMeta is what a card of an epic says on the right: its status on the board, else Open or Closed.
-function issueMeta(status: string, state: string): string {
-  return status !== "" ? status : stateLabel(asIssueState(state));
+function issueMeta(status: string, state: string, local: boolean): string {
+  if (status !== "" || local) {
+    return status;
+  }
+  return stateLabel(asIssueState(state));
 }
 
 function boardRelations(card: BoardCard, ctx: CardPanelContext): BoardRelationGroup[] {
+  const local = isLocalBoard(ctx.board);
   const inReading = new Set((ctx.board.cards ?? []).map((candidate) => candidate.key));
   const withCard = (key: string): { cardKey?: string } =>
     inReading.has(key) ? { cardKey: key } : {};
@@ -273,9 +300,9 @@ function boardRelations(card: BoardCard, ctx: CardPanelContext): BoardRelationGr
       : [
           {
             key: child.key,
-            number: referenceOf(issue, card.repository),
+            number: referenceOf(issue, card.repository, local),
             title: issue.title,
-            meta: issueMeta(issue.status, issue.state),
+            meta: issueMeta(issue.status, issue.state, local),
             url: issue.url,
             ...withCard(child.key),
           },
@@ -290,7 +317,7 @@ function boardRelations(card: BoardCard, ctx: CardPanelContext): BoardRelationGr
           : [
               {
                 key: epic.key,
-                number: referenceOf(epic, card.repository),
+                number: referenceOf(epic, card.repository, local),
                 title: epic.title,
                 meta: inReading.has(epic.key) ? epicProgress(ctx.children.get(epic.key) ?? []) : "",
                 url: epic.url,
@@ -302,9 +329,9 @@ function boardRelations(card: BoardCard, ctx: CardPanelContext): BoardRelationGr
       label: `Cards of the epic · ${siblings.length}`,
       items: siblings.map((sibling) => ({
         key: sibling.key,
-        number: referenceOf(sibling, card.repository),
+        number: referenceOf(sibling, card.repository, local),
         title: sibling.title,
-        meta: issueMeta(sibling.status, sibling.state),
+        meta: issueMeta(sibling.status, sibling.state, local),
         url: sibling.url,
         ...withCard(sibling.key),
       })),
@@ -316,7 +343,11 @@ function boardRelations(card: BoardCard, ctx: CardPanelContext): BoardRelationGr
         const merged = (dependency.pullRequests ?? []).find((pr) => pr.state === "merged");
         const open = asIssueState(dependency.state) === "open";
         const meta = [
-          dependency.unconfirmed ? NOT_CONFIRMED : stateLabel(asIssueState(dependency.state)),
+          ...(local
+            ? []
+            : [
+                dependency.unconfirmed ? NOT_CONFIRMED : stateLabel(asIssueState(dependency.state)),
+              ]),
           ...(dependency.status === "" ? [] : [dependency.status]),
           ...(open && dependency.satisfied && merged !== undefined
             ? [`merged ${referenceOf(merged, dependency.repository)}`]
@@ -324,7 +355,7 @@ function boardRelations(card: BoardCard, ctx: CardPanelContext): BoardRelationGr
         ].join(" · ");
         return {
           key: dependency.key,
-          number: referenceOf(dependency, card.repository),
+          number: referenceOf(dependency, card.repository, local),
           title: dependency.title,
           meta,
           url: dependency.url,
@@ -360,7 +391,7 @@ export function cardPanelModel(card: BoardCard, ctx: CardPanelContext): CardPane
     },
     actions: panelActions(card, ctx),
     dependencies: unsatisfied(card).map((dependency) =>
-      dependencyNotice(dependency, card.repository),
+      dependencyNotice(dependency, card.repository, "panel", isLocalBoard(ctx.board)),
     ),
     task: taskOf(card, ctx.app),
     discussions: discussionsOf(card, ctx.app),
@@ -375,4 +406,26 @@ export function cardPanelModel(card: BoardCard, ctx: CardPanelContext): CardPane
 export function outOfReadingText(board: Board, now: number): string {
   const when = readMoment(board.readAt, now);
   return `It left the board, or its issue closed more than 14 days ago. The reading of ${when} doesn't have it, so a task or a discussion can't start from it.`;
+}
+
+/** deleteCardSentence is what deleting a card of a local board does to the rest of the app. */
+export function deleteCardSentence(number: number): string {
+  return `#${number} leaves the board. Archived tasks of the card keep it as it was.`;
+}
+
+/**
+ * deleteCardLines are the lines of what deleting a card changes on the board: the dependencies
+ * that go and the cards that lose their epic. Only those that exist.
+ */
+export function deleteCardLines(number: number, deletion: CardDeletion): string[] {
+  const dependents = deletion.dependents ?? [];
+  const children = deletion.children ?? [];
+  return [
+    ...(dependents.length > 0
+      ? [`Dependencies on #${number} are removed from ${andList(dependents)}.`]
+      : []),
+    ...(children.length > 0
+      ? [`Its cards stay on the board without an epic: ${andList(children)}.`]
+      : []),
+  ];
 }

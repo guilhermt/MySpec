@@ -27,7 +27,7 @@ export function useDiscussionAnchors(
         key,
         <MarkerLine
           key={`round-${round}`}
-          view={roundLineOf(round, input.drafts, 0)}
+          view={roundLineOf(round, input.drafts, 0, input.local ?? null)}
           createdAt=""
           discussion={input}
         />,

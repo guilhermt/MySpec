@@ -36,6 +36,7 @@ function draw(overrides: Partial<DraftProps> = {}) {
     onRetry: vi.fn(),
     onOpenDependency: vi.fn(),
     onOpenLink: vi.fn(),
+    onOpenCard: vi.fn(),
   };
   renderWithStore(
     <Draft
@@ -54,6 +55,7 @@ function draw(overrides: Partial<DraftProps> = {}) {
       fields="acme/billing · Billing"
       dependencies={[]}
       onGitHub=""
+      local={false}
       warnings={[]}
       refreshing={false}
       body={<p>Charge past the plan.</p>}
@@ -207,7 +209,7 @@ describe("Draft", () => {
         open: "Created billing#479 · 15:10",
         folded: "Created billing#479 · 15:10",
         glyph: "check",
-        link: { label: "billing#479", url: "https://github.com/acme/billing/issues/479" },
+        link: { label: "billing#479", url: "https://github.com/acme/billing/issues/479", key: "" },
         time: "15:10",
         wayBack: "To take it back, close billing#479 on GitHub.",
       },
@@ -302,7 +304,11 @@ describe("Draft", () => {
           open: "GitHub refused the dependency.",
           folded: "Couldn't write to GitHub · open it to Retry",
           glyph: "error",
-          created: { label: "billing#479", url: "https://github.com/acme/billing/issues/479" },
+          created: {
+            label: "billing#479",
+            url: "https://github.com/acme/billing/issues/479",
+            key: "",
+          },
         },
       });
 
@@ -330,7 +336,11 @@ describe("Draft", () => {
     const { onOpenLink } = draw({
       kind: "Update",
       revised: true,
-      cardLink: { label: "gateway#461", url: "https://github.com/acme/gateway/issues/461" },
+      cardLink: {
+        label: "gateway#461",
+        url: "https://github.com/acme/gateway/issues/461",
+        key: "",
+      },
     });
 
     expect(screen.getByText("Revised")).toBeInTheDocument();
@@ -341,11 +351,12 @@ describe("Draft", () => {
 
   it("opens a dependency and says what the card already depends on", async () => {
     const user = userEvent.setup();
-    const tiers = { title: "Tier limits", draft: "d1", url: "", linked: false };
+    const tiers = { title: "Tier limits", draft: "d1", url: "", card: "", linked: false };
     const meter = {
       title: "Meter the usage",
       draft: null,
       url: "https://github.com/acme/billing/issues/470",
+      card: "",
       linked: true,
     };
     const { onOpenDependency } = draw({ dependencies: [tiers, meter], onGitHub: "#455" });

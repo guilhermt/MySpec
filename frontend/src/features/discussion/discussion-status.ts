@@ -54,10 +54,10 @@ export function epicDiscardedDetail(approvedCards: number): string {
     : `${approvedCards} approved cards of it won't publish · approve the epic again, or discard them`;
 }
 
-/** readyToArchiveDetail is what the bar says of a discussion ready to archive: what was published, in how many rounds when more than one. */
-export function readyToArchiveDetail(published: number, rounds = 1): string {
+/** readyToArchiveDetail is what the bar says of a discussion ready to archive: what was published (added, on a local board), in how many rounds when more than one. */
+export function readyToArchiveDetail(published: number, rounds = 1, local = false): string {
   const where = published > 0 && rounds > 1 ? ` in ${rounds} rounds` : "";
-  return `${published === 0 ? "nothing" : published} published${where} · or ask the agent for more cards below`;
+  return `${published === 0 ? "nothing" : published} ${local ? "added" : "published"}${where} · or ask the agent for more cards below`;
 }
 
 /** StandingKind is each situation whose bar names an epic: one that can't publish, or one discarded. */
@@ -113,14 +113,14 @@ export function kindLabel(draft: Draft): string {
 }
 
 /** outcomeLabel is what the publication did with a draft. */
-export function outcomeLabel(draft: Draft): string {
+export function outcomeLabel(draft: Draft, local = false): string {
   switch (asDraftOutcome(draft.outcome)) {
     case "created":
-      return "Created";
+      return local ? "Added" : "Created";
     case "updated":
       return "Updated";
     case "":
-      return "Not published";
+      return local ? "Not added" : "Not published";
   }
 }
 

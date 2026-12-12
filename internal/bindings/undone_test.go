@@ -102,3 +102,28 @@ func TestAnUnansweredRequestGetsItsSentence(t *testing.T) {
 		t.Errorf("failure(ErrNoAnswer) = %v, want %q", err, want)
 	}
 }
+
+func TestTheEditsOfTheCardsOfABoardGetTheirSentences(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		err  error
+		want string
+	}{
+		"an issue on a local board": {discussionflow.ErrLocalCardRef, "Type a card of this board as #N."},
+		"a number on GitHub":        {discussionflow.ErrIssueRef, "Type the issue as owner/name#N."},
+		"a card that isn't there": {
+			fmt.Errorf("edit: %w", &discussionflow.UnknownLocalCardError{Number: 7}), "#7 isn't a card of this board.",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := failure(slog.New(slog.DiscardHandler), "SetDraftEpic", tt.err)
+			if got == nil || got.Error() != tt.want {
+				t.Errorf("failure(%v) = %v, want %q", tt.err, got, tt.want)
+			}
+		})
+	}
+}

@@ -1797,6 +1797,46 @@ func TestThePullRequestPromptOfATaskWithACardCarriesTheCard(t *testing.T) {
 	}
 }
 
+func TestThePullRequestPromptOfATaskWithALocalCardCarriesItAsLocal(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, "echo")
+	info := atStage(taskInfo(t, "t1"), prompts.StagePR)
+	info.Card = "## Add the login screen"
+	info.CardLocal = true
+	f.start(t, info)
+	f.waitIdle(t, info.Key())
+
+	tr := f.transcript(t, info.Key())
+	if len(tr.Entries) != 3 {
+		t.Fatalf("entries = %d, want the stage marker, the prompt and its answer", len(tr.Entries))
+	}
+	if got := tr.Entries[2].Assistant.Text; !strings.Contains(got, "(local true)") {
+		t.Errorf("prompt sent = %q, want the card as local", got)
+	}
+}
+
+func TestTheDiscussionPromptOfALocalBoardCarriesIt(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, "echo")
+	info := atDiscussion(t, taskInfo(t, "d1"))
+	info.LocalBoard = true
+	f.start(t, info)
+	f.waitIdle(t, info.Key())
+
+	tr := f.transcript(t, info.Key())
+	var echoed string
+	for _, e := range tr.Entries {
+		if e.Assistant != nil {
+			echoed = e.Assistant.Text
+		}
+	}
+	if !strings.Contains(echoed, "(local true)") {
+		t.Errorf("prompt sent = %q, want the board as local", echoed)
+	}
+}
+
 func TestStartOfTheOneShotPlanningSendsItsPromptWithTheInitialContext(t *testing.T) {
 	t.Parallel()
 
@@ -2567,6 +2607,7 @@ func TestStartOfADiscussionMarksItSendsTheInitialContextAndOpensTheClones(t *tes
 		ArtifactsDir:   info.ArtifactsDir,
 		PRDPath:        info.PRDPath,
 		InitialContext: info.InitialContext,
+		Board:          info.Board,
 	})
 	if got := tr.Entries[2].Assistant.Text; got != rendered {
 		t.Errorf("prompt sent = %q, want %q", got, rendered)

@@ -75,11 +75,16 @@ func Reason(err error) string {
 // ParsedDraft is one draft as the artifact has it, before the user edits or
 // decides anything about it.
 type ParsedDraft struct {
-	ID           string
-	Kind         Kind
-	Card         *Ref   // update: the issue it rewrites; nil otherwise
-	CardTitle    string // what the board knows about the card, which Validate fills
-	CardURL      string
+	ID        string
+	Kind      Kind
+	Card      *Ref   // update: the issue it rewrites; nil otherwise
+	CardTitle string // what the board knows about the card, which Validate fills
+	CardURL   string
+	// CardOwner, CardName and CardBoard are the repository and the local board of
+	// a card of a local board, which Validate fills from the board.
+	CardOwner    string
+	CardName     string
+	CardBoard    string
 	Repository   string
 	Module       string
 	Epic         *Ref // nil without one

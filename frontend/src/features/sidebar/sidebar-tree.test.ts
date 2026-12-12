@@ -26,6 +26,7 @@ import {
   makeDiscussionCard,
   makeDivergence,
   makeDraft,
+  makeLocalBoard,
   makePRCheck,
   makePRImplementer,
   makePRReport,
@@ -541,6 +542,15 @@ describe("the line 2 of a discussion with a situation", () => {
         ],
       },
       "Ready to archive · 5 published",
+      "Ready to archive",
+    ],
+    [
+      { kind: "ready_to_archive", group: "closing", place: DISCUSSION_PLACE },
+      {
+        boardKind: "local",
+        drafts: [makeDraft({ id: "a", published: true }), makeDraft({ id: "b", published: true })],
+      },
+      "Ready to archive · 2 added",
       "Ready to archive",
     ],
     [
@@ -1791,5 +1801,69 @@ describe("flashOf", () => {
     ["only the veil of what blinks", [waiting, failed], ["reply"], "wait"],
   ] as const)("gives %s", (_, situations, flashing, flash) => {
     expect(flashOf([row([...situations])], new Set(flashing))).toBe(flash);
+  });
+});
+
+describe("the tree with a local board", () => {
+  const local = makeLocalBoard({ id: "local-1", title: "Notes" });
+  const epic = {
+    key: "#3",
+    repository: "dev/web",
+    number: 3,
+    title: "Accounts",
+    url: "",
+    state: "open",
+  };
+  const app = makeState({
+    repositories: [
+      makeRepository({ id: "repo-1", name: "web", fullName: "dev/web", boardId: "board-1" }),
+    ],
+    boards: [makeBoard({ id: "board-1", title: "Roadmap" }), local],
+    tasks: [
+      makeTask({
+        id: "local-card",
+        card: makeTaskCard({ boardId: "local-1", key: "#4", number: 4, local: true }),
+      }),
+      makeTask({
+        id: "local-epic",
+        card: makeTaskCard({ boardId: "local-1", key: "#5", number: 5, local: true, epic }),
+      }),
+      makeTask({ id: "no-card" }),
+      makeTask({
+        id: "removed",
+        card: makeTaskCard({ boardId: "gone", key: "#6", number: 6, local: true }),
+      }),
+    ],
+  });
+
+  const nodes = sidebarTree(app, ALL_REPOSITORIES, NOW);
+
+  it("puts a task of a local card under the local board, with its epic", () => {
+    const node = nodes.find((candidate) => candidate.id === "board:local-1");
+
+    expect(node?.kind === "board" && node.rows.map((row) => row.id)).toEqual(["local-card"]);
+    expect(node?.kind === "board" && node.epics.map((entry) => entry.id)).toEqual([
+      "epic:local-1:#3",
+    ]);
+  });
+
+  it("puts a task without a card under the GitHub board of its repository", () => {
+    const node = nodes.find((candidate) => candidate.id === "board:board-1");
+
+    expect(node?.kind === "board" && node.rows.map((row) => row.id)).toEqual(["no-card"]);
+  });
+
+  it("puts a task whose card board was removed under No board", () => {
+    const node = nodes.find((candidate) => candidate.id === "no-board");
+
+    expect(node?.kind === "no-board" && node.rows.map((row) => row.id)).toEqual(["removed"]);
+  });
+
+  it("keeps the local board of a filtered task and gives it no reading status", () => {
+    const filtered = sidebarTree(app, "repo-1", NOW).map((node) => node.id);
+    const node = nodes.find((candidate) => candidate.id === "board:local-1");
+
+    expect(filtered).toContain("board:local-1");
+    expect(node === undefined ? "missing" : nodeStatus(node)).toBeNull();
   });
 });

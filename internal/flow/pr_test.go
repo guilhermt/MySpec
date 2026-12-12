@@ -638,6 +638,14 @@ func loginCard() task.Card {
 	}
 }
 
+// localCard is the card of a local board a task of the tests was created from.
+func localCard() task.Card {
+	return task.Card{
+		BoardID: "0b1f6c1e-6f43-4c53-9a5b-1a7a1c3d2e10", Owner: "dev", Name: "web", Number: 3,
+		Title: "Add the login screen", Body: "Users sign in.", State: task.IssueOpen, Status: "Todo", Local: true,
+	}
+}
+
 func TestThePRSessionOfATaskCreatedFromACardCarriesTheCard(t *testing.T) {
 	t.Parallel()
 
@@ -650,6 +658,48 @@ func TestThePRSessionOfATaskCreatedFromACardCarriesTheCard(t *testing.T) {
 
 	if info.Card != loginCard().Markdown() || info.CardReference != "dev/web#12" {
 		t.Errorf("session card = %q, reference = %q, want the card of the task", info.Card, info.CardReference)
+	}
+}
+
+func TestThePRSessionOfATaskCreatedFromALocalCardCarriesItWithoutAReference(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	inPR(f, "task-1", plan(), task.PRDrafting)
+	card := localCard()
+	f.tasks.useCard("task-1", card)
+
+	f.service.Sync(t.Context())
+	info := f.waitPRSession(t, "task-1")
+
+	if info.Card != card.Markdown() || !info.CardLocal || info.CardReference != "" {
+		t.Errorf("session card = %q, local = %t, reference = %q, want the local card with no reference",
+			info.Card, info.CardLocal, info.CardReference)
+	}
+}
+
+func TestOpeningThePullRequestOfATaskCreatedFromALocalCardAddsNoClosingReference(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	dir := t.TempDir()
+	inPR(f, "task-1", plan(), task.PRDrafting)
+	f.tasks.useDir("task-1", dir)
+	f.tasks.useCard("task-1", localCard())
+	f.sessions.setSummary("task-1", session.Summary{
+		Stage: session.PRStage, Status: session.StatusWaiting, Idle: true,
+	})
+
+	if err := f.service.OpenPR(t.Context(), "task-1", "Add the login screen", "It adds the screen."); err != nil {
+		t.Fatalf("OpenPR() = %v, want nil", err)
+	}
+
+	written, err := os.ReadFile(filepath.Join(dir, "pr", "draft.md"))
+	if err != nil {
+		t.Fatalf("read draft: %v", err)
+	}
+	if !strings.HasSuffix(strings.TrimRight(string(written), "\n"), "\nIt adds the screen.") || strings.Contains(string(written), "Closes") {
+		t.Errorf("draft = %q, want its body untouched, with no closing reference", written)
 	}
 }
 

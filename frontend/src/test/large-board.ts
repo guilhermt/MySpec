@@ -106,6 +106,7 @@ function card(i: number, readAt: string): BoardCard {
     archivedTaskName: "",
     action: hasTask ? "has_task" : open ? "start" : "closed",
     otherBoard: "",
+    deleteBlocked: "",
     writtenBy: null,
   };
 }
@@ -127,6 +128,7 @@ function task(of: BoardCard): TaskSummary {
       status: of.status,
       state: of.state,
       epic: of.epic,
+      local: false,
     },
     mode: "structured",
     stage: "prd",
@@ -198,6 +200,7 @@ function repository(name: string): Repository {
     activeReviews: 0,
     archivedReviews: 0,
     archivedDiscussions: 0,
+    localBoardIds: [],
   };
 }
 
@@ -207,6 +210,7 @@ export function largeBoardState(): State {
   const cards = Array.from({ length: CARDS }, (_, index) => card(index + 1, readAt));
   const board: Board = {
     id: BOARD_ID,
+    kind: "github",
     owner: "acme",
     ownerType: "organization",
     number: 7,

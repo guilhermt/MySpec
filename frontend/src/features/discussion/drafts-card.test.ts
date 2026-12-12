@@ -19,6 +19,7 @@ import {
   isDecided,
   isStarted,
   LOCK_MS,
+  localBoardOf,
   nextToDecide,
   onGitHub,
   roundDrafts,
@@ -49,6 +50,18 @@ function draft(id: string, overrides: Partial<Draft> = {}): Draft {
 function discussionOf(drafts: Draft[], overrides: Partial<DiscussionSummary> = {}) {
   return makeDiscussion({ drafts, round: 1, ...overrides });
 }
+
+const dependency = (overrides: Record<string, unknown>) => ({
+  draft: "",
+  key: "",
+  reference: "",
+  title: "",
+  url: "",
+  linked: false,
+  dropped: "",
+  detail: "",
+  ...overrides,
+});
 
 const inEpic = (id: string): Partial<Draft> => ({ epic: makeDraftRef({ draft: id }) });
 
@@ -219,7 +232,7 @@ describe("draftStateOf", () => {
       folded: `Created billing#479 · ${time}`,
       glyph: "check",
       strong: false,
-      link: { label: "billing#479", url: "https://github.com/acme/billing/issues/479" },
+      link: { label: "billing#479", url: "https://github.com/acme/billing/issues/479", key: "" },
       time,
       wayBack: "To take it back, close billing#479 on GitHub.",
       created: null,
@@ -288,6 +301,7 @@ describe("draftStateOf", () => {
     expect(state.created).toEqual({
       label: "billing#480",
       url: "https://github.com/acme/billing/issues/480",
+      key: "",
     });
   });
 
@@ -533,24 +547,12 @@ describe("foldedLine2 and fieldsLine", () => {
 });
 
 describe("dependencyViews", () => {
-  const dependency = (overrides: Record<string, unknown>) => ({
-    draft: "",
-    key: "",
-    reference: "",
-    title: "",
-    url: "",
-    linked: false,
-    dropped: "",
-    detail: "",
-    ...overrides,
-  });
-
   it("opens in the card a draft of the current round, by its title", () => {
     const target = draft("d1", { title: "Tier limits" });
     const one = draft("d2", { dependencies: [dependency({ draft: "d1", title: "Tier limits" })] });
 
     expect(dependencyViews(one, discussionOf([target, one]))).toEqual([
-      { title: "Tier limits", draft: "d1", url: "", linked: false },
+      { title: "Tier limits", draft: "d1", url: "", card: "", linked: false },
     ]);
   });
 
@@ -576,6 +578,7 @@ describe("dependencyViews", () => {
         title: "Tier limits",
         draft: null,
         url: "https://github.com/acme/billing/issues/9",
+        card: "",
         linked: false,
       },
     ]);
@@ -599,6 +602,7 @@ describe("dependencyViews", () => {
         title: "Usage alerts",
         draft: null,
         url: "https://github.com/acme/api/issues/99",
+        card: "",
         linked: true,
       },
     ]);
@@ -1243,5 +1247,120 @@ describe("groupReason", () => {
 
   it("says the missing pick before the length", () => {
     expect(groupReason("a".repeat(300), 1)).toBe("Pick two drafts or more.");
+  });
+});
+
+describe("a discussion on a local board", () => {
+  const BOARD = "7d1c2f10-aaaa-4bbb-8ccc-0123456789ab";
+  const local = makeDiscussion({ boardId: BOARD, boardKind: "local", round: 1 });
+  const where = localBoardOf(local);
+
+  it("names the board of a local discussion only", () => {
+    expect(where).toEqual({ boardId: BOARD });
+    expect(localBoardOf(makeDiscussion())).toBeNull();
+  });
+
+  it("says Added #12 with the time, the number a link to the card, and the way back", () => {
+    const added = draft("d1", {
+      published: true,
+      outcome: "created",
+      number: 12,
+      publishedAt: TODAY,
+      repository: "",
+    });
+    const time = shortTime(TODAY, NOW);
+
+    expect(draftStateOf(added, NOW, where)).toMatchObject({
+      open: `Added #12 · ${time}`,
+      folded: `Added #12 · ${time}`,
+      link: { label: "#12", url: "", key: `${BOARD}#12` },
+      wayBack: "To take it back, use Delete card… on the board.",
+    });
+  });
+
+  it("says Updated #4, which the board keeps", () => {
+    const updated = draft("d1", {
+      published: true,
+      outcome: "updated",
+      number: 4,
+      publishedAt: TODAY,
+    });
+
+    expect(draftStateOf(updated, NOW, where)).toMatchObject({
+      open: expect.stringMatching(/^Updated #4 · /),
+      wayBack: "The board keeps this update; a discussion can rewrite the card again.",
+    });
+  });
+
+  it("folds a failure as the card that couldn't be recorded", () => {
+    const state = draftStateOf(
+      draft("d1", { publishError: "The board is gone.", decision: "approved" }),
+      NOW,
+      where,
+    );
+
+    expect(state.folded).toBe("Couldn't record the card · open it to Retry");
+  });
+
+  it("says what Approve and Discard add to the board", () => {
+    const one = draft("d1", { approvePublishes: ["d1", "d2"], discardPublishes: ["d3"] });
+    const other = draft("d2");
+    const third = draft("d3");
+
+    expect(
+      gestureLineOf(one, makeDiscussion({ ...local, drafts: [one, other, third] }), false)?.text,
+    ).toBe(
+      "Approve adds this card and Title of d2 to the board now. Discard adds Title of d3 now.",
+    );
+  });
+
+  it("says Approve adds nothing yet, and nothing for a discarded epic", () => {
+    const waits = draft("d1", { approveHold: hold({ reason: "epic" }) });
+    const orphan = draft("d2", { approveHold: hold({ reason: "epic_discarded" }) });
+
+    expect(gestureLineOf(waits, makeDiscussion({ ...local, drafts: [waits] }), false)?.text).toBe(
+      "Approve adds nothing yet: this card waits for the epic.",
+    );
+    expect(gestureLineOf(orphan, makeDiscussion({ ...local, drafts: [orphan] }), false)?.text).toBe(
+      "Approve adds nothing: the epic is discarded, so this card won't be added.",
+    );
+  });
+
+  it("stops Approve only for an image the discussion doesn't have", () => {
+    const missing = draft("d1", {
+      images: [{ src: "a.png", alt: "", problem: "missing" }],
+    });
+    const large = draft("d1", {
+      images: [{ src: "b.png", alt: "", problem: "too_large" }],
+    });
+
+    expect(decisionOf(missing, local, false).approveReason).toBe(
+      "Take out the image a.png: it isn't in this discussion.",
+    );
+    expect(decisionOf(large, local, false).approveReason).toBeNull();
+    expect(decisionOf(large, makeDiscussion(), false).approveReason).toContain("10 MB");
+  });
+
+  it("warns of a missing image only, and never of a reading of the card", () => {
+    const one = draft("d1", {
+      images: [
+        { src: "a.png", alt: "", problem: "missing" },
+        { src: "b.png", alt: "", problem: "too_large" },
+      ],
+    });
+
+    expect(warningsOf(one, { kind: "missing" }, true)).toEqual([
+      "The image a.png isn't in this discussion.",
+    ]);
+  });
+
+  it("opens a dependency that is a card of the board on the board", () => {
+    const one = draft("d2", {
+      dependencies: [dependency({ key: `${BOARD}#7`, reference: "#7", title: "Roadmap" })],
+    });
+
+    expect(dependencyViews(one, makeDiscussion({ ...local, drafts: [one] }))).toEqual([
+      { title: "Roadmap", draft: null, url: "", card: `${BOARD}#7`, linked: false },
+    ]);
   });
 });

@@ -31,6 +31,7 @@ import {
   makeDiscussion,
   makeDiscussionCard,
   makeHistorySummary,
+  makeLocalBoard,
   makePullRequestRow,
   makeRepository,
   makeReviewCenter,
@@ -43,7 +44,7 @@ import {
   makeWritingDiscussion,
 } from "@/test/wails-mock";
 
-/** BOARD_SCENES are the fourteen moments of the board, the Home and the creation dialog. */
+/** BOARD_SCENES are the sixteen moments of the board, the Home and the creation dialog. */
 const BOARD_SCENES = [
   "home",
   "home-disc",
@@ -59,6 +60,8 @@ const BOARD_SCENES = [
   "select",
   "create",
   "create-card",
+  "local",
+  "local-empty",
 ] as const;
 
 /** BoardSceneName is one moment of the board. */
@@ -105,6 +108,7 @@ export function fixBoardSceneClock(): void {
 export const PLATFORM_ID = "board-platform";
 export const TOOLS_ID = "board-tools";
 export const MOBILE_ID = "board-mobile";
+export const NOTES_ID = "board-notes";
 
 /** PLATFORM_TITLE is the title of the board the scenes draw. */
 export const PLATFORM_TITLE = "Platform Roadmap";
@@ -963,6 +967,56 @@ function mobile(): Board {
   });
 }
 
+// localCard is a card of Launch notes, a board kept only in MySpec: it has a number and no page on GitHub.
+function localCard(
+  number: number,
+  title: string,
+  status: "Todo" | "In progress" | "Done",
+  overrides: Partial<BoardCard> = {},
+): BoardCard {
+  const done = status === "Done";
+  return makeBoardCard({
+    key: `${NOTES_ID}#${number}`,
+    repository: `${OWNER}/api`,
+    number,
+    title,
+    url: "",
+    state: "open",
+    statusId: status === "In progress" ? "in_progress" : slug(status),
+    status,
+    final: done,
+    assignees: [],
+    readAt: "",
+    suggestedName: slug(`${number}-${title}`).slice(0, 64).replace(/-+$/, ""),
+    repositoryId: repositoryId("api"),
+    action: done ? "done" : "start",
+    ...overrides,
+  });
+}
+
+// notes is Launch notes, a local board with cards in every section, an epic among them.
+function notes(cards = true): Board {
+  return makeLocalBoard({
+    id: NOTES_ID,
+    title: "Launch notes",
+    repositoryIds: [repositoryId("api"), repositoryId("docs")],
+    cards: cards
+      ? [
+          localCard(1, "Plan the launch", "Todo", { action: "epic" }),
+          localCard(2, "Write the changelog", "Todo", {
+            repository: `${OWNER}/docs`,
+            repositoryId: repositoryId("docs"),
+            deleteBlocked: "",
+          }),
+          localCard(3, "Announce the new limits", "In progress", {
+            deleteBlocked: "#3 has a task.",
+          }),
+          localCard(4, "Tag the release", "Done"),
+        ]
+      : [],
+  });
+}
+
 // repositories are the repositories of the scenes: billing has no clone, the clone of infra is gone.
 function repositories(): Repository[] {
   const named = (name: string, boardId: string, overrides: Partial<Repository> = {}) =>
@@ -1298,6 +1352,16 @@ export function boardScene(name: BoardSceneName): BoardSceneSetup {
           await user.click(rowOf(number));
         }
       });
+    case "local":
+      return {
+        ...onBoard(stateOf(platform(), { boards: [tools(), mobile(), platform(), notes()] })),
+        location: { kind: "board", id: NOTES_ID },
+      };
+    case "local-empty":
+      return {
+        ...onBoard(stateOf(platform(), { boards: [tools(), mobile(), platform(), notes(false)] })),
+        location: { kind: "board", id: NOTES_ID },
+      };
     case "create":
       // The Settings of the mock have Agent as the review mode of a new task.
       return onBoard({ ...stateOf(platform()), reviewModeDefault: "agent" }, async (user) => {

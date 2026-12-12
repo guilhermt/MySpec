@@ -36,6 +36,7 @@ type Store struct {
 	Worktrees    *WorktreesRepo
 	Situations   *SituationsRepo
 	Boards       *BoardsRepo
+	LocalBoards  *LocalBoardsRepo
 	Reviews      *ReviewsRepo
 	Discussions  *DiscussionsRepo
 	Deploys      *DeploysRepo
@@ -91,6 +92,7 @@ func open(ctx context.Context, dsn, path string, log *slog.Logger, upgrade Upgra
 		Worktrees:    &WorktreesRepo{db: db},
 		Situations:   &SituationsRepo{db: db},
 		Boards:       &BoardsRepo{db: db},
+		LocalBoards:  &LocalBoardsRepo{db: db},
 		Reviews:      &ReviewsRepo{db: db},
 		Discussions:  &DiscussionsRepo{db: db},
 		Deploys:      &DeploysRepo{db: db},

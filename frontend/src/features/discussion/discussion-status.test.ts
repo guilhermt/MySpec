@@ -192,6 +192,26 @@ describe("readyToArchiveDetail", () => {
   });
 });
 
+describe("on a local board", () => {
+  it("says what was added", () => {
+    expect(readyToArchiveDetail(0, 1, true)).toBe(
+      "nothing added · or ask the agent for more cards below",
+    );
+    expect(readyToArchiveDetail(5, 1, true)).toBe(
+      "5 added · or ask the agent for more cards below",
+    );
+    expect(readyToArchiveDetail(7, 3, true)).toBe(
+      "7 added in 3 rounds · or ask the agent for more cards below",
+    );
+  });
+
+  it("names the outcome of a draft Added, Updated or Not added", () => {
+    expect(outcomeLabel(makeDraft({ outcome: "created" }), true)).toBe("Added");
+    expect(outcomeLabel(makeDraft({ outcome: "updated" }), true)).toBe("Updated");
+    expect(outcomeLabel(makeDraft({ outcome: "" }), true)).toBe("Not added");
+  });
+});
+
 describe("standingDetail", () => {
   const heldCard = (id: string, epic: string) =>
     makeDraft({

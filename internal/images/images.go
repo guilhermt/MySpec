@@ -72,7 +72,10 @@ type Image struct {
 	Draft string `json:"draft,omitempty"`
 }
 
-// Upload is an image to store: what it is, without ID and MediaType, and its bytes.
+// Upload is an image to store: what it is, without MediaType, and its bytes. ID
+// is empty for a new image, which gets a UUID; it may come filled, as an image
+// of a card of a local board keeps the name it has on the board, so that the body
+// of the card is valid in the folder of the item.
 type Upload struct {
 	Image Image
 	Data  []byte
@@ -183,7 +186,9 @@ func saveOne(artifactsDir string, u Upload) (Image, error) {
 		return Image{}, err
 	}
 	img := u.Image
-	img.ID = uuid.NewString()
+	if img.ID == "" {
+		img.ID = uuid.NewString()
+	}
 	img.MediaType = mediaType
 	if err := os.MkdirAll(filepath.Join(artifactsDir, DirName), 0o700); err != nil {
 		return Image{}, err

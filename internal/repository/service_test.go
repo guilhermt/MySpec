@@ -353,6 +353,38 @@ func TestReviewInstructionsOfAnUnknownRepositoryAreRefused(t *testing.T) {
 	}
 }
 
+func TestRemovingARepositoryCallsOnRemove(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	repo := f.register(t, filepath.Join(t.TempDir(), "web"), "dev", "web")
+
+	if got := f.removed.take(); len(got) != 0 {
+		t.Fatalf("OnRemove heard of %v before the removal, want nothing", got)
+	}
+	if err := f.service.Remove(t.Context(), repo.ID); err != nil {
+		t.Fatalf("Remove(%s) = %v, want nil", repo.ID, err)
+	}
+
+	if diff := cmp.Diff([]string{repo.ID}, f.removed.take()); diff != "" {
+		t.Errorf("OnRemove calls (-want +got):\n%s", diff)
+	}
+}
+
+func TestARefusedRemovalDoesNotCallOnRemove(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	repo := f.register(t, filepath.Join(t.TempDir(), "web"), "dev", "web")
+	f.counts[repo.ID] = [2]int{1, 0}
+
+	if err := f.service.Remove(t.Context(), repo.ID); err == nil {
+		t.Fatal("Remove() = nil, want a refusal")
+	}
+
+	if got := f.removed.take(); len(got) != 0 {
+		t.Errorf("OnRemove heard of %v, want nothing", got)
+	}
+}
+
 func TestRemovingTheFilteredRepositoryShowsEveryRepositoryAgain(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

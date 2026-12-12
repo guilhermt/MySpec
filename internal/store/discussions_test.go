@@ -18,6 +18,7 @@ func newDiscussion(id, boardID string, created time.Time, cards ...discussion.In
 	return discussion.Discussion{
 		ID:             id,
 		BoardID:        boardID,
+		BoardKind:      discussion.BoardGitHub,
 		BoardTitle:     "Roadmap",
 		Title:          "The board of the week",
 		Text:           "what the user wrote",
@@ -121,6 +122,43 @@ func TestDiscussionsInsertAndListActiveWithTheirCards(t *testing.T) {
 
 	if diff := cmp.Diff([]discussion.Discussion{want}, listActiveDiscussions(t, s)); diff != "" {
 		t.Errorf("ListActive() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestADiscussionOfALocalBoardKeepsItsKindAndItsCardsKnowTheirBoard(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+
+	card := newInputCard(7, "Read the boards")
+	card.URL = ""
+	card.Board = "board-1"
+	want := newDiscussion("discussion-1", "board-1", fixedTime, card)
+	want.BoardKind = discussion.BoardLocal
+	insertDiscussion(t, s, want)
+	insertDiscussion(t, s, newDiscussion("discussion-2", "board-2", fixedTime.Add(time.Second), newInputCard(3, "Write")))
+
+	got := listActiveDiscussions(t, s)
+	if len(got) != 2 {
+		t.Fatalf("ListActive() = %+v, want two discussions", got)
+	}
+	if diff := cmp.Diff(want, got[0]); diff != "" {
+		t.Errorf("local discussion mismatch (-want +got):\n%s", diff)
+	}
+	if got[1].BoardKind != discussion.BoardGitHub || got[1].Cards[0].Board != "" {
+		t.Errorf("GitHub discussion = %+v, want the github kind and no board on its cards", got[1])
+	}
+}
+
+func TestADiscussionWithoutAKindIsOfAGitHubBoard(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+
+	d := newDiscussion("discussion-1", "board-1", fixedTime)
+	d.BoardKind = ""
+	insertDiscussion(t, s, d)
+
+	if got := listActiveDiscussions(t, s); len(got) != 1 || got[0].BoardKind != discussion.BoardGitHub {
+		t.Errorf("ListActive() = %+v, want the github kind", got)
 	}
 }
 

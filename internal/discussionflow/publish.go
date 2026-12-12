@@ -14,7 +14,6 @@ import (
 	"github.com/guilhermt/myspec/internal/discussion"
 	"github.com/guilhermt/myspec/internal/gh"
 	"github.com/guilhermt/myspec/internal/images"
-	"github.com/guilhermt/myspec/internal/session"
 	"github.com/guilhermt/myspec/internal/task"
 )
 
@@ -54,6 +53,9 @@ const (
 // never waits for GitHub.
 func (s *Service) publishDue(stored discussion.Discussion) {
 	if s.isClosed() {
+		return
+	}
+	if !s.reloadStale(stored.ID) {
 		return
 	}
 	if len(s.chain(stored.ID).due()) == 0 {
@@ -136,6 +138,37 @@ func (s *Service) dropUnrecorded(id, draftID string) {
 	delete(l.unrecorded, draftID)
 }
 
+// reloadStale reads back the drafts of a discussion whose last recording on a
+// local board could not be read back, and reports whether the cache now holds
+// what the store has.
+func (s *Service) reloadStale(id string) bool {
+	l := s.lockOf(id)
+
+	s.mu.Lock()
+	stale := l.stale
+	s.mu.Unlock()
+	if !stale {
+		return true
+	}
+	if err := s.discussions.ReloadDrafts(context.Background(), id); err != nil {
+		s.log.Error("reload discussion drafts failed", "discussion", id, "error", err)
+		return false
+	}
+	s.setStale(id, false)
+	return true
+}
+
+// setStale records whether the cache of a discussion misses what its last
+// recording on a local board wrote.
+func (s *Service) setStale(id string, stale bool) {
+	l := s.lockOf(id)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	l.stale = stale
+}
+
 // orderTargets puts the drafts of a run in the order GitHub takes them: each
 // one after the epic it belongs to and after the drafts it depends on, ties by
 // position. A cycle between targets is broken by position, and says so.
@@ -208,14 +241,20 @@ func (s *Service) publishRun(stored discussion.Discussion) {
 	l.running = runningSet(targets)
 	s.mu.Unlock()
 
-	p := s.publicationOf(stored)
-	p.write(ctx, targets)
+	wrote := false
+	if stored.Local() {
+		s.publishLocal(ctx, stored, targets)
+	} else {
+		p := s.publicationOf(stored)
+		p.write(ctx, targets)
+		wrote = p.wrote
+	}
 
 	s.mu.Lock()
 	l.publishing, l.running = false, nil
 	s.mu.Unlock()
 
-	if p.wrote {
+	if wrote {
 		s.boards.Refresh(stored.BoardID)
 	}
 	s.notify(stored.ID)
@@ -829,9 +868,7 @@ func (p *publication) done(ctx context.Context, target *discussion.Draft) error 
 // draft of the round that reached GitHub or failed writes the marker, and the
 // session keeps it once.
 func (p *publication) markRound(ctx context.Context, target *discussion.Draft) {
-	p.service.sessions.MarkDiscussion(ctx, sessionKey(p.stored.ID), &session.MarkerEntry{
-		Type: session.MarkerDraftsPublished, Round: target.Round,
-	})
+	p.service.markRound(ctx, p.stored.ID, target.Round)
 }
 
 // drop takes a dependency out of the publication, saying why.

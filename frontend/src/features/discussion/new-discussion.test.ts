@@ -28,6 +28,7 @@ import {
   makeBoard,
   makeBoardCard,
   makeDiscussion,
+  makeLocalBoard,
   makeNewDiscussionDraft,
   makeRepository,
   makeState,
@@ -236,6 +237,18 @@ describe("boardLine", () => {
     expect(boardLine(board, repositories)).toBe("acme · project 7 · api, billing, web");
   });
 
+  it("says Local board and the repositories for a local board", () => {
+    const board = makeLocalBoard({ repositoryIds: ["r-web", "r-api", "r-billing"] });
+    const repositories = [
+      makeRepository({ id: "r-web", fullName: "acme/web" }),
+      makeRepository({ id: "r-api", fullName: "acme/api" }),
+      makeRepository({ id: "r-billing", fullName: "acme/billing" }),
+    ];
+
+    expect(boardLine(board, repositories)).toBe("Local board · api, billing, web");
+    expect(boardLine(makeLocalBoard({ repositoryIds: [] }), [])).toBe("Local board");
+  });
+
   it("leaves the repositories out when the board has none", () => {
     expect(boardLine(makeBoard({ owner: "acme", number: 7, repositoryIds: [] }), [])).toBe(
       "acme · project 7",
@@ -326,6 +339,15 @@ describe("the Board field", () => {
     });
   });
 
+  describe("a local board", () => {
+    it("is read for the default board", () => {
+      const notes = makeLocalBoard({ id: "notes" });
+      const state = app({ boards: [GAMMA, notes], discussions: [], discussionHistory: [] });
+
+      expect(defaultDiscussionBoard(state)).toBe("notes");
+    });
+  });
+
   describe("defaultDiscussionBoard", () => {
     it("is the last used board when it was read", () => {
       const state = app({ discussions: [makeDiscussion({ boardId: "beta" })] });
@@ -369,6 +391,17 @@ describe("the Board field", () => {
       ]);
     });
 
+    it("never disables a local board, which is always read", () => {
+      const notes = makeLocalBoard({ id: "notes", title: "Notes", repositoryIds: ["web", "api"] });
+      const state = app({ boards: [GAMMA, notes], discussions: [], discussionHistory: [] });
+
+      expect(boardOptions(state, NOW)[1]).toEqual({
+        value: "notes",
+        label: "Notes",
+        sub: "Local board · api, web",
+      });
+    });
+
     it("marks the last used board of a read board", () => {
       const state = app({
         discussions: [makeDiscussion({ boardId: "alpha" })],
@@ -381,7 +414,7 @@ describe("the Board field", () => {
 
   it("explains the field", () => {
     expect(BOARD_FIELD_HELP).toBe(
-      "The discussion reads the clones of the board's repositories and publishes its cards there.",
+      "The discussion reads the clones of the board's repositories and writes its cards on the board.",
     );
   });
 });

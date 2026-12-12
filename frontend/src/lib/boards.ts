@@ -6,7 +6,9 @@ import type {
   PullRequestState,
   Repository,
   State,
+  TaskSummary,
 } from "@/lib/wails";
+import { asBoardKind } from "@/lib/wails";
 
 /**
  * STALE_CARD_MS is how old the reading of a card can be before the creation
@@ -17,9 +19,31 @@ export const STALE_CARD_MS = 5 * 60_000;
 /** NOT_CONFIRMED is what a dependency says while no reading has confirmed its state. */
 export const NOT_CONFIRMED = "Not confirmed";
 
-/** needsRereading tells whether a creation dialog reads a card again: its reading is old, or its relations wait for confirmation. */
-export function needsRereading(card: Pick<BoardCard, "readAt" | "unconfirmed">): boolean {
+/**
+ * needsRereading tells whether a creation dialog reads a card again: its reading is old, or its relations wait for
+ * confirmation. A card of a local board is never read: the board is always as it is.
+ */
+export function needsRereading(
+  card: Pick<BoardCard, "readAt" | "unconfirmed">,
+  board?: Pick<Board, "kind"> | null,
+): boolean {
+  if (board !== undefined && board !== null && isLocalBoard(board)) {
+    return false;
+  }
   return card.unconfirmed || Date.now() - Date.parse(card.readAt) > STALE_CARD_MS;
+}
+
+/** isLocalBoard tells whether a board is kept only in MySpec. */
+export function isLocalBoard(board: Pick<Board, "kind">): boolean {
+  return asBoardKind(board.kind) === "local";
+}
+
+/**
+ * isBoardRead tells whether a board has what to show: a local board always does, and a board of GitHub
+ * once a reading was delivered.
+ */
+export function isBoardRead(board: Pick<Board, "kind" | "readAt">): boolean {
+  return isLocalBoard(board) || board.readAt !== "";
 }
 
 const NO_BOARDS: readonly Board[] = [];
@@ -37,6 +61,20 @@ export function findBoard(app: State | null, id: string): Board | null {
 export function boardOfRepository(app: State | null, repositoryId: string): Board | null {
   const boardId = findRepository(app, repositoryId)?.boardId ?? "";
   return boardId === "" ? null : findBoard(app, boardId);
+}
+
+/**
+ * boardOfTask is the board a task belongs to: the one of its card, null when that board is gone (No board), or the
+ * board of its repository when it has no card.
+ */
+export function boardOfTask(
+  app: State | null,
+  task: Pick<TaskSummary, "card" | "repositoryId">,
+): Board | null {
+  if (task.card !== null) {
+    return findBoard(app, task.card.boardId);
+  }
+  return boardOfRepository(app, task.repositoryId);
 }
 
 /**

@@ -35,7 +35,7 @@ func SuggestName(number int, title string) string {
 func slugOf(s string) string {
 	var b strings.Builder
 	hyphen := false
-	for _, r := range fold(s) {
+	for _, r := range Fold(s) {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
 			b.WriteRune(r)
 			hyphen = false
@@ -47,9 +47,9 @@ func slugOf(s string) string {
 	return strings.Trim(b.String(), "-")
 }
 
-// fold is s in lower case without accents: decomposed, with the combining
+// Fold is s in lower case without accents: decomposed, with the combining
 // marks dropped.
-func fold(s string) string {
+func Fold(s string) string {
 	var b strings.Builder
 	for _, r := range norm.NFD.String(strings.ToLower(s)) {
 		if !unicode.Is(unicode.Mn, r) {

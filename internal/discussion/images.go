@@ -87,8 +87,9 @@ func isLocal(dest string) bool {
 }
 
 // CheckImages fills the problem of every local image by its file in the images
-// folder of artifactsDir.
-func CheckImages(artifactsDir string, imgs []BodyImage) []BodyImage {
+// folders, searched in order. A file in none of them is missing; one over limit
+// bytes is too large, with no limit when limit is not positive.
+func CheckImages(dirs []string, imgs []BodyImage, limit int64) []BodyImage {
 	for i := range imgs {
 		img := &imgs[i]
 		if !img.Local {
@@ -98,20 +99,38 @@ func CheckImages(artifactsDir string, imgs []BodyImage) []BodyImage {
 			img.Problem = ImageMissing
 			continue
 		}
-		info, err := os.Stat(images.Path(artifactsDir, img.Image))
-		switch {
-		case err != nil:
-			img.Problem = ImageMissing
-		case info.Size() > images.MaxPublishSize:
-			img.Problem = ImageTooLarge
+		img.Problem = ImageMissing
+		for _, dir := range dirs {
+			info, err := os.Stat(images.Path(dir, img.Image))
+			if err != nil {
+				continue
+			}
+			img.Problem = ImageOK
+			if limit > 0 && info.Size() > limit {
+				img.Problem = ImageTooLarge
+			}
+			break
 		}
 	}
 	return imgs
 }
 
-// DraftImages are the images of a body of a draft of the discussion, checked.
+// DraftImages are the images of a body of a draft of the discussion, checked
+// as a discussion of GitHub: in its own folder, up to images.MaxPublishSize.
 func (d Discussion) DraftImages(body string) []BodyImage {
-	return CheckImages(d.ArtifactsDir, BodyImages(body))
+	return d.DraftImagesIn(body, nil)
+}
+
+// DraftImagesIn is DraftImages with the folder of the images of a local board
+// resolved by localImagesDir. A discussion of a local board looks in its own
+// folder and then in the one of its board, with no size limit; a nil resolver
+// treats every discussion as one of GitHub.
+func (d Discussion) DraftImagesIn(body string, localImagesDir func(boardID string) string) []BodyImage {
+	if d.Local() && localImagesDir != nil {
+		dirs := []string{d.ArtifactsDir, localImagesDir(d.BoardID)}
+		return CheckImages(dirs, BodyImages(body), 0)
+	}
+	return CheckImages([]string{d.ArtifactsDir}, BodyImages(body), images.MaxPublishSize)
 }
 
 // Uploads are the images of a body that go to GitHub as attachments: the local

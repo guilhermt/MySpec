@@ -91,6 +91,7 @@ type Deps struct {
 	Identify     func(ctx context.Context, path string) (repository.Identity, error) // repository.Identifier.Identify
 	Counts       func(repositoryID string) (active, archived int)                    // task.Service.Counts; may be nil
 	TaskCards    func(boardID string) []string                                       // keys of the cards of the active tasks of the board; may be nil
+	LocalBoards  func(repositoryID string) int                                       // the local boards a repository is on; may be nil
 	Log          *slog.Logger
 	Now          func() time.Time     // defaults to time.Now
 	NewID        func() string        // defaults to uuid.NewString
@@ -112,6 +113,7 @@ type Service struct {
 	identify     func(ctx context.Context, path string) (repository.Identity, error)
 	counts       func(repositoryID string) (active, archived int)
 	taskCards    func(boardID string) []string
+	localBoards  func(repositoryID string) int
 	log          *slog.Logger
 	now          func() time.Time
 	newID        func() string
@@ -146,6 +148,10 @@ func New(deps Deps) *Service {
 	if taskCards == nil {
 		taskCards = func(string) []string { return nil }
 	}
+	localBoards := deps.LocalBoards
+	if localBoards == nil {
+		localBoards = func(string) int { return 0 }
+	}
 	now := deps.Now
 	if now == nil {
 		now = time.Now
@@ -161,6 +167,7 @@ func New(deps Deps) *Service {
 		identify:     deps.Identify,
 		counts:       counts,
 		taskCards:    taskCards,
+		localBoards:  localBoards,
 		log:          log,
 		now:          now,
 		newID:        newID,
@@ -556,7 +563,7 @@ type ReleaseKind string
 
 // The places an unchecked repository goes to.
 const (
-	ReleaseNoBoard ReleaseKind = "no_board" // it has a clone, tasks or reviews
+	ReleaseNoBoard ReleaseKind = "no_board" // it has a clone, tasks, reviews or local boards
 	ReleaseLeave   ReleaseKind = "leave"    // it has none of them
 )
 
@@ -570,6 +577,7 @@ type RepositoryOption struct {
 	Path         string      // registered: its path, "" without a clone; clone: the first clone by path
 	Clones       []string    // clone: every clone found, by path; never nil
 	OtherBoard   string      // other_board: the title
+	LocalBoards  int         // registered, other_board: the local boards it is on
 	Release      ReleaseKind // the repository's own board, in an edit: where it goes when unchecked; "" otherwise
 }
 
@@ -628,7 +636,7 @@ func (s *Service) Preview(ctx context.Context, rawURL string) (Preview, error) {
 	}
 	p.NewCardStatus = newCardByDefault(st.Statuses)
 	for _, sg := range suggestions {
-		p.Repositories = append(p.Repositories, s.option(sg.Identity, sg.Cards, true, ""))
+		p.Repositories = append(p.Repositories, s.option(sg.Identity, sg.Cards, true, "", false))
 	}
 	sortOptions(p.Repositories)
 	return p, nil
@@ -681,14 +689,14 @@ func (s *Service) PreviewEdit(ctx context.Context, id string) (Preview, error) {
 	for _, repo := range s.repositories.List() {
 		if repo.BoardID == id {
 			own = append(own, repo.Identity())
-			o := s.option(repo.Identity(), cards[strings.ToLower(repo.FullName())], true, id)
+			o := s.option(repo.Identity(), cards[strings.ToLower(repo.FullName())], true, id, false)
 			o.Release = kindOf(s.releaseOf(repo))
 			p.Repositories = append(p.Repositories, o)
 		}
 	}
 	for _, sg := range suggestions {
 		if !slices.ContainsFunc(own, sg.Identity.Same) {
-			p.Repositories = append(p.Repositories, s.option(sg.Identity, sg.Cards, false, id))
+			p.Repositories = append(p.Repositories, s.option(sg.Identity, sg.Cards, false, id, false))
 		}
 	}
 	sortOptions(p.Repositories)
@@ -698,6 +706,17 @@ func (s *Service) PreviewEdit(ctx context.Context, id string) (Preview, error) {
 // CheckRepository checks a repository the user typed as owner/name for the
 // board of boardID, "" for a board not registered yet.
 func (s *Service) CheckRepository(ctx context.Context, boardID, typed string) (RepositoryOption, error) {
+	return s.checkRepository(ctx, boardID, typed, false)
+}
+
+// CheckLocalRepository checks a repository the user typed as owner/name for a
+// local board. It is CheckRepository without the board rule: being on a board
+// of GitHub does not stop a repository from being on a local one.
+func (s *Service) CheckLocalRepository(ctx context.Context, typed string) (RepositoryOption, error) {
+	return s.checkRepository(ctx, "", typed, true)
+}
+
+func (s *Service) checkRepository(ctx context.Context, boardID, typed string, ignoreBoards bool) (RepositoryOption, error) {
 	owner, name, ok := strings.Cut(strings.TrimSpace(typed), "/")
 	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
 		return RepositoryOption{}, &Refusal{Reason: RefusalInvalidRepository}
@@ -718,7 +737,7 @@ func (s *Service) CheckRepository(ctx context.Context, boardID, typed string) (R
 			return RepositoryOption{}, err
 		}
 	}
-	return s.option(identity, 0, true, boardID), nil
+	return s.option(identity, 0, true, boardID, ignoreBoards), nil
 }
 
 // Add registers the board at rawURL with what the user chose, then reads it.
@@ -943,12 +962,14 @@ func (s *Service) rescan(ctx context.Context) error {
 }
 
 // option is the repository of identity as a board of boardID, "" for a board
-// not registered yet, would tie to it.
-func (s *Service) option(identity repository.Identity, cards int, checked bool, boardID string) RepositoryOption {
+// not registered yet, would tie to it. ignoreBoards leaves out the rule that a
+// repository belongs to one board, for a local board.
+func (s *Service) option(identity repository.Identity, cards int, checked bool, boardID string, ignoreBoards bool) RepositoryOption {
 	o := RepositoryOption{Identity: identity, Cards: cards, Checked: checked, Clones: []string{}}
 	if repo, ok := s.registered(identity); ok {
 		o.Identity, o.RepositoryID = repo.Identity(), repo.ID
-		if repo.BoardID != "" && repo.BoardID != boardID {
+		o.LocalBoards = s.localBoards(repo.ID)
+		if !ignoreBoards && repo.BoardID != "" && repo.BoardID != boardID {
 			other, _ := s.Get(repo.BoardID)
 			o.Link, o.OtherBoard, o.Checked = LinkOtherBoard, other.Title, false
 			return o
@@ -979,38 +1000,56 @@ func (s *Service) option(identity repository.Identity, cards int, checked bool, 
 func (s *Service) links(ctx context.Context, boardID string, choices []RepositoryChoice) ([]Link, error) {
 	links := make([]Link, 0, len(choices))
 	for _, c := range choices {
-		identity := repository.Identity{Owner: c.Owner, Name: c.Name}
-		repo, registered := s.registered(identity)
+		repo, registered := s.registered(repository.Identity{Owner: c.Owner, Name: c.Name})
 		if registered && repo.BoardID != "" && repo.BoardID != boardID {
 			other, _ := s.Get(repo.BoardID)
 			return nil, &Refusal{Reason: RefusalOtherBoard, Title: other.Title, Repository: repo.FullName()}
 		}
-		path := c.Path
-		if registered && repo.Cloned() {
-			path = ""
+		link, err := s.linkOf(ctx, c)
+		if err != nil {
+			return nil, err
 		}
-		if path != "" {
-			path = filepath.Clean(path)
-			found, err := s.identify(ctx, path)
-			if err != nil {
-				return nil, fmt.Errorf("identify clone %s: %w", path, err)
-			}
-			if !found.Same(identity) {
-				return nil, &repository.Refusal{
-					Reason:     repository.ReasonOtherRepository,
-					Path:       path,
-					Other:      found.FullName(),
-					Repository: identity.FullName(),
-				}
-			}
-		}
-		if registered {
-			links = append(links, Link{RepositoryID: repo.ID, Path: path})
-			continue
-		}
-		links = append(links, Link{NewID: s.newID(), Owner: c.Owner, Name: c.Name, Path: path, CreatedAt: s.now()})
+		links = append(links, link)
 	}
 	return links, nil
+}
+
+// LocalLink is the Link of a choice for a local board. It resolves the choice as
+// the links of a board of GitHub do, without the refusal of a repository that
+// belongs to another board.
+func (s *Service) LocalLink(ctx context.Context, choice RepositoryChoice) (Link, error) {
+	return s.linkOf(ctx, choice)
+}
+
+// linkOf resolves one choice: a registered repository, a clone that identifies
+// the repository, or a repository without a clone. A clone chosen must be a
+// clone of its repository.
+func (s *Service) linkOf(ctx context.Context, c RepositoryChoice) (Link, error) {
+	identity := repository.Identity{Owner: c.Owner, Name: c.Name}
+	repo, registered := s.registered(identity)
+	path := c.Path
+	if registered && repo.Cloned() {
+		path = ""
+	}
+	if path != "" {
+		path = filepath.Clean(path)
+		found, err := s.identify(ctx, path)
+		if err != nil {
+			return Link{}, fmt.Errorf("identify clone %s: %w", path, err)
+		}
+		if !found.Same(identity) {
+			return Link{}, &repository.Refusal{
+				Reason:     repository.ReasonOtherRepository,
+				Path:       path,
+				Other:      found.FullName(),
+				Repository: identity.FullName(),
+			}
+		}
+	}
+	if registered {
+		return Link{RepositoryID: repo.ID, Path: path}, nil
+	}
+	return Link{NewID: s.newID(), Owner: c.Owner, Name: c.Name, Path: path, CreatedAt: s.now()}, nil
 }
 
 // releases takes off the board of id its repositories that leave reports; nil
@@ -1027,10 +1066,10 @@ func (s *Service) releases(id string, leave func(repository.Repository) bool) []
 }
 
 // releaseOf is what taking repo off its board does: it leaves the app without a
-// clone, tasks or reviews, and goes to No board otherwise.
+// clone, tasks, reviews or local boards, and goes to No board otherwise.
 func (s *Service) releaseOf(repo repository.Repository) Release {
 	active, archived := s.counts(repo.ID)
-	return Release{RepositoryID: repo.ID, Remove: !repo.Cloned() && active+archived == 0}
+	return Release{RepositoryID: repo.ID, Remove: !repo.Cloned() && active+archived == 0 && s.localBoards(repo.ID) == 0}
 }
 
 // kindOf is the ReleaseKind of r.
@@ -1102,7 +1141,7 @@ func newCardStatus(id string, st structure) string {
 // no status does.
 func newCardByDefault(statuses []Option) string {
 	for _, o := range statuses {
-		if slices.Contains(newCardNames, fold(strings.TrimSpace(o.Name))) {
+		if slices.Contains(newCardNames, Fold(strings.TrimSpace(o.Name))) {
 			return o.ID
 		}
 	}
@@ -1112,7 +1151,7 @@ func newCardByDefault(statuses []Option) string {
 // finalByDefault reports whether a status of this name is final unless the user
 // says otherwise.
 func finalByDefault(name string) bool {
-	return slices.Contains(finalNames, fold(strings.TrimSpace(name)))
+	return slices.Contains(finalNames, Fold(strings.TrimSpace(name)))
 }
 
 // locatorOf is where b lives on GitHub.

@@ -44,6 +44,18 @@ describe("useDiscussionContext", () => {
     });
   });
 
+  it("doesn't read the cards of a local board again", async () => {
+    const { result } = renderHook(() =>
+      useDiscussionContext("board-1", "", [makeBoardCard({ readAt: STALE })], { kind: "local" }),
+    );
+
+    expect(result.current.refreshing).toBe(false);
+    await waitFor(() => {
+      expect(api.discussionContext).toHaveBeenCalledOnce();
+    });
+    expect(api.refreshCard).not.toHaveBeenCalled();
+  });
+
   it("gives the reason a card could not be read again, without its final period", async () => {
     vi.mocked(api.refreshCard).mockRejectedValueOnce(new Error("GitHub rate limit reached."));
 

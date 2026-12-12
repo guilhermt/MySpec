@@ -58,6 +58,7 @@ type Deps struct {
 	NewID         func() string    // defaults to uuid.NewString
 	OnChange      func()           // after any change; may be nil
 	OnPathChanged func(id string)  // after a path changed, before OnChange; may be nil
+	OnRemove      func(id string)  // after a repository is removed, before OnChange; may be nil
 	ScanRoot      string           // the folder the scan starts at, the home folder when empty
 }
 
@@ -75,6 +76,7 @@ type Service struct {
 	newID         func() string
 	onChange      func()
 	onPathChanged func(id string)
+	onRemove      func(id string)
 	scanRoot      string
 
 	mu          sync.Mutex
@@ -128,6 +130,7 @@ func New(deps Deps) *Service {
 		newID:         newID,
 		onChange:      deps.OnChange,
 		onPathChanged: deps.OnPathChanged,
+		onRemove:      deps.OnRemove,
 		scanRoot:      scanRoot,
 		missing:       map[string]bool{},
 		cloning:       map[string]bool{},
@@ -573,6 +576,9 @@ func (s *Service) Remove(ctx context.Context, id string) error {
 		s.log.Warn("repository filter not cleared", "repository", repo.FullName(), "error", filterErr)
 	}
 	s.log.Info("repository removed", "repository", repo.FullName())
+	if s.onRemove != nil {
+		s.onRemove(repo.ID)
+	}
 	s.changed()
 	return nil
 }

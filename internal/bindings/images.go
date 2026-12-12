@@ -4,11 +4,13 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/guilhermt/myspec/internal/cardimages"
 	"github.com/guilhermt/myspec/internal/images"
+	"github.com/guilhermt/myspec/internal/localboard"
 )
 
 // ImagesRoute is where the webview loads an image stored with an item:
@@ -75,13 +77,28 @@ func uploadsOf(encoded []string) ([][]byte, error) {
 // creationUploads are the images a creation starts with, in the order they
 // reach the agent: the ones read from the cards, from the cache, then the ones
 // the user attached. A card image the cache no longer has is left out.
-func creationUploads(cards *cardimages.Service, log *slog.Logger, cardImages []CardImage, attached []string) ([]images.Upload, error) {
+func creationUploads(
+	cards *cardimages.Service, localBoards *localboard.Service, log *slog.Logger, cardImages []CardImage, attached []string,
+) ([]images.Upload, error) {
 	user, err := uploadsOf(attached)
 	if err != nil {
 		return nil, err
 	}
 	uploads := make([]images.Upload, 0, len(cardImages)+len(user))
+	seen := map[string]bool{}
 	for _, ci := range cardImages {
+		if rest, local := strings.CutPrefix(ci.ID, localImagePrefix); local {
+			// Two cards can have the same epic, and its images go once.
+			if seen[ci.ID] {
+				continue
+			}
+			seen[ci.ID] = true
+			upload, ok := localUpload(localBoards, log, ci, rest)
+			if ok {
+				uploads = append(uploads, upload)
+			}
+			continue
+		}
 		data, _, err := cards.Data(ci.ID)
 		if err != nil {
 			log.Warn("card image left out", "image", ci.ID, "error", err)
@@ -100,6 +117,45 @@ func creationUploads(cards *cardimages.Service, log *slog.Logger, cardImages []C
 		uploads = append(uploads, images.Upload{Image: images.Image{Origin: images.OriginUser}, Data: data})
 	}
 	return uploads, nil
+}
+
+// localImagePrefix starts the id of an image of the body of a card of a local
+// board: local:<board id>/<file>.
+const localImagePrefix = "local:"
+
+// localUpload is the upload of an image of a card of a local board, which keeps
+// the name it has on the board so that the body of the card stays valid in the
+// folder of the item. An image the board no longer has is left out.
+func localUpload(localBoards *localboard.Service, log *slog.Logger, ci CardImage, rest string) (images.Upload, bool) {
+	boardID, file, found := strings.Cut(rest, "/")
+	if !found || localBoards == nil {
+		log.Warn("card image left out", "image", ci.ID, "error", "not an image of a local board")
+		return images.Upload{}, false
+	}
+	if !localBoards.Has(boardID) {
+		log.Warn("card image left out", "image", ci.ID, "error", "no local board "+boardID)
+		return images.Upload{}, false
+	}
+	data, err := localBoards.ImageData(boardID, file)
+	if err != nil {
+		log.Warn("card image left out", "image", ci.ID, "error", err)
+		return images.Upload{}, false
+	}
+	origin := images.OriginCard
+	if ci.Origin == string(images.OriginEpic) {
+		origin = images.OriginEpic
+	}
+	return images.Upload{
+		Image: images.Image{
+			ID:       strings.TrimSuffix(file, filepath.Ext(file)),
+			Origin:   origin,
+			Issue:    "#" + strconv.Itoa(ci.Number),
+			Alt:      ci.Alt,
+			Position: ci.Position,
+			Count:    ci.Count,
+		},
+		Data: data,
+	}, true
 }
 
 // fromCardImages converts what reading the images of cards gave.

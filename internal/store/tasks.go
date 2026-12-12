@@ -24,7 +24,7 @@ const taskColumns = `id, repository_id, name, initial_context, initial_images, s
 const taskSelect = `SELECT tasks.id, tasks.repository_id, tasks.name, tasks.initial_context, tasks.initial_images, tasks.stage,
 	tasks.revisiting, tasks.artifacts_dir, tasks.artifact_version, tasks.archived_at, tasks.created_at,
 	tasks.updated_at, tasks.models, tasks.review_modes, tasks.mode, tasks.paused_at,
-	c.board_id, c.owner, c.name, c.number, c.title, c.body, c.url, c.status, c.state, c.epic, c.read_at
+	c.board_id, c.owner, c.name, c.number, c.title, c.body, c.url, c.status, c.state, c.epic, c.read_at, c.local
 	FROM tasks LEFT JOIN task_cards c ON c.task_id = tasks.id`
 
 // ListActive returns the tasks that were not archived, in creation order.
@@ -86,8 +86,8 @@ func (r *TasksRepo) Insert(ctx context.Context, t task.Task) error {
 	const stmt = `INSERT INTO tasks (` + taskColumns + `)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	const insertCard = `INSERT INTO task_cards
-		(task_id, board_id, owner, name, number, title, body, url, status, state, epic, read_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		(task_id, board_id, owner, name, number, title, body, url, status, state, epic, read_at, local)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	encodedModels, err := encodeModels(t.Models)
 	if err != nil {
@@ -133,7 +133,7 @@ func (r *TasksRepo) Insert(ctx context.Context, t task.Task) error {
 	if c := t.Card; c != nil {
 		_, err = tx.ExecContext(ctx, insertCard,
 			t.ID, c.BoardID, c.Owner, c.Name, c.Number, c.Title, c.Body, c.URL, c.Status, string(c.State),
-			encodedEpic, formatTime(c.ReadAt))
+			encodedEpic, formatTime(c.ReadAt), c.Local)
 		if err != nil {
 			return fmt.Errorf("insert card of task %s: %w", t.Name, err)
 		}
@@ -216,7 +216,7 @@ func (r *TasksRepo) UpdateReviewModes(ctx context.Context, id string, m task.Rev
 // UpdateCard rewrites what the last reading of the board saw of the card of a
 // task.
 func (r *TasksRepo) UpdateCard(ctx context.Context, taskID string, c task.Card) error {
-	const stmt = `UPDATE task_cards SET title = ?, body = ?, url = ?, status = ?, state = ?, epic = ?, read_at = ?
+	const stmt = `UPDATE task_cards SET title = ?, body = ?, url = ?, status = ?, state = ?, epic = ?, read_at = ?, local = ?
 		WHERE task_id = ?`
 
 	encodedEpic, err := encodeEpic(c.Epic)
@@ -224,7 +224,7 @@ func (r *TasksRepo) UpdateCard(ctx context.Context, taskID string, c task.Card) 
 		return fmt.Errorf("update card of task %s: %w", taskID, err)
 	}
 	_, err = r.db.ExecContext(ctx, stmt,
-		c.Title, c.Body, c.URL, c.Status, string(c.State), encodedEpic, formatTime(c.ReadAt), taskID)
+		c.Title, c.Body, c.URL, c.Status, string(c.State), encodedEpic, formatTime(c.ReadAt), c.Local, taskID)
 	if err != nil {
 		return fmt.Errorf("update card of task %s: %w", taskID, err)
 	}
@@ -259,7 +259,7 @@ func scanTask(row scanner) (task.Task, error) {
 		&t.ArtifactsDir, &t.ArtifactVersion, &archivedAt, &createdAt, &updatedAt, &encodedModels,
 		&encodedReviewModes, &mode, &pausedAt,
 		&card.boardID, &card.owner, &card.name, &card.number, &card.title, &card.body, &card.url,
-		&card.status, &card.state, &card.epic, &card.readAt)
+		&card.status, &card.state, &card.epic, &card.readAt, &card.local)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return task.Task{}, err
@@ -304,6 +304,7 @@ func scanTask(row scanner) (task.Task, error) {
 type cardColumns struct {
 	boardID, owner, name, title, body, url, status, state, epic, readAt sql.NullString
 	number                                                              sql.NullInt64
+	local                                                               sql.NullBool
 }
 
 // read is the card the columns hold; nil when the task has none. subject names
@@ -332,6 +333,7 @@ func (c cardColumns) read(subject string) (*task.Card, error) {
 		State:   task.IssueState(c.state.String),
 		Epic:    epic,
 		ReadAt:  readAt,
+		Local:   c.local.Bool,
 	}, nil
 }
 

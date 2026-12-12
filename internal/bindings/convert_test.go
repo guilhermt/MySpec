@@ -2464,7 +2464,7 @@ func TestFromBoardsCarriesTheCardWithItsRelationsAndTasks(t *testing.T) {
 	)
 
 	want := bindings.Board{
-		ID: "board-1", Owner: "acme", OwnerType: "organization", Number: 3, Title: "Roadmap",
+		ID: "board-1", Kind: "github", Owner: "acme", OwnerType: "organization", Number: 3, Title: "Roadmap",
 		URL:       "https://github.com/orgs/acme/projects/3",
 		HasStatus: true,
 		Statuses: []bindings.BoardStatus{
@@ -2565,7 +2565,7 @@ func TestFromBoardsNeverHandsTheFrontendNull(t *testing.T) {
 	)
 
 	want := []bindings.Board{{
-		ID: "board-1", Owner: "acme", OwnerType: "organization", Number: 3, Title: "Roadmap",
+		ID: "board-1", Kind: "github", Owner: "acme", OwnerType: "organization", Number: 3, Title: "Roadmap",
 		URL:           "https://github.com/orgs/acme/projects/3",
 		Statuses:      []bindings.BoardStatus{},
 		RepositoryIDs: []string{},
@@ -2604,16 +2604,17 @@ func TestFromRepositoriesCarriesTheBoardAndTheCloneOfARepositoryWithoutOne(t *te
 		func(string) (int, int) { return 0, 0 },
 		func(string) (int, int) { return 0, 0 },
 		func(id string) (bool, string) { return id == "r-1", map[string]string{"r-1": "exit status 1"}[id] },
+		nil,
 	)
 
 	want := []bindings.Repository{
 		{
 			ID: "r-1", Owner: "acme", Name: "web", FullName: "acme/web",
-			BoardID: "board-1", Cloning: true, CloneError: "exit status 1",
+			BoardID: "board-1", Cloning: true, CloneError: "exit status 1", LocalBoardIDs: []string{},
 		},
 		{
 			ID: "r-2", Owner: "acme", Name: "api", FullName: "acme/api", Path: "/src/api",
-			Missing: true, Cloned: true,
+			Missing: true, Cloned: true, LocalBoardIDs: []string{},
 		},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
@@ -3456,7 +3457,7 @@ func convertDiscussion(
 		return board.Stored{Reading: reading, ReadAt: readAt}
 	}
 	return bindings.FromDiscussions(
-		[]discussionflow.State{state}, situations, boards, stored, discussionRepos, discussionMissing,
+		[]discussionflow.State{state}, situations, boards, stored, discussionRepos, discussionMissing, bindings.LocalDiscussions{},
 	)[0]
 }
 
@@ -3697,7 +3698,7 @@ func TestFromDiscussionsCarriesTheBoardTheModuleAndTheSituations(t *testing.T) {
 	got := convertDiscussion(state, discussionReading(), true, situations)
 
 	want := bindings.DiscussionSummary{
-		ID: "discussion-1", BoardID: "board-1", Board: "Roadmap",
+		ID: "discussion-1", BoardID: "board-1", Board: "Roadmap", BoardKind: "github",
 		Title: "The invoices of the quarter", Text: "What to do with them.",
 		Status: "deciding",
 		Cards: []bindings.DiscussionCard{{
@@ -3752,7 +3753,7 @@ func TestFromDiscussionsLeavesADiscussionOfABoardThatIsGoneWithWhatItRecorded(t 
 	if ref := got.Drafts[0].Dependencies[0].DraftRef; ref.Title != "" || ref.URL != "" {
 		t.Errorf("dependency = %+v, want only the reference without the reading", ref)
 	}
-	if empty := bindings.FromDiscussions(nil, nil, nil, nil, nil, nil); empty == nil {
+	if empty := bindings.FromDiscussions(nil, nil, nil, nil, nil, nil, bindings.LocalDiscussions{}); empty == nil {
 		t.Error("FromDiscussions(nil) = nil, want an empty slice")
 	}
 }
@@ -3775,7 +3776,7 @@ func TestFromArchivedDiscussionsCountsWhatWasPublishedAndTheRepositoriesItTouche
 		return stored
 	}
 
-	got := bindings.FromArchivedDiscussions([]discussion.Discussion{archived}, drafts, discussionRepos)
+	got := bindings.FromArchivedDiscussions([]discussion.Discussion{archived}, drafts, discussionRepos, bindings.LocalDiscussions{})
 
 	if len(got) != 1 {
 		t.Fatalf("FromArchivedDiscussions() = %+v, want one discussion", got)
@@ -3806,12 +3807,12 @@ func TestFromArchivedDiscussionsCountsWhatWasPublishedAndTheRepositoriesItTouche
 		t.Errorf("current = %+v, want nil in the history", got[0].Drafts[0].Current)
 	}
 	empty := bindings.FromArchivedDiscussions(
-		[]discussion.Discussion{{ID: "discussion-2"}}, func(string) []discussion.Draft { return nil }, nil,
+		[]discussion.Discussion{{ID: "discussion-2"}}, func(string) []discussion.Draft { return nil }, nil, bindings.LocalDiscussions{},
 	)
 	if empty[0].Cards == nil || empty[0].Drafts == nil || empty[0].RepositoryIDs == nil {
 		t.Errorf("archived = %+v, want every list allocated", empty[0])
 	}
-	if none := bindings.FromArchivedDiscussions(nil, nil, nil); none == nil {
+	if none := bindings.FromArchivedDiscussions(nil, nil, nil, bindings.LocalDiscussions{}); none == nil {
 		t.Error("FromArchivedDiscussions(nil) = nil, want an empty slice")
 	}
 }
@@ -3835,7 +3836,7 @@ func TestFromArchivedDiscussionsKeepsTheRepositoriesOfADiscussionOfABoardThatIsG
 		released[i].BoardID = ""
 	}
 
-	got := bindings.FromArchivedDiscussions([]discussion.Discussion{archived}, drafts, released)
+	got := bindings.FromArchivedDiscussions([]discussion.Discussion{archived}, drafts, released, bindings.LocalDiscussions{})
 
 	if diff := cmp.Diff([]string{"r-web", "r-api"}, got[0].RepositoryIDs); diff != "" {
 		t.Errorf("repositoryIds (-want +got):\n%s", diff)

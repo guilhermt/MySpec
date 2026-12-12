@@ -129,6 +129,23 @@ func TestSave(t *testing.T) {
 	}
 }
 
+func TestSaveKeepsTheIDItComesWith(t *testing.T) {
+	t.Parallel()
+
+	const id = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+	dir := t.TempDir()
+	saved, err := images.Save(dir, []images.Upload{{Image: images.Image{ID: id, Origin: images.OriginCard}, Data: pngBytes}})
+	if err != nil {
+		t.Fatalf("Save() = %v, want nil", err)
+	}
+	if len(saved) != 1 || saved[0].ID != id {
+		t.Fatalf("Save() = %v, want one image with the id %s", saved, id)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "images", id+".png")); err != nil {
+		t.Errorf("Stat(images/%s.png) = %v, want the file", id, err)
+	}
+}
+
 func TestSaveRemovesWhatItWroteWhenOneFails(t *testing.T) {
 	t.Parallel()
 

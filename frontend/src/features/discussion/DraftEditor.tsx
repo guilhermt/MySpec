@@ -17,7 +17,7 @@ import { Textarea } from "@/components/system/Textarea";
 import { DraftImageStrip } from "@/features/discussion/DraftImageStrip";
 import { dependencyLabel, refValue } from "@/features/discussion/discussion-status";
 import { altOf, imageReference, removeImage } from "@/features/discussion/draft-images";
-import { dependencyViews } from "@/features/discussion/drafts-card";
+import { dependencyViews, isLocalDiscussion } from "@/features/discussion/drafts-card";
 import { type DraftField, useDraftText } from "@/features/discussion/useDraftText";
 import { DropHint } from "@/features/images/DropHint";
 import { pasteImages } from "@/features/images/pasteImages";
@@ -102,6 +102,7 @@ const META = "text-(length:--text-meta) leading-(--leading-meta)";
 function epicChoices(
   discussion: DiscussionSummary,
   draft: Draft,
+  local: boolean,
   openIssue: () => void,
 ): { options: SelectOption[]; groups: { label: string; options: SelectOption[] }[] } {
   const options: SelectOption[] = [{ value: "", label: "No epic" }];
@@ -122,12 +123,12 @@ function epicChoices(
     options,
     groups: [
       {
-        label: "On GitHub",
+        label: local ? "On the board" : "On GitHub",
         // Not a choice: its value is only the key of the item, and Enter or a click opens the field.
         options: [
           {
-            value: "existing-issue",
-            label: "Existing issue…",
+            value: local ? "existing-card" : "existing-issue",
+            label: local ? "Existing card…" : "Existing issue…",
             action: { label: "Open", onAction: openIssue, closes: true },
           },
         ],
@@ -146,6 +147,7 @@ export function DraftEditor({ discussion, draft, onDone }: DraftEditorProps) {
   const kind = asDraftKind(draft.kind);
   const isEpic = kind === "epic";
   const isUpdate = kind === "update";
+  const local = isLocalDiscussion(discussion);
   const locked = discussion.publishing;
   const lock = locked ? { disabled: true, disabledReason: RUNNING } : {};
   const board = useBoard(discussion.boardId);
@@ -213,7 +215,7 @@ export function DraftEditor({ discussion, draft, onDone }: DraftEditorProps) {
     const pasted = bodyNow.current;
     const start = field?.selectionStart ?? pasted.length;
     const end = field?.selectionEnd ?? start;
-    const read = await readAttachments(files, MAX_CARD_IMAGE_BYTES);
+    const read = await readAttachments(files, local ? undefined : MAX_CARD_IMAGE_BYTES);
     const refusals: string[] = [];
     const refs: string[] = [];
     for (const attachment of read.attachments) {
@@ -270,7 +272,7 @@ export function DraftEditor({ discussion, draft, onDone }: DraftEditorProps) {
     { value: "", label: "No module" },
     ...(discussion.moduleOptions ?? []).map((name) => ({ value: name, label: name })),
   ];
-  const epics = epicChoices(discussion, draft, () => setIssue(""));
+  const epics = epicChoices(discussion, draft, local, () => setIssue(""));
   const epicValue = draft.epic === null ? "" : refValue(draft.epic);
 
   const dependencies = (draft.dependencies ?? []).filter((each) => each.dropped === "");
@@ -286,7 +288,7 @@ export function DraftEditor({ discussion, draft, onDone }: DraftEditorProps) {
     )
     .map((each) => ({ value: each.id, label: draftTitle(each), sub: each.repository }));
   const cardOptions: DependencyOption[] = (board?.cards ?? []).map((card) => ({
-    value: `${card.repository}#${card.number}`,
+    value: local ? `#${card.number}` : `${card.repository}#${card.number}`,
     label: `#${card.number} ${card.title}`,
     sub: "",
   }));
@@ -397,7 +399,7 @@ export function DraftEditor({ discussion, draft, onDone }: DraftEditorProps) {
         )}
         <DraftImageStrip
           discussionId={discussion.id}
-          issue={isUpdate && draft.card !== null ? draft.card.key : null}
+          issue={!local && isUpdate && draft.card !== null ? draft.card.key : null}
           text={body.value}
           {...(locked
             ? {}
@@ -452,10 +454,13 @@ export function DraftEditor({ discussion, draft, onDone }: DraftEditorProps) {
         )}
       </div>
       {issue !== null && !isEpic && (
-        <Field label="Existing issue" {...(issueRefusal !== null ? { error: issueRefusal } : {})}>
+        <Field
+          label={local ? "Existing card" : "Existing issue"}
+          {...(issueRefusal !== null ? { error: issueRefusal } : {})}
+        >
           <Input
             autoFocus
-            placeholder="owner/name#N"
+            placeholder={local ? "#N" : "owner/name#N"}
             value={issue}
             onChange={(event) => {
               setIssue(event.target.value);
@@ -483,7 +488,9 @@ export function DraftEditor({ discussion, draft, onDone }: DraftEditorProps) {
                   kind="action"
                   size="sm"
                   disabled={locked}
-                  {...(dependency.linked ? { own: true, defaultNote: "on GitHub" } : {})}
+                  {...(dependency.linked
+                    ? { own: true, defaultNote: local ? "on the board" : "on GitHub" }
+                    : {})}
                   {...(!dependency.linked && !locked
                     ? {
                         onRemove: () =>
@@ -516,6 +523,7 @@ export function DraftEditor({ discussion, draft, onDone }: DraftEditorProps) {
                   cards={cardOptions}
                   onToggle={toggle}
                   onClose={closePicker}
+                  local={local}
                 />
               </PlacedPicker>
             )}

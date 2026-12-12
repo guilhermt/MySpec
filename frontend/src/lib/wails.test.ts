@@ -5,6 +5,7 @@ import {
   asAppKind,
   asBlockReason,
   asBoardFailureReason,
+  asBoardKind,
   asCardAction,
   asCatalogFailure,
   asCloseOutcome,
@@ -359,9 +360,14 @@ describe("narrowing", () => {
       "other_board",
       "has_task",
       "closed",
+      "done",
+      "epic",
     ]) {
       expect(asCardAction(action)).toBe(action);
     }
+    expect(asBoardKind("local")).toBe("local");
+    expect(asBoardKind("github")).toBe("github");
+    expect(asBoardKind("")).toBe("github");
     for (const reason of [
       "gh_missing",
       "gh_unauthenticated",

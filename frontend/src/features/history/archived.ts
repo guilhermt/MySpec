@@ -1,5 +1,10 @@
 import type { MarkerView } from "@/features/chat/markers";
-import { epicGroups, kindLabel, looseDrafts } from "@/features/discussion/discussion-status";
+import {
+  epicGroups,
+  kindLabel,
+  looseDrafts,
+  outcomeLabel,
+} from "@/features/discussion/discussion-status";
 import { verdictLabel } from "@/features/reviews/review-status";
 import { draftTitle, publishedOutcome } from "@/lib/drafts";
 import { findingViewsOf } from "@/lib/findings";
@@ -17,7 +22,7 @@ import type {
   ReviewPass,
   StepReport,
 } from "@/lib/wails";
-import { asDraftKind, asDraftOutcome } from "@/lib/wails";
+import { asBoardKind, asDraftKind } from "@/lib/wails";
 import { clockOrDateAt } from "@/lib/when";
 
 /** stepsOf are the steps of an archived task; the Go sends none as null. */
@@ -87,12 +92,13 @@ export function archivedTaskFacts(task: ArchivedTask, now: number): ArchivedFact
   if (card === null) {
     facts.push({ label: "Repository", value: task.repository });
   } else {
-    const ref = shortRef(`${card.repository}#${card.number}`);
+    // A card of a local board has no page on GitHub: it is named by its number, not linked.
+    const ref = card.local ? `#${card.number}` : shortRef(`${card.repository}#${card.number}`);
     const status = card.status === "" ? "" : ` · ${card.status}`;
     facts.push({
       label: "Repository",
       value: `${task.repository} · card ${ref}${status}`,
-      links: [githubLink(ref, card.url)],
+      ...(card.local ? {} : { links: [githubLink(ref, card.url)] }),
     });
   }
   if (pr !== null) {
@@ -171,12 +177,17 @@ export function reportMarker(report: StepReport | ArchivedPRReport, name: string
 }
 
 /**
- * deleteTaskStays is what the deletion of an archived task leaves on GitHub: the pull request and the
+ * deleteTaskStays is what the deletion of an archived task leaves: the pull request on GitHub and the
  * card, whichever the task has.
  */
 export function deleteTaskStays(task: ArchivedTask): string {
-  const card = task.card === null ? null : shortRef(`${task.card.repository}#${task.card.number}`);
   const pr = task.pr === null ? null : `PR #${task.pr.number}`;
+  if (task.card?.local === true) {
+    // A card of a local board stays on its board, which is not GitHub.
+    const card = `The card #${task.card.number} stays on its board.`;
+    return pr === null ? card : `Nothing changes on GitHub: ${pr} stays. ${card}`;
+  }
+  const card = task.card === null ? null : shortRef(`${task.card.repository}#${task.card.number}`);
   if (pr !== null && card !== null) {
     return `Nothing changes on GitHub: ${pr} and the card ${card} stay.`;
   }
@@ -259,7 +270,7 @@ export function archivedReviewFacts(review: ArchivedReview, now: number): Archiv
     facts.push({
       label: "Card",
       value: `${cardRef} · ${card.title}`,
-      links: [githubLink(cardRef, card.url)],
+      ...(card.url === "" ? {} : { links: [githubLink(cardRef, card.url)] }),
     });
   }
   facts.push({ label: "Started", value: archivedDate(review.createdAt, now) });
@@ -350,7 +361,7 @@ export function outFindings(pass: ReviewPass, mode: string): OutFinding[] {
  * publishedSentence is what became of the drafts of a discussion: "4 of 5 drafts: 3 created, 1
  * updated" (only the parts that exist), "None of 5 drafts"; "" when it had no draft.
  */
-export function publishedSentence(drafts: readonly Draft[]): string {
+export function publishedSentence(drafts: readonly Draft[], local = false): string {
   if (drafts.length === 0) {
     return "";
   }
@@ -359,7 +370,7 @@ export function publishedSentence(drafts: readonly Draft[]): string {
   if (published === 0) {
     return `None of ${total}`;
   }
-  const outcome = publishedOutcome(drafts);
+  const outcome = publishedOutcome(drafts, local);
   return `${published} of ${total}${outcome === "" ? "" : `: ${outcome}`}`;
 }
 
@@ -379,17 +390,24 @@ export function archivedDiscussionFacts(
   now: number,
 ): ArchivedFact[] {
   const drafts = discussion.drafts ?? [];
+  const local = asBoardKind(discussion.boardKind) === "local";
   const cards = (discussion.cards ?? []).map((card) =>
-    githubLink(shortRef(`${card.repository}#${card.number}`), card.url),
+    githubLink(local ? `#${card.number}` : shortRef(`${card.repository}#${card.number}`), card.url),
   );
+  // The cards of a local board have no page to open: they are named, not linked.
   const board: ArchivedFact =
     cards.length === 0
       ? { label: "Board", value: discussion.board }
-      : {
-          label: "Board",
-          value: `${discussion.board} · from ${listed(cards.map((card) => card.text))}`,
-          links: cards,
-        };
+      : local
+        ? {
+            label: "Board",
+            value: `${discussion.board} · from ${listed(cards.map((card) => card.text))}`,
+          }
+        : {
+            label: "Board",
+            value: `${discussion.board} · from ${listed(cards.map((card) => card.text))}`,
+            links: cards,
+          };
   const facts: ArchivedFact[] = [
     board,
     { label: "Started", value: archivedDate(discussion.createdAt, now) },
@@ -397,9 +415,9 @@ export function archivedDiscussionFacts(
   const archived = archivedDate(discussion.archivedAt, now);
   const rounds = roundsSentence(drafts);
   facts.push({ label: "Archived", value: rounds === "" ? archived : `${archived} · ${rounds}` });
-  const published = publishedSentence(drafts);
+  const published = publishedSentence(drafts, local);
   if (published !== "") {
-    facts.push({ label: "Published", value: published });
+    facts.push({ label: local ? "Added" : "Published", value: published });
   }
   return facts;
 }
@@ -415,15 +433,19 @@ export interface PublishedRow {
   indented: boolean;
   outcome:
     | { kind: "link"; text: string; href: string; tooltip: string }
+    | { kind: "card"; text: string; boardId: string; key: string; tooltip: string }
     | { kind: "text"; text: string };
 }
 
 // outcomeOf is what became of a draft: the issue it made or changed, or why nothing went. A draft
 // approved that never reached GitHub, with or without the error of the write, failed to publish.
-function outcomeOf(draft: Draft): PublishedRow["outcome"] {
+function outcomeOf(draft: Draft, board: { id: string; local: boolean }): PublishedRow["outcome"] {
+  if (board.local) {
+    return localOutcomeOf(draft, board.id);
+  }
   if (draft.published) {
     const ref = shortRef(`${draft.repository}#${draft.number}`);
-    const done = asDraftOutcome(draft.outcome) === "updated" ? "Updated" : "Created";
+    const done = outcomeLabel(draft);
     return {
       kind: "link",
       text: `${done} ${ref}`,
@@ -443,12 +465,39 @@ function outcomeOf(draft: Draft): PublishedRow["outcome"] {
   };
 }
 
+// localOutcomeOf is what became of a draft of a discussion on a local board: the card it added or updated, which
+// opens on its board, or why nothing was added.
+function localOutcomeOf(draft: Draft, boardId: string): PublishedRow["outcome"] {
+  if (draft.published) {
+    const ref = `#${draft.number}`;
+    const done = outcomeLabel(draft, true);
+    return {
+      kind: "card",
+      text: `${done} ${ref}`,
+      boardId,
+      key: `${boardId}#${draft.number}`,
+      tooltip: `Open ${ref} on the board`,
+    };
+  }
+  if (draft.decision === "discarded") {
+    return { kind: "text", text: "Not added · discarded" };
+  }
+  return {
+    kind: "text",
+    text:
+      draft.decision === "" && draft.publishError === ""
+        ? "Not added · not decided"
+        : "Not added · failed",
+  };
+}
+
 /**
  * publishedRows are the drafts of an archived discussion in the order of their position, the cards of
  * an epic right after it, indented.
  */
 export function publishedRows(discussion: ArchivedDiscussion): PublishedRow[] {
   const drafts = discussion.drafts ?? [];
+  const board = { id: discussion.boardId, local: asBoardKind(discussion.boardKind) === "local" };
   const row = (draft: Draft, indented: boolean): PublishedRow => {
     const kind = asDraftKind(draft.kind);
     return {
@@ -457,7 +506,7 @@ export function publishedRows(discussion: ArchivedDiscussion): PublishedRow[] {
       label: kindLabel(draft),
       title: draftTitle(draft),
       indented,
-      outcome: outcomeOf(draft),
+      outcome: outcomeOf(draft, board),
     };
   };
   const groups = epicGroups(drafts).map((group) => ({

@@ -20,7 +20,7 @@ type DiscussionsRepo struct{ db *sql.DB }
 
 // discussionColumns is the column list every discussion query selects, in scan
 // order.
-const discussionColumns = `id, board_id, board_title, title, text, mode, initial_context, initial_images, artifacts_dir,
+const discussionColumns = `id, board_id, board_kind, board_title, title, text, mode, initial_context, initial_images, artifacts_dir,
 	drafts_read, drafts_revision, drafts_corrected, archived_at, created_at, updated_at`
 
 // discussionCardColumns is the column list every card query selects, in scan
@@ -81,6 +81,11 @@ func (r *DiscussionsRepo) listDiscussions(ctx context.Context, query string) ([]
 		if list[i].Cards, err = r.cards(ctx, list[i].ID); err != nil {
 			return nil, err
 		}
+		if list[i].Local() {
+			for c := range list[i].Cards {
+				list[i].Cards[c].Board = list[i].BoardID
+			}
+		}
 	}
 	return list, nil
 }
@@ -118,8 +123,11 @@ func (r *DiscussionsRepo) cards(ctx context.Context, discussionID string) ([]dis
 // Insert stores a new discussion with the cards it started from.
 func (r *DiscussionsRepo) Insert(ctx context.Context, d discussion.Discussion) error {
 	const stmt = `INSERT INTO discussions (` + discussionColumns + `)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
+	if d.BoardKind == "" {
+		d.BoardKind = discussion.BoardGitHub
+	}
 	encodedImages, err := encodeImages(d.InitialImages)
 	if err != nil {
 		return fmt.Errorf("insert discussion %s: %w", d.ID, err)
@@ -130,7 +138,7 @@ func (r *DiscussionsRepo) Insert(ctx context.Context, d discussion.Discussion) e
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	_, err = tx.ExecContext(ctx, stmt, d.ID, d.BoardID, d.BoardTitle, d.Title, d.Text,
+	_, err = tx.ExecContext(ctx, stmt, d.ID, d.BoardID, string(d.BoardKind), d.BoardTitle, d.Title, d.Text,
 		string(d.Mode), d.InitialContext, encodedImages, d.ArtifactsDir, d.DraftsRead, d.DraftsRevision,
 		d.DraftsCorrected, nullTime(d.ArchivedAt), formatTime(d.CreatedAt), formatTime(d.UpdatedAt))
 	if err != nil {
@@ -401,14 +409,15 @@ func scanDiscussion(row scanner) (discussion.Discussion, error) {
 		archivedAt           sql.NullString
 		createdAt, updatedAt string
 		encodedImages        string
-		mode                 string
+		mode, boardKind      string
 	)
-	err := row.Scan(&d.ID, &d.BoardID, &d.BoardTitle, &d.Title, &d.Text, &mode, &d.InitialContext, &encodedImages,
+	err := row.Scan(&d.ID, &d.BoardID, &boardKind, &d.BoardTitle, &d.Title, &d.Text, &mode, &d.InitialContext, &encodedImages,
 		&d.ArtifactsDir, &d.DraftsRead, &d.DraftsRevision, &d.DraftsCorrected, &archivedAt, &createdAt, &updatedAt)
 	if err != nil {
 		return discussion.Discussion{}, fmt.Errorf("scan discussion: %w", err)
 	}
 
+	d.BoardKind = discussion.BoardKind(boardKind)
 	subject := "discussion " + d.ID
 	if d.Mode, err = discussion.ParseMode(mode); err != nil {
 		return discussion.Discussion{}, fmt.Errorf("read %s: %w", subject, err)

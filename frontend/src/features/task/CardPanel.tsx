@@ -5,7 +5,7 @@ import { LiveRegion } from "@/components/system/LiveRegion";
 import { NoticeStrip } from "@/components/system/NoticeStrip";
 import { RelationList } from "@/components/system/RelationList";
 import { Markdown } from "@/features/chat/Markdown";
-import { cardViewOf, noticeOf } from "@/features/task/card-panel";
+import { cardReference, cardViewOf, noticeOf } from "@/features/task/card-panel";
 import type { TaskSummary } from "@/lib/wails";
 import { openExternal } from "@/store/actions";
 import { useAppStore, useBoard, useBoardCard } from "@/store/app-store";
@@ -34,7 +34,7 @@ export function CardPanel({ task }: CardPanelProps) {
   if (task.card === null) {
     return null;
   }
-  const notice = noticeOf(reading);
+  const notice = noticeOf(reading, task.card.local);
   const card = cardViewOf(task.card, reading.card, boardCards);
 
   return (
@@ -45,19 +45,21 @@ export function CardPanel({ task }: CardPanelProps) {
         </LiveRegion>
         <div className="flex flex-col gap-(--space-1)">
           <div className="flex min-w-0 flex-wrap items-center gap-x-(--space-2)">
-            <span className="font-mono text-ink-2">{`${card.repository}#${card.number}`}</span>
+            <span className="font-mono text-ink-2">{cardReference(card)}</span>
             {card.status !== "" && <span className="text-ink-3">{card.status}</span>}
-            <Link
-              href={card.url}
-              external
-              onClick={(event) => {
-                event.preventDefault();
-                void openExternal(card.url);
-              }}
-              className="ml-auto"
-            >
-              Open on GitHub
-            </Link>
+            {!card.local && (
+              <Link
+                href={card.url}
+                external
+                onClick={(event) => {
+                  event.preventDefault();
+                  void openExternal(card.url);
+                }}
+                className="ml-auto"
+              >
+                Open on GitHub
+              </Link>
+            )}
           </div>
           <h3 className="text-(length:--text-ui) leading-(--leading-ui) font-semibold text-ink-1">
             {card.title}
@@ -67,7 +69,11 @@ export function CardPanel({ task }: CardPanelProps) {
           <div className="select-text">
             <Markdown
               className="ui-headings"
-              images={{ kind: "card", issue: `${card.repository}#${card.number}` }}
+              images={
+                card.local
+                  ? { kind: "local-card", boardId: task.card.boardId }
+                  : { kind: "card", issue: `${card.repository}#${card.number}` }
+              }
             >
               {card.body}
             </Markdown>

@@ -3,7 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BoardsPage } from "@/features/boards/BoardsPage";
 import { api, type State } from "@/lib/wails";
 import { renderWithStore } from "@/test/render";
-import { makeBoard, makeBoardRemoval, makeRepository, makeState } from "@/test/wails-mock";
+import {
+  makeBoard,
+  makeBoardCard,
+  makeBoardRemoval,
+  makeLocalBoard,
+  makeRepository,
+  makeState,
+} from "@/test/wails-mock";
 
 function page(state: State = makeState({ boards: [makeBoard()] })) {
   return renderWithStore(<BoardsPage />, { state });
@@ -20,9 +27,12 @@ describe("BoardsPage", () => {
     expect(screen.getByRole("heading", { name: "Boards", level: 2 })).toBeInTheDocument();
     expect(screen.getByText("No boards yet")).toBeInTheDocument();
     expect(
-      screen.getByText("Add a board to start tasks from the cards of a GitHub project."),
+      screen.getByText(
+        "Add a GitHub project, or a local board kept in MySpec, to start tasks from its cards.",
+      ),
     ).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Add board" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Add local board" })).toHaveLength(2);
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 
@@ -54,6 +64,46 @@ describe("BoardsPage", () => {
     await user.click(screen.getByRole("button", { name: "Add board" }));
 
     expect(await screen.findByRole("dialog", { name: "Add board" })).toBeInTheDocument();
+  });
+
+  it("lists a local board with its own row, among the boards of GitHub", () => {
+    page(
+      makeState({
+        boards: [
+          makeBoard({ title: "Alpha" }),
+          makeLocalBoard({ title: "Notes", repositoryIds: ["repo-1"], cards: [makeBoardCard()] }),
+        ],
+        repositories: [makeRepository()],
+      }),
+    );
+
+    const rows = within(screen.getByRole("list", { name: "Boards" })).getAllByRole("listitem");
+    expect(rows.map((item) => item.getAttribute("aria-label"))).toEqual([
+      expect.stringMatching(/^Alpha, dev, 1 repository/),
+      "Notes, local board, 1 repository, 1 card",
+    ]);
+    expect(within(rows[1] as HTMLElement).getByText("Local board")).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText("1 repository: web")).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText("1 Todo")).toBeInTheDocument();
+  });
+
+  it("opens the dialog that adds a local board", async () => {
+    const { user } = page();
+
+    await user.click(screen.getByRole("button", { name: "Add local board" }));
+
+    expect(await screen.findByRole("dialog", { name: "Add local board" })).toBeInTheDocument();
+  });
+
+  it("opens the dialogs that edit and remove a local board", async () => {
+    const { user } = page(makeState({ boards: [makeLocalBoard()], repositories: [] }));
+
+    await user.click(screen.getByRole("button", { name: "Edit Notes" }));
+    expect(await screen.findByRole("dialog", { name: "Edit Notes" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Remove Notes" }));
+
+    expect(await screen.findByRole("alertdialog", { name: "Remove Notes?" })).toBeInTheDocument();
   });
 
   it("opens the dialog that edits a board", async () => {

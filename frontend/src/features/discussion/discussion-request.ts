@@ -6,7 +6,13 @@ import {
   standingDetail,
   standingEpic,
 } from "@/features/discussion/discussion-status";
-import { cardEntries, isDecided, nextToDecide } from "@/features/discussion/drafts-card";
+import {
+  cardEntries,
+  isDecided,
+  isLocalDiscussion,
+  localBoardOf,
+  nextToDecide,
+} from "@/features/discussion/drafts-card";
 import {
   type Bar,
   clean,
@@ -200,6 +206,7 @@ function barOf(discussion: DiscussionSummary, kind: DiscussionKind): DiscussionB
         progress: readyToArchiveDetail(
           published.length,
           new Set(published.map((draft) => draft.round)).size,
+          isLocalDiscussion(discussion),
         ),
         status: statusOf("Ready to archive", place),
         actions: [ARCHIVE],
@@ -342,6 +349,7 @@ export function discussionInputOf(discussion: DiscussionSummary): DiscussionInpu
     text: discussion.text,
     cards: discussion.cards ?? [],
     documents: true,
+    local: localBoardOf(discussion),
   };
 }
 

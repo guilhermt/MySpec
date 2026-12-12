@@ -430,3 +430,51 @@ func contains(calls []string, call string) bool {
 	}
 	return false
 }
+
+func TestALocalArtifactIsCheckedAgainstTheCardsOfTheBoard(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	card := f.local.addCard("acme", "web", "Card", 0)
+	id := f.startLocal(card)
+	f.record(id, `---
+status: drafts
+---
+
+## Draft: report
+- Kind: new
+- Repository: acme/api
+- Depends on: `+numberOf(card)+`
+
+### Title
+Report
+
+### Body
+The report.
+`)
+	if got := f.draftState(id, "report").Draft.Dependencies; len(got) != 1 || !got[0].Local || got[0].Number != card {
+		t.Fatalf("dependencies = %+v, want the card %d", got, card)
+	}
+
+	f.sessions.idle(id)
+	f.write(id, discussion.DraftsFile, strings.Replace(`---
+status: drafts
+---
+
+## Draft: report
+- Kind: new
+- Repository: acme/api
+- Depends on: #99
+
+### Title
+Report
+
+### Body
+The report.
+`, "#99", "acme/web#12", 1))
+	f.flow.Check(id)
+	state := f.waitFor(id, func(s discussionflow.State) bool { return s.UnreadableDrafts != "" })
+	if want := "isn't a card of this board: write it as #number."; !strings.Contains(state.UnreadableDrafts, want) {
+		t.Errorf("unreadable = %q, want it to say %q", state.UnreadableDrafts, want)
+	}
+}

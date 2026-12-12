@@ -29,6 +29,9 @@ export interface Refusal {
 // ready in the DTOs.
 const CARD_IMAGES_ROUTE = "/myspec/card-images/";
 
+/** LOCAL_CARD_IMAGES_ROUTE repeats LocalCardImagesRoute of internal/bindings/convert_local.go: where the images of the cards of a local board load. */
+export const LOCAL_CARD_IMAGES_ROUTE = "/myspec/local-card-images/";
+
 // Repeats ImagesRoute of internal/bindings/images.go: where the files of a discussion load.
 const IMAGES_ROUTE = "/myspec/images/";
 
@@ -219,6 +222,18 @@ export function draftImageUrl(
     return null;
   }
   return issue !== null ? cardBodyImageUrl(issue, src) : src;
+}
+
+/**
+ * localCardImageUrl is where the webview loads an image of the body of a card of a local board: a file of the board
+ * (images/<file>), or a link drawn as it is. Null for any other form.
+ */
+export function localCardImageUrl(boardId: string, src: string): string | null {
+  const file = DRAFT_IMAGE.exec(src)?.[1];
+  if (file !== undefined) {
+    return `${LOCAL_CARD_IMAGES_ROUTE}${boardId}/${file}`;
+  }
+  return isRemoteImage(src) ? src : null;
 }
 
 /** carriesFiles says whether a drag, of the DOM or of React, brings files, and not text or a link. */

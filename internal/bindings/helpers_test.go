@@ -29,6 +29,7 @@ import (
 	"github.com/guilhermt/myspec/internal/git"
 	"github.com/guilhermt/myspec/internal/git/gittest"
 	"github.com/guilhermt/myspec/internal/images"
+	"github.com/guilhermt/myspec/internal/localboard"
 	"github.com/guilhermt/myspec/internal/models"
 	"github.com/guilhermt/myspec/internal/newdiscussion"
 	"github.com/guilhermt/myspec/internal/prompts"
@@ -416,6 +417,7 @@ type fixture struct {
 	discussionSvc  *bindings.DiscussionService
 	repositories   *repository.Service
 	boards         *board.Service
+	localBoards    *localboard.Service
 	github         *fakeGitHub
 	cardImages     *cardimages.Service
 	theme          *theme.Service
@@ -532,7 +534,25 @@ func newFixture(t *testing.T) *fixture {
 		Identify:     f.identify,
 		Counts:       func(id string) (int, int) { return f.taskSvc.Counts(id) },
 		Log:          log,
+		LocalBoards:  func(id string) int { return len(f.localBoards.BoardsOf(id)) },
 	})
+	f.localBoards = localboard.New(localboard.Deps{
+		Store:        st.LocalBoards,
+		Repositories: f.repositories,
+		GitHubTitles: func() []string {
+			list := f.boards.List()
+			titles := make([]string, 0, len(list))
+			for _, b := range list {
+				titles = append(titles, b.Title)
+			}
+			return titles
+		},
+		DataDir: f.dataDir,
+		Log:     log,
+	})
+	if err = f.localBoards.Load(t.Context()); err != nil {
+		t.Fatalf("localboard Load() = %v, want nil", err)
+	}
 
 	f.deployGH = &fakeDeployGitHub{}
 	f.deploys = deploys.New(deploys.Deps{
@@ -598,12 +618,16 @@ func newFixture(t *testing.T) *fixture {
 	})
 	t.Cleanup(f.reviewFlow.Close)
 
-	f.discussions = discussion.New(discussion.Deps{Store: faultyDiscussions{DiscussionsRepo: st.Discussions, faults: f.faults}, DataDir: f.dataDir, Log: log})
+	f.discussions = discussion.New(discussion.Deps{
+		Store: faultyDiscussions{DiscussionsRepo: st.Discussions, faults: f.faults}, DataDir: f.dataDir, Log: log,
+		LocalImagesDir: func(boardID string) string { return filepath.Dir(f.localBoards.ImagesDir(boardID)) },
+	})
 	f.discussionFlow = discussionflow.New(discussionflow.Deps{
 		Discussions:  f.discussions,
 		Divergences:  divergence.New(divergence.Deps{Store: st, Log: log}),
 		Sessions:     f.sessions,
 		Boards:       f.boards,
+		LocalBoards:  f.localBoards,
 		Repositories: f.repositories,
 		GH:           offlineGH{},
 		Log:          log,
@@ -626,10 +650,10 @@ func newFixture(t *testing.T) *fixture {
 		GitHub: f.github, Dir: filepath.Join(t.TempDir(), "card-images"), UserAgent: "MySpec/test", Log: log,
 	})
 	f.tasks = bindings.NewTaskService(
-		f.taskSvc, f.sessions, f.flow, f.models, f.reviewModes, f.repositories, f.boards, f.cardImages, f.editor.open,
+		f.taskSvc, f.sessions, f.flow, f.models, f.reviewModes, f.repositories, f.boards, f.localBoards, f.cardImages, f.editor.open,
 		f.unseenDraftImages, f.hasConversation, log,
 	)
-	f.boardService = bindings.NewBoardService(f.boards, f.cardImages, f.deploys, log)
+	f.boardService = bindings.NewBoardService(f.boards, f.localBoards, f.cardImages, f.deploys, f.discussions, f.taskSvc, log)
 	f.deploySvc = bindings.NewDeployService(f.deploys, f.repositories.List, log)
 	f.reviewSvc = bindings.NewReviewService(
 		f.reviewFlow, f.prReviews, f.pullRequests, f.worktrees, f.editor.open, log,
@@ -643,7 +667,7 @@ func newFixture(t *testing.T) *fixture {
 		Log: log,
 	})
 	f.discussionSvc = bindings.NewDiscussionService(
-		f.discussionFlow, f.discussions, f.drafts, f.repositories, f.cardImages, log,
+		f.discussionFlow, f.discussions, f.drafts, f.repositories, f.cardImages, f.localBoards, log,
 	)
 	return f
 }
@@ -876,6 +900,9 @@ func (f *fixture) load(t *testing.T) {
 	if err := f.boards.Sync(t.Context()); err != nil {
 		t.Fatalf("boards.Sync() = %v, want nil", err)
 	}
+	if err := f.localBoards.Load(t.Context()); err != nil {
+		t.Fatalf("localBoards.Load() = %v, want nil", err)
+	}
 	if err := f.taskSvc.Sync(t.Context()); err != nil {
 		t.Fatalf("tasks.Sync() = %v, want nil", err)
 	}
@@ -984,7 +1011,7 @@ func (f *fixture) taskArtifacts(id string) task.Artifacts {
 func (f *fixture) snapshot() bindings.State {
 	repositories := bindings.FromRepositories(
 		f.repositories.List(), f.repositories.Missing, f.taskSvc.Counts, f.prReviews.Counts,
-		f.repositories.Cloning,
+		f.repositories.Cloning, f.localBoards.BoardsOf,
 	)
 	return bindings.State{
 		Repositories:        repositories,
@@ -1006,11 +1033,15 @@ func (f *fixture) snapshot() bindings.State {
 			StepRuns:     f.taskSvc.StepRuns,
 			Repositories: f.repositories.Get,
 		}),
-		Boards: bindings.FromBoards(
+		Boards: bindings.SortBoards(append(bindings.FromBoards(
 			f.boards.List(), f.boards.Stored, f.boards.Reading,
 			f.repositories.List(), f.repositories.Missing, f.taskSvc.CardTasks(),
 			f.discussions.CardWriters(), f.deploys.Configs(),
-		),
+		), bindings.FromLocalBoards(
+			f.localBoards.List(), f.localBoards.Entries,
+			f.repositories.List(), f.repositories.Missing, f.taskSvc.CardTasks(), f.taskSvc.CardWork(),
+			f.discussions.CardWriters(), f.discussions.LocalCardUses,
+		)...)),
 		Deploys: bindings.FromDeploys(f.deploys.Overview()),
 		ReviewCenter: bindings.FromReviewCenter(
 			f.pullRequests.Readings(), f.pullRequests.Reading(), f.pullRequests.ReadAt(),
@@ -1023,13 +1054,18 @@ func (f *fixture) snapshot() bindings.State {
 		),
 		NewDiscussionDrafts: bindings.FromNewDiscussionDrafts(f.drafts.List()),
 		Discussions: bindings.FromDiscussions(
-			f.discussionStates(), nil, f.boards.Get, f.boards.Stored, repositories, f.repositories.Missing,
+			f.discussionStates(), nil, f.boards.Get, f.boards.Stored, repositories, f.repositories.Missing, f.localDiscussions(),
 		),
 		DiscussionHistory: bindings.FromArchivedDiscussions(
-			f.discussions.ListArchived(), f.discussions.Drafts, repositories,
+			f.discussions.ListArchived(), f.discussions.Drafts, repositories, f.localDiscussions(),
 		),
 		CloneFolder: f.repositories.CloneFolder(),
 	}
+}
+
+// localDiscussions are the local boards the conversion of the discussions reads.
+func (f *fixture) localDiscussions() bindings.LocalDiscussions {
+	return bindings.LocalDiscussions{Board: f.localBoards.Get, Entry: f.localBoards.Entry}
 }
 
 // reviewStates is what the app knows about every active review, the way
@@ -1269,5 +1305,47 @@ func webCard(number int) board.Card {
 			State: task.IssueOpen,
 		}},
 		ReadAt: time.Date(2026, time.September, 16, 12, 0, 0, 0, time.UTC),
+	}
+}
+
+// addLocalBoard creates a local board over the registered repositories and
+// answers with its id.
+func (f *fixture) addLocalBoard(t *testing.T, title string, repositoryIDs ...string) string {
+	t.Helper()
+
+	result, err := f.boardService.AddLocalBoard(bindings.SaveLocalBoardRequest{Title: title, RepositoryIDs: repositoryIDs})
+	if err != nil || result.ID == "" {
+		t.Fatalf("AddLocalBoard(%s) = %+v, %v, want an id", title, result, err)
+	}
+	return result.ID
+}
+
+// seedLocalCards records the writes as a discussion would, one new card for
+// each, in the local board of boardID. The discussion that records them is
+// archived, so no active discussion holds a card.
+func (f *fixture) seedLocalCards(t *testing.T, boardID string, writes ...localboard.Write) {
+	t.Helper()
+
+	now := time.Now()
+	seeded := discussion.Discussion{
+		ID: "seed-" + writes[0].DraftID, BoardID: boardID, BoardKind: discussion.BoardLocal, BoardTitle: "Local",
+		Title: "Seed", Mode: discussion.ModeRefine, ArtifactsDir: filepath.Join(f.dataDir, "seed"),
+		CreatedAt: now, UpdatedAt: now, ArchivedAt: now,
+	}
+	if err := f.store.Discussions.Insert(t.Context(), seeded); err != nil {
+		t.Fatalf("Insert(seed discussion) = %v, want nil", err)
+	}
+	drafts := make([]discussion.Draft, len(writes))
+	for i, w := range writes {
+		drafts[i] = discussion.Draft{
+			DiscussionID: seeded.ID, ID: w.DraftID, Position: i, Kind: discussion.KindNew, Source: discussion.SourceAgent,
+			Owner: w.Owner, Name: w.Name, Title: w.Title, Body: w.Body, Revision: 1,
+		}
+	}
+	if err := f.store.Discussions.WriteDrafts(t.Context(), seeded.ID, drafts, nil); err != nil {
+		t.Fatalf("WriteDrafts(seed) = %v, want nil", err)
+	}
+	if err := f.localBoards.Record(t.Context(), boardID, seeded.ID, writes); err != nil {
+		t.Fatalf("Record() = %v, want nil", err)
 	}
 }

@@ -290,6 +290,7 @@ type fixture struct {
 	settings *memSettings
 	logs     logCapture
 	events   *recorder
+	removed  *recorder         // the ids OnRemove heard of
 	answers  map[string]answer // by path; a path not in it has no origin
 	counts   map[string][2]int // by id: active and archived tasks
 	reviews  map[string][2]int // by id: active and archived reviews of pull requests
@@ -305,6 +306,7 @@ func newFixture(t *testing.T) fixture {
 		settings: &memSettings{values: map[string]string{}},
 		logs:     newLogCapture(),
 		events:   &recorder{},
+		removed:  &recorder{},
 		answers:  map[string]answer{},
 		counts:   map[string][2]int{},
 		reviews:  map[string][2]int{},
@@ -339,6 +341,7 @@ func newFixture(t *testing.T) fixture {
 		},
 		OnChange:      func() { f.events.add("change") },
 		OnPathChanged: func(id string) { f.events.add("path changed " + id) },
+		OnRemove:      func(id string) { f.removed.add(id) },
 		ScanRoot:      f.scanRoot,
 	})
 	return f

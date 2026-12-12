@@ -13,6 +13,7 @@ import type {
   BoardRemoval,
   BoardRepositoryChoice,
   BoardRepositoryOption,
+  CardDeletion,
   CardImage,
   CardImageFailure,
   CardImages,
@@ -44,6 +45,7 @@ import type {
   HistorySummary,
   Image,
   Leftover,
+  LocalBoardRemoval,
   Machine,
   MachineItem,
   MachineItemId,
@@ -77,6 +79,8 @@ import type {
   RunningTask,
   SaveBoardRequest,
   SaveDeploySettingsRequest,
+  SaveLocalBoardRequest,
+  SaveLocalBoardResult,
   SaveNewDiscussionDraftRequest,
   Situation,
   SituationOpen,
@@ -137,6 +141,20 @@ export const api = {
     Promise.resolve(makeBoardRemoval()),
   ),
   removeBoard: vi.fn<(id: string) => Promise<void>>(() => Promise.resolve()),
+  addLocalBoard: vi.fn<(req: SaveLocalBoardRequest) => Promise<SaveLocalBoardResult>>(() =>
+    Promise.resolve({ id: "local-board-1", nameError: "" }),
+  ),
+  updateLocalBoard: vi.fn<
+    (id: string, req: SaveLocalBoardRequest) => Promise<SaveLocalBoardResult>
+  >((id) => Promise.resolve({ id, nameError: "" })),
+  previewRemoveLocalBoard: vi.fn<(id: string) => Promise<LocalBoardRemoval>>(() =>
+    Promise.resolve(makeLocalBoardRemoval()),
+  ),
+  removeLocalBoard: vi.fn<(id: string) => Promise<void>>(() => Promise.resolve()),
+  previewDeleteCard: vi.fn<(boardId: string, number: number) => Promise<CardDeletion>>(() =>
+    Promise.resolve(makeCardDeletion()),
+  ),
+  deleteCard: vi.fn<(boardId: string, number: number) => Promise<void>>(() => Promise.resolve()),
   refreshDeploys: vi.fn<() => Promise<void>>(() => Promise.resolve()),
   refreshDeployRepository: vi.fn<(repositoryId: string) => Promise<void>>(() => Promise.resolve()),
   setDeployFilter: vi.fn<(boardId: string) => Promise<void>>(() => Promise.resolve()),
@@ -648,6 +666,7 @@ export function makeRepository(overrides: Partial<Repository> = {}): Repository 
     activeReviews: 0,
     archivedReviews: 0,
     archivedDiscussions: 0,
+    localBoardIds: [],
     ...overrides,
   };
 }
@@ -681,6 +700,7 @@ export function makeNewDiscussionDraft(
 export function makeBoard(overrides: Partial<Board> = {}): Board {
   return {
     id: "board-1",
+    kind: "github",
     owner: "dev",
     ownerType: "organization",
     number: 3,
@@ -702,6 +722,28 @@ export function makeBoard(overrides: Partial<Board> = {}): Board {
     deploys: { configured: false, enabled: false, repositories: 0 },
     ...overrides,
   };
+}
+
+/** makeLocalBoard is a board kept only in MySpec, with its three statuses and no reading. */
+export function makeLocalBoard(overrides: Partial<Board> = {}): Board {
+  return makeBoard({
+    id: "local-board-1",
+    kind: "local",
+    owner: "",
+    ownerType: "",
+    number: 0,
+    title: "Notes",
+    url: "",
+    statuses: [
+      { id: "todo", name: "Todo", final: false },
+      { id: "in_progress", name: "In progress", final: false },
+      { id: "done", name: "Done", final: true },
+    ],
+    readAt: "",
+    viewer: "",
+    newCardStatus: "todo",
+    ...overrides,
+  });
 }
 
 export function makeImage(overrides: Partial<Image> = {}): Image {
@@ -770,6 +812,7 @@ export function makeBoardCard(overrides: Partial<BoardCard> = {}): BoardCard {
     archivedTaskName: "",
     action: "start",
     otherBoard: "",
+    deleteBlocked: "",
     writtenBy: null,
     ...overrides,
   };
@@ -792,6 +835,7 @@ export function makeTaskCard(overrides: Partial<TaskCard> = {}): TaskCard {
     status: "In progress",
     state: "open",
     epic: null,
+    local: false,
     ...overrides,
   };
 }
@@ -812,6 +856,7 @@ export function makeBoardRepositoryOption(
     otherBoard: "",
     release: "",
     deploys: false,
+    localBoards: 0,
     ...overrides,
   };
 }
@@ -825,6 +870,16 @@ export function makeBoardRemoval(overrides: Partial<BoardRemoval> = {}): BoardRe
     deploys: 0,
     ...overrides,
   };
+}
+
+export function makeLocalBoardRemoval(
+  overrides: Partial<LocalBoardRemoval> = {},
+): LocalBoardRemoval {
+  return { cards: 0, discussions: 0, ...overrides };
+}
+
+export function makeCardDeletion(overrides: Partial<CardDeletion> = {}): CardDeletion {
+  return { blocked: "", dependents: [], children: [], ...overrides };
 }
 
 export function makeDeploys(overrides: Partial<Deploys> = {}): Deploys {
@@ -1774,6 +1829,7 @@ export function makeDiscussion(overrides: Partial<DiscussionSummary> = {}): Disc
     id: "discussion-1",
     boardId: "board-1",
     board: "Roadmap",
+    boardKind: "github",
     title: "Invoices",
     text: "Split the invoices screen.",
     status: "discussing",
@@ -1880,6 +1936,7 @@ export function makeArchivedDiscussion(
     id: "discussion-1",
     boardId: "board-1",
     board: "Roadmap",
+    boardKind: "github",
     title: "Invoices",
     text: "Split the invoices screen.",
     cards: [makeDiscussionCard()],
@@ -2124,6 +2181,12 @@ export function resetWailsMock(): void {
   api.previewEditBoard.mockImplementation(() => Promise.resolve(makeBoardPreview()));
   api.checkBoardRepository.mockImplementation(() => Promise.resolve(makeBoardRepositoryOption()));
   api.previewRemoveBoard.mockImplementation(() => Promise.resolve(makeBoardRemoval()));
+  api.addLocalBoard.mockImplementation(() =>
+    Promise.resolve({ id: "local-board-1", nameError: "" }),
+  );
+  api.updateLocalBoard.mockImplementation((id) => Promise.resolve({ id, nameError: "" }));
+  api.previewRemoveLocalBoard.mockImplementation(() => Promise.resolve(makeLocalBoardRemoval()));
+  api.previewDeleteCard.mockImplementation(() => Promise.resolve(makeCardDeletion()));
   api.deploySettings.mockImplementation(() => Promise.resolve(makeDeploySettings()));
   api.readDeployRepository.mockImplementation(() => Promise.resolve(makeDeployRepositoryOptions()));
   api.cardContext.mockImplementation(() => Promise.resolve("### Card: Add the login screen\n"));

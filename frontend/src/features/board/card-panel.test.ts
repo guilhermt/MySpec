@@ -4,6 +4,8 @@ import {
   type CardPanelContext,
   type CloneState,
   cardPanelModel,
+  deleteCardLines,
+  deleteCardSentence,
   dependencyNotice,
   outOfReadingText,
   type PanelActions,
@@ -12,8 +14,10 @@ import type { BoardCard } from "@/lib/wails";
 import {
   makeBoard,
   makeBoardCard,
+  makeCardDeletion,
   makeDiscussion,
   makeDiscussionCard,
+  makeLocalBoard,
   makeRepository,
   makeState,
   makeTask,
@@ -75,6 +79,7 @@ describe("the actions of the panel", () => {
         discuss: { disabled: true },
         reason: null,
         discussReason: null,
+        deleteCard: null,
       },
     },
     {
@@ -86,6 +91,7 @@ describe("the actions of the panel", () => {
         discuss: { disabled: false },
         reason: null,
         discussReason: null,
+        deleteCard: null,
       },
     },
     {
@@ -97,6 +103,7 @@ describe("the actions of the panel", () => {
         discuss: { disabled: false },
         reason: { text: "acme/api isn't cloned yet. A task needs a clone.", tone: "neutral" },
         discussReason: null,
+        deleteCard: null,
       },
     },
     {
@@ -112,6 +119,7 @@ describe("the actions of the panel", () => {
           tone: "neutral",
         },
         discussReason: null,
+        deleteCard: null,
       },
     },
     {
@@ -124,6 +132,7 @@ describe("the actions of the panel", () => {
         discuss: { disabled: false },
         reason: null,
         discussReason: null,
+        deleteCard: null,
       },
     },
     {
@@ -138,6 +147,7 @@ describe("the actions of the panel", () => {
         discuss: { disabled: false },
         reason: { text: "gh: repository not found", tone: "error" },
         discussReason: null,
+        deleteCard: null,
       },
     },
     {
@@ -149,6 +159,7 @@ describe("the actions of the panel", () => {
         discuss: { disabled: false },
         reason: { text: "The clone at ~/code/api is missing.", tone: "neutral" },
         discussReason: null,
+        deleteCard: null,
       },
     },
     {
@@ -163,6 +174,7 @@ describe("the actions of the panel", () => {
           tone: "neutral",
         },
         discussReason: "acme/api isn't a repository of this board.",
+        deleteCard: null,
       },
     },
     {
@@ -174,6 +186,7 @@ describe("the actions of the panel", () => {
         discuss: { disabled: true },
         reason: { text: "acme/api belongs to the board Mobile App.", tone: "neutral" },
         discussReason: "acme/api isn't a repository of this board.",
+        deleteCard: null,
       },
     },
     {
@@ -185,6 +198,7 @@ describe("the actions of the panel", () => {
         discuss: { disabled: false },
         reason: null,
         discussReason: null,
+        deleteCard: null,
       },
     },
     {
@@ -196,6 +210,7 @@ describe("the actions of the panel", () => {
         discuss: { disabled: false },
         reason: { text: "The issue is closed.", tone: "neutral" },
         discussReason: null,
+        deleteCard: null,
       },
     },
     {
@@ -207,6 +222,7 @@ describe("the actions of the panel", () => {
         discuss: { disabled: true },
         reason: null,
         discussReason: "acme/api isn't a repository of this board.",
+        deleteCard: null,
       },
     },
   ];
@@ -631,5 +647,80 @@ describe("outOfReadingText", () => {
     expect(outOfReadingText(board(readAt), NOW)).toBe(
       `It left the board, or its issue closed more than 14 days ago. The reading of ${moment} doesn't have it, so a task or a discussion can't start from it.`,
     );
+  });
+});
+
+describe("the actions of the card of a local board", () => {
+  const board = (card: BoardCard) =>
+    makeLocalBoard({ id: "board-1", repositoryIds: ["repo-1"], cards: [card] });
+  const local = (overrides: Partial<BoardCard>) => {
+    const card = cardOf({ repositoryId: "repo-1", ...overrides });
+    return actionsOf(card, { board: board(card) });
+  };
+
+  it("has no primary for a card that is done, and says so", () => {
+    expect(local({ action: "done" })).toMatchObject({
+      primary: null,
+      reason: { text: "The card is done.", tone: "neutral" },
+      discuss: { disabled: false },
+    });
+  });
+
+  it("has no primary for an epic, and says to start tasks from its cards", () => {
+    expect(local({ action: "epic" })).toMatchObject({
+      primary: null,
+      reason: {
+        text: "An epic isn't implemented itself: start tasks from its cards.",
+        tone: "neutral",
+      },
+    });
+  });
+
+  it("says a repository that isn't on the board is added by Start task", () => {
+    expect(local({ action: "add_to_board", repositoryId: "repo-9" })).toMatchObject({
+      primary: { kind: "add" },
+      reason: { text: "acme/api isn't on this board. Start task adds it first.", tone: "neutral" },
+    });
+  });
+
+  it("offers Delete card…, dashed with its reason when the card isn't empty", () => {
+    expect(local({ deleteBlocked: "" }).deleteCard).toEqual({ blocked: "" });
+    expect(local({ deleteBlocked: "#474 has a task." }).deleteCard).toEqual({
+      blocked: "#474 has a task.",
+    });
+  });
+
+  it("never offers Delete card… on a board of GitHub", () => {
+    expect(actionsOf(cardOf({ repositoryId: "repo-1", action: "start" })).deleteCard).toBeNull();
+  });
+});
+
+describe("what deleting a card says", () => {
+  it("says the card leaves the board and the archived tasks keep it", () => {
+    expect(deleteCardSentence(4)).toBe(
+      "#4 leaves the board. Archived tasks of the card keep it as it was.",
+    );
+  });
+
+  it("has a line only for what exists", () => {
+    expect(deleteCardLines(4, makeCardDeletion())).toEqual([]);
+    expect(deleteCardLines(4, makeCardDeletion({ dependents: ["#9"] }))).toEqual([
+      "Dependencies on #4 are removed from #9.",
+    ]);
+    expect(deleteCardLines(4, makeCardDeletion({ children: ["#3"] }))).toEqual([
+      "Its cards stay on the board without an epic: #3.",
+    ]);
+  });
+
+  it("joins the cards with commas and an and", () => {
+    expect(
+      deleteCardLines(
+        4,
+        makeCardDeletion({ dependents: ["#9", "#12"], children: ["#3", "#5", "#7"] }),
+      ),
+    ).toEqual([
+      "Dependencies on #4 are removed from #9 and #12.",
+      "Its cards stay on the board without an epic: #3, #5 and #7.",
+    ]);
   });
 });

@@ -122,7 +122,7 @@ func (s *Service) State(id string) (State, bool) {
 	drafts := s.effectiveDrafts(id, s.discussions.Drafts(id))
 	settle(&state, drafts, running)
 	for i := range state.Drafts {
-		state.Drafts[i].Images = stored.DraftImages(state.Drafts[i].Draft.Body)
+		state.Drafts[i].Images = s.discussions.DraftImages(stored, state.Drafts[i].Draft.Body)
 	}
 	return state, true
 }

@@ -166,6 +166,12 @@ export interface ArchivedDiscussion {
      * the title of the board
      */
     "board": string;
+
+    /**
+     * BoardKind is github or local, a string for the same reason as
+     * State.Theme.
+     */
+    "boardKind": string;
     "title": string;
 
     /**
@@ -424,6 +430,13 @@ export interface BackgroundItem {
  */
 export interface Board {
     "id": string;
+
+    /**
+     * Kind is github or local, a string for the same reason as State.Theme. A
+     * local board is kept only in MySpec: its Owner, OwnerType and URL are empty
+     * and its Number is 0.
+     */
+    "kind": string;
     "owner": string;
 
     /**
@@ -554,8 +567,8 @@ export interface BoardCard {
 
     /**
      * Action is start, clone, clone_missing, add_to_board, other_board,
-     * has_task or closed: what Start task does for the card, a string for the
-     * same reason as State.Theme.
+     * has_task, closed, done or epic: what Start task does for the card, a
+     * string for the same reason as State.Theme.
      */
     "action": string;
 
@@ -563,6 +576,12 @@ export interface BoardCard {
      * other_board: the title of that board
      */
     "otherBoard": string;
+
+    /**
+     * DeleteBlocked is why Delete card… of a card of a local board is dashed;
+     * "" when it can be deleted, and always "" in a board of GitHub.
+     */
+    "deleteBlocked": string;
 
     /**
      * WrittenBy is the discussion that wrote the card; nil for none.
@@ -711,6 +730,11 @@ export interface BoardRepositoryOption {
      * board; unchecking it erases the configuration.
      */
     "deploys": boolean;
+
+    /**
+     * LocalBoards is how many local boards the repository is on.
+     */
+    "localBoards": number;
 }
 
 /**
@@ -743,6 +767,26 @@ export interface BranchPreview {
 export interface CardAssignee {
     "login": string;
     "avatarUrl": string;
+}
+
+/**
+ * CardDeletion is what deleting a card of a local board does.
+ */
+export interface CardDeletion {
+    /**
+     * why it can't be deleted; "" when it can
+     */
+    "blocked": string;
+
+    /**
+     * #n of the cards that lose the dependency, by number; never nil
+     */
+    "dependents": string[] | null;
+
+    /**
+     * #n of the cards left without the epic, by number; never nil
+     */
+    "children": string[] | null;
 }
 
 /**
@@ -1505,6 +1549,12 @@ export interface DiscussionSummary {
      * the title of the board
      */
     "board": string;
+
+    /**
+     * BoardKind is github or local, a string for the same reason as
+     * State.Theme.
+     */
+    "boardKind": string;
     "title": string;
 
     /**
@@ -2222,6 +2272,18 @@ export interface LeftoverWorktree {
      * git worktree remove --force --force takes down.
      */
     "locked": boolean;
+}
+
+/**
+ * LocalBoardRemoval is what removing a local board takes with it.
+ */
+export interface LocalBoardRemoval {
+    "cards": number;
+
+    /**
+     * the active ones, which move to No board
+     */
+    "discussions": number;
 }
 
 /**
@@ -3374,6 +3436,12 @@ export interface Repository {
      * published draft of the repository.
      */
     "archivedDiscussions": number;
+
+    /**
+     * LocalBoardIDs are the local boards the repository is on, by title; never
+     * nil.
+     */
+    "localBoardIds": string[] | null;
 }
 
 /**
@@ -3925,6 +3993,29 @@ export interface SaveDeploySettingsRequest {
     "boardId": string;
     "enabled": boolean;
     "repositories": DeployRepositoryChoice[] | null;
+}
+
+/**
+ * SaveLocalBoardRequest is what the dialog of a local board saves.
+ */
+export interface SaveLocalBoardRequest {
+    "title": string;
+    "repositoryIds": string[] | null;
+}
+
+/**
+ * SaveLocalBoardResult is a save that the name refused, or the id saved.
+ */
+export interface SaveLocalBoardResult {
+    /**
+     * "" when refused
+     */
+    "id": string;
+
+    /**
+     * the refusal under the Name field; "" otherwise
+     */
+    "nameError": string;
 }
 
 /**
@@ -4542,6 +4633,11 @@ export interface TaskCard {
      * State of the epic is ""; the task does not keep it
      */
     "epic": CardIssue | null;
+
+    /**
+     * the card of a local board: no URL, no issue on GitHub
+     */
+    "local": boolean;
 }
 
 /**

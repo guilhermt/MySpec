@@ -63,6 +63,9 @@ type Repository struct {
 	// ArchivedDiscussions are the archived discussions with a card or a
 	// published draft of the repository.
 	ArchivedDiscussions int `json:"archivedDiscussions"`
+	// LocalBoardIDs are the local boards the repository is on, by title; never
+	// nil.
+	LocalBoardIDs []string `json:"localBoardIds"`
 }
 
 // RepositoryCandidate is a clone of a GitHub repository the scan found under
@@ -1451,7 +1454,11 @@ type BoardFailure struct {
 
 // Board is a registered board with its last reading.
 type Board struct {
-	ID    string `json:"id"`
+	ID string `json:"id"`
+	// Kind is github or local, a string for the same reason as State.Theme. A
+	// local board is kept only in MySpec: its Owner, OwnerType and URL are empty
+	// and its Number is 0.
+	Kind  string `json:"kind"`
 	Owner string `json:"owner"`
 	// OwnerType is organization or user, a string for the same reason as
 	// State.Theme.
@@ -1549,10 +1556,13 @@ type BoardCard struct {
 	// ArchivedTaskName is the name of the task ArchivedTaskID names; "" without one.
 	ArchivedTaskName string `json:"archivedTaskName"`
 	// Action is start, clone, clone_missing, add_to_board, other_board,
-	// has_task or closed: what Start task does for the card, a string for the
-	// same reason as State.Theme.
+	// has_task, closed, done or epic: what Start task does for the card, a
+	// string for the same reason as State.Theme.
 	Action     string `json:"action"`
 	OtherBoard string `json:"otherBoard"` // other_board: the title of that board
+	// DeleteBlocked is why Delete card… of a card of a local board is dashed;
+	// "" when it can be deleted, and always "" in a board of GitHub.
+	DeleteBlocked string `json:"deleteBlocked"`
 	// WrittenBy is the discussion that wrote the card; nil for none.
 	WrittenBy *WritingDiscussion `json:"writtenBy"`
 }
@@ -1567,7 +1577,8 @@ type TaskCard struct {
 	URL        string     `json:"url"`
 	Status     string     `json:"status"`
 	State      string     `json:"state"`
-	Epic       *CardIssue `json:"epic"` // State of the epic is ""; the task does not keep it
+	Epic       *CardIssue `json:"epic"`  // State of the epic is ""; the task does not keep it
+	Local      bool       `json:"local"` // the card of a local board: no URL, no issue on GitHub
 }
 
 // WritingDiscussion is the discussion that wrote a card.
@@ -1599,6 +1610,33 @@ type BoardRepositoryOption struct {
 	// Deploys is set when the repository has a deploy configuration on this
 	// board; unchecking it erases the configuration.
 	Deploys bool `json:"deploys"`
+	// LocalBoards is how many local boards the repository is on.
+	LocalBoards int `json:"localBoards"`
+}
+
+// SaveLocalBoardRequest is what the dialog of a local board saves.
+type SaveLocalBoardRequest struct {
+	Title         string   `json:"title"`
+	RepositoryIDs []string `json:"repositoryIds"`
+}
+
+// SaveLocalBoardResult is a save that the name refused, or the id saved.
+type SaveLocalBoardResult struct {
+	ID        string `json:"id"`        // "" when refused
+	NameError string `json:"nameError"` // the refusal under the Name field; "" otherwise
+}
+
+// LocalBoardRemoval is what removing a local board takes with it.
+type LocalBoardRemoval struct {
+	Cards       int `json:"cards"`
+	Discussions int `json:"discussions"` // the active ones, which move to No board
+}
+
+// CardDeletion is what deleting a card of a local board does.
+type CardDeletion struct {
+	Blocked    string   `json:"blocked"`    // why it can't be deleted; "" when it can
+	Dependents []string `json:"dependents"` // #n of the cards that lose the dependency, by number; never nil
+	Children   []string `json:"children"`   // #n of the cards left without the epic, by number; never nil
 }
 
 // BoardPreview is what registering or editing a board shows before saving.
@@ -2084,8 +2122,11 @@ type DiscussionSummary struct {
 	ID      string         `json:"id"`
 	BoardID string         `json:"boardId"`
 	Board   string         `json:"board"` // the title of the board
-	Title   string         `json:"title"`
-	Text    string         `json:"text"` // what the user wrote when creating it; "" for none
+	// BoardKind is github or local, a string for the same reason as
+	// State.Theme.
+	BoardKind string `json:"boardKind"`
+	Title     string `json:"title"`
+	Text      string `json:"text"` // what the user wrote when creating it; "" for none
 	// Status is discussing, diverged, deciding, publishing, publish_failed,
 	// epic_discarded, epic_cant_publish or ready_to_archive, a string for the
 	// same reason as State.Theme.
@@ -2151,13 +2192,16 @@ type DiscussionSummary struct {
 
 // ArchivedDiscussion is a discussion of the history, with what it produced.
 type ArchivedDiscussion struct {
-	ID      string           `json:"id"`
-	BoardID string           `json:"boardId"`
-	Board   string           `json:"board"` // the title of the board
-	Title   string           `json:"title"`
-	Text    string           `json:"text"`   // what the user wrote when creating it; "" for none
-	Cards   []DiscussionCard `json:"cards"`  // never nil
-	Drafts  []Draft          `json:"drafts"` // in position order; never nil
+	ID      string `json:"id"`
+	BoardID string `json:"boardId"`
+	Board   string `json:"board"` // the title of the board
+	// BoardKind is github or local, a string for the same reason as
+	// State.Theme.
+	BoardKind string           `json:"boardKind"`
+	Title     string           `json:"title"`
+	Text      string           `json:"text"`   // what the user wrote when creating it; "" for none
+	Cards     []DiscussionCard `json:"cards"`  // never nil
+	Drafts    []Draft          `json:"drafts"` // in position order; never nil
 	// PublishedCount is how many drafts went to GitHub.
 	PublishedCount int `json:"publishedCount"`
 	// RepositoryIDs are the registered repositories of the cards it started

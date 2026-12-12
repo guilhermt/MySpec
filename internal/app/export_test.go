@@ -218,3 +218,15 @@ func ImagesHandler(
 	}
 	return a.imagesMiddleware(next)
 }
+
+// ImagesMiddleware exposes imagesMiddleware to the external tests of the package.
+func (a *App) ImagesMiddleware(next http.Handler) http.Handler { return a.imagesMiddleware(next) }
+
+// RunLocalCards exposes runLocalCards to the external tests of the package.
+func (a *App) RunLocalCards(ctx context.Context) { a.runLocalCards(ctx) }
+
+// KickLocalCards exposes kickLocalCards to the external tests of the package.
+func (a *App) KickLocalCards() { a.kickLocalCards() }
+
+// LocalCardUpdates exposes localCardUpdates to the external tests of the package.
+var LocalCardUpdates = localCardUpdates

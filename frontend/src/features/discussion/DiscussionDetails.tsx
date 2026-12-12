@@ -44,7 +44,7 @@ export function DiscussionDetails({ discussion }: DiscussionDetailsProps) {
     }
     if (card.inReading && key !== undefined) {
       openBoardCard(discussion.boardId, key);
-    } else {
+    } else if (card.url !== "") {
       void openExternal(card.url);
     }
   };
@@ -76,17 +76,22 @@ export function DiscussionDetails({ discussion }: DiscussionDetailsProps) {
               <Fact label="Cards">
                 <ul className="flex flex-col gap-(--space-1)">
                   {facts.cards.map((card, index) => (
-                    <li key={card.url}>
-                      <Link
-                        href={card.url}
-                        external={!card.inReading}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          openCard(index);
-                        }}
-                      >
-                        {`#${card.number}`}
-                      </Link>
+                    <li key={card.key}>
+                      {card.url === "" && !card.inReading ? (
+                        // A card of a local board that left the board has nowhere to open.
+                        `#${card.number}`
+                      ) : (
+                        <Link
+                          href={card.url}
+                          external={!card.inReading}
+                          onClick={(event) => {
+                            event.preventDefault();
+                            openCard(index);
+                          }}
+                        >
+                          {`#${card.number}`}
+                        </Link>
+                      )}
                       {` ${card.title}`}
                     </li>
                   ))}
