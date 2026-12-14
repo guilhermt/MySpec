@@ -371,4 +371,57 @@ describe("DeploysDialog", () => {
 
     await waitFor(() => expect(api.saveDeploySettings).toHaveBeenCalled());
   });
+
+  it("disables a repository owned by a GitHub board, with the reason", async () => {
+    vi.mocked(api.deploySettings).mockResolvedValue(
+      makeDeploySettings({
+        enabled: true,
+        repositories: [
+          {
+            repositoryId: "r-api",
+            fullName: "dev/api",
+            managed: true,
+            environments: DEFAULTS,
+            githubBoard: "Platform Roadmap",
+            sharedWith: [],
+          },
+        ],
+      }),
+    );
+    const { user } = dialog();
+
+    const box = await screen.findByRole("checkbox", { name: /^dev\/api/ });
+    await user.click(box);
+
+    expect(box).toHaveAttribute("aria-disabled", "true");
+    expect(box).not.toBeChecked();
+    expect(
+      screen.getByText("Deploys of dev/api are set in the board Platform Roadmap."),
+    ).toBeInTheDocument();
+    expect(api.readDeployRepository).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: NAME(1) })).toBeNull();
+  });
+
+  it("describes a repository by the boards it shares its environments with", async () => {
+    vi.mocked(api.deploySettings).mockResolvedValue(
+      makeDeploySettings({
+        enabled: true,
+        repositories: [
+          {
+            repositoryId: "r-api",
+            fullName: "dev/api",
+            managed: false,
+            environments: DEFAULTS,
+            githubBoard: "",
+            sharedWith: ["Infra"],
+          },
+        ],
+      }),
+    );
+    dialog();
+
+    const box = await screen.findByRole("checkbox", { name: /^dev\/api/ });
+
+    expect(box).toHaveAccessibleDescription("Its environments are shared with the board Infra.");
+  });
 });

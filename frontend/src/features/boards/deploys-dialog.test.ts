@@ -4,8 +4,11 @@ import {
   type DialogState,
   initialState,
   missingBranch,
+  ownedElsewhere,
+  type RepositoryState,
   requestOf,
   saveBlock,
+  sharedLine,
   withAdded,
   withChecked,
   withEnvironment,
@@ -254,5 +257,63 @@ describe("requestOf", () => {
     expect(request.repositories).toHaveLength(1);
     expect(request.repositories?.[0]?.repositoryId).toBe("r-api");
     expect(request.repositories?.[0]?.environments?.[0]).toEqual(environment("Dev", "dev"));
+  });
+});
+
+describe("repositories of a GitHub board or shared", () => {
+  function owned(): DialogState {
+    return initialState(
+      makeDeploySettings({
+        enabled: true,
+        repositories: [
+          {
+            repositoryId: "r-api",
+            fullName: "dev/api",
+            managed: true,
+            environments: ENVIRONMENTS,
+            githubBoard: "Platform Roadmap",
+            sharedWith: [],
+          },
+          {
+            repositoryId: "r-web",
+            fullName: "dev/web",
+            managed: true,
+            environments: ENVIRONMENTS,
+            githubBoard: "",
+            sharedWith: ["Infra", "Ops"],
+          },
+        ],
+      }),
+    );
+  }
+
+  it("starts a repository owned by a GitHub board unmanaged and keeps it so", () => {
+    const state = owned();
+    const api = state.repositories.find((each) => each.repositoryId === "r-api");
+
+    expect(api?.managed).toBe(false);
+    expect(withChecked(state, "r-api", true)).toEqual(state);
+    expect(
+      requestOf(withChecked(state, "r-api", true)).repositories?.map((r) => r.repositoryId),
+    ).toEqual(["r-web"]);
+  });
+
+  it("says where the deploys of a repository are set", () => {
+    const [api, web] = owned().repositories;
+
+    expect(ownedElsewhere(api as RepositoryState)).toBe(
+      "Deploys of dev/api are set in the board Platform Roadmap.",
+    );
+    expect(ownedElsewhere(web as RepositoryState)).toBe("");
+  });
+
+  it("says which boards share the environments, in the order received", () => {
+    const [api, web] = owned().repositories as [RepositoryState, RepositoryState];
+
+    expect(sharedLine(web)).toBe("Its environments are shared with the boards Infra, Ops.");
+    expect(sharedLine({ ...web, sharedWith: ["Infra"] })).toBe(
+      "Its environments are shared with the board Infra.",
+    );
+    expect(sharedLine(api)).toBe("");
   });
 });

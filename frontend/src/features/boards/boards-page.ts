@@ -133,9 +133,14 @@ export function localCountsLine(board: Board): string {
   return parts.length === 0 ? "No cards" : parts.join(" · ");
 }
 
-/** localBoardRowName is "Notes, local board, 2 repositories, 15 cards". */
+/** localBoardRowName is "Notes, local board, 2 repositories, 15 cards, Deploys off". */
 export function localBoardRowName(board: Board, count: number): string {
-  return `${board.title}, local board, ${pluralize(count, "repository", "repositories")}, ${pluralize((board.cards ?? []).length, "card")}`;
+  return `${board.title}, local board, ${pluralize(count, "repository", "repositories")}, ${pluralize((board.cards ?? []).length, "card")}, ${deploysLine(board)}`;
+}
+
+/** deploysRemovedLine is "The deploy configuration of 3 repositories is removed." */
+export function deploysRemovedLine(count: number): string {
+  return `The deploy configuration of ${pluralize(count, "repository", "repositories")} is removed.`;
 }
 
 /** localRemovalSentence is "Its 15 cards are deleted. Tasks created from them keep their cards as they were, and its 2 active discussions move to No board. Nothing changes on GitHub or on disk." */
@@ -188,7 +193,7 @@ export function removalLines(
   if (removal.deploys > 0) {
     lines.push({
       label: "",
-      names: `The deploy configuration of ${pluralize(removal.deploys, "repository", "repositories")} is removed.`,
+      names: deploysRemovedLine(removal.deploys),
     });
   }
   return lines;

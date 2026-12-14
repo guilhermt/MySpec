@@ -2,10 +2,12 @@ import { useState } from "react";
 import { Button } from "@/components/system/Button";
 import { CutText } from "@/components/system/CutText";
 import {
+  deploysLine,
   localBoardRowName,
   localCountsLine,
   localRepositoriesLine,
 } from "@/features/boards/boards-page";
+import { DeploysDialog } from "@/features/boards/DeploysDialog";
 import { LocalBoardDialog } from "@/features/boards/LocalBoardDialog";
 import { RemoveLocalBoardDialog } from "@/features/boards/RemoveLocalBoardDialog";
 import { SettingsRow } from "@/features/settings/SettingsList";
@@ -24,6 +26,7 @@ export interface LocalBoardRowProps {
 export function LocalBoardRow({ board, onRemoved }: LocalBoardRowProps) {
   const repositories = useRepositories();
   const [editing, setEditing] = useState(false);
+  const [deploying, setDeploying] = useState(false);
   const [removing, setRemoving] = useState(false);
   const count = (board.repositoryIds ?? []).length;
 
@@ -45,6 +48,7 @@ export function LocalBoardRow({ board, onRemoved }: LocalBoardRowProps) {
               className={`${META} text-ink-3`}
             />
             <span className={`${META} text-ink-3`}>{localCountsLine(board)}</span>
+            <span className={`${META} text-ink-3`}>{deploysLine(board)}</span>
           </>
         }
         trailing={
@@ -58,6 +62,14 @@ export function LocalBoardRow({ board, onRemoved }: LocalBoardRowProps) {
               Edit…
             </Button>
             <Button
+              variant="secondary"
+              size="sm"
+              aria-label={`Deploys of ${board.title}`}
+              onClick={() => setDeploying(true)}
+            >
+              Deploys…
+            </Button>
+            <Button
               variant="ghost"
               size="sm"
               aria-label={`Remove ${board.title}`}
@@ -69,6 +81,7 @@ export function LocalBoardRow({ board, onRemoved }: LocalBoardRowProps) {
         }
       />
       <LocalBoardDialog mode="edit" boardId={board.id} open={editing} onOpenChange={setEditing} />
+      <DeploysDialog board={board} open={deploying} onOpenChange={setDeploying} />
       <RemoveLocalBoardDialog
         board={board}
         open={removing}

@@ -10,8 +10,11 @@ import {
   branchesOf,
   type DialogState,
   initialState,
+  ownedElsewhere,
+  type RepositoryState,
   requestOf,
   saveBlock,
+  sharedLine,
   withAdded,
   withChecked,
   withEnvironment,
@@ -54,6 +57,40 @@ type Settings =
   | { status: "reading" }
   | { status: "failed"; message: string }
   | { status: "ready"; state: DialogState };
+
+interface RepositoryCheckProps {
+  repository: RepositoryState;
+  saving: boolean;
+  onCheck: (checked: boolean) => void;
+}
+
+/** RepositoryCheck is the checkbox of a repository, with why it is off or whom it shares its environments with. */
+function RepositoryCheck({ repository, saving, onCheck }: RepositoryCheckProps) {
+  const sharedId = useId();
+  const owned = ownedElsewhere(repository);
+  const shared = owned === "" ? sharedLine(repository) : "";
+  return (
+    <>
+      <Checkbox
+        checked={repository.managed}
+        disabled={saving || owned !== ""}
+        {...(owned !== "" ? { disabledReason: owned } : {})}
+        {...(shared !== "" ? { describedBy: sharedId } : {})}
+        onCheckedChange={onCheck}
+      >
+        <span className="font-medium">{repository.fullName}</span>
+      </Checkbox>
+      {shared !== "" && (
+        <p
+          id={sharedId}
+          className="pl-[calc(var(--space-2)+var(--icon)+var(--space-2))] text-(length:--text-meta) leading-(--leading-meta) text-ink-3"
+        >
+          {shared}
+        </p>
+      )}
+    </>
+  );
+}
 
 function DeploysForm({ board, onOpenChange }: DeploysFormProps) {
   const [settings, setSettings] = useState<Settings>({ status: "reading" });
@@ -151,7 +188,7 @@ function DeploysForm({ board, onOpenChange }: DeploysFormProps) {
   const check = (repositoryId: string, checked: boolean) => {
     edit((current) => withChecked(current, repositoryId, checked));
     const repository = state?.repositories.find((each) => each.repositoryId === repositoryId);
-    if (checked && repository !== undefined) {
+    if (checked && repository !== undefined && repository.githubBoard === "") {
       void readOptions(repositoryId, branchesOf(repository), false);
     }
   };
@@ -220,13 +257,11 @@ function DeploysForm({ board, onOpenChange }: DeploysFormProps) {
               <legend className="mb-(--space-2) font-medium text-ink-1">Repositories</legend>
               {state.repositories.map((repository) => (
                 <div key={repository.repositoryId} className="flex flex-col gap-(--space-2)">
-                  <Checkbox
-                    checked={repository.managed}
-                    disabled={saving}
-                    onCheckedChange={(checked) => check(repository.repositoryId, checked)}
-                  >
-                    <span className="font-medium">{repository.fullName}</span>
-                  </Checkbox>
+                  <RepositoryCheck
+                    repository={repository}
+                    saving={saving}
+                    onCheck={(checked) => check(repository.repositoryId, checked)}
+                  />
                   {repository.managed && repository.options.status === "failed" && (
                     <SunkenLine
                       icon="blocked"
