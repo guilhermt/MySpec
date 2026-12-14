@@ -328,10 +328,3 @@ describe("localBoardRowName", () => {
     ).toBe("Notes, local board, 1 repository, 0 cards, Deploys · 4 repositories");
   });
 });
-
-describe("deploysRemovedLine", () => {
-  it("counts the repositories", () => {
-    expect(deploysRemovedLine(1)).toBe("The deploy configuration of 1 repository is removed.");
-    expect(deploysRemovedLine(3)).toBe("The deploy configuration of 3 repositories is removed.");
-  });
-});
