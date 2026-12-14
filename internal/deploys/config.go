@@ -19,7 +19,7 @@ var (
 	ErrBoardNotFound      = errors.New("deploys: board not found")
 )
 
-// Validate checks a configuration against the repositories the board manages.
+// Validate checks a configuration against the repositories the board may manage.
 // Names and branches are compared trimmed; a branch missing on GitHub is not
 // refused. It runs even when the deploys are off, because the configuration is
 // stored either way.

@@ -295,6 +295,8 @@ func (a *App) attempt(ctx context.Context, p *progress) (err error) {
 		OnChange: a.publish,
 		OnCards:  a.onLocalCards,
 		OnRemove: a.onLocalBoardRemoved,
+		// Read when called, once a.deploys exists.
+		OnLinks: func(ctx context.Context) error { return a.deploys.Reload(ctx) },
 	})
 	newDiscussionDrafts := newdiscussion.New(newdiscussion.Deps{
 		Store: st,
@@ -306,7 +308,7 @@ func (a *App) attempt(ctx context.Context, p *progress) (err error) {
 	})
 	deploySvc := deploys.New(deploys.Deps{
 		GitHub: ghRunner, Store: st.Deploys, Settings: st.Settings,
-		Repositories: repositories.List, Boards: boards.List,
+		Repositories: repositories.List, Boards: boards.List, LocalBoards: localBoards.List,
 		Log: log, OnChange: a.publish, OnFinished: a.onDeployFinished,
 	})
 	worktrees := worktree.New(worktree.Deps{

@@ -137,6 +137,8 @@ type harness struct {
 	dataDir string
 	changes int
 	removed []string
+	links   int   // how many times OnLinks ran
+	linkErr error // what OnLinks fails with, when set
 	cardsOf map[string][]localboard.Entry
 	github  []string
 	nextID  int
@@ -164,6 +166,7 @@ func newHarness(t *testing.T, boards ...localboard.Board) *harness {
 		OnChange: func() { h.changes++ },
 		OnCards:  func(boardID string, entries []localboard.Entry) { h.cardsOf[boardID] = entries },
 		OnRemove: func(boardID string) { h.removed = append(h.removed, boardID) },
+		OnLinks:  func(context.Context) error { h.links++; return h.linkErr },
 	})
 	if err := h.Load(t.Context()); err != nil {
 		t.Fatalf("Load() = %v, want nil", err)
@@ -668,5 +671,37 @@ func TestABoardAddedWhileACardsWriteReloadsIsNotLostToIt(t *testing.T) {
 	}
 	if got := len(svc.List()); got != 2 {
 		t.Errorf("List() has %d boards, want 2: the reload undid the Add", got)
+	}
+}
+
+func TestTheDeploysFollowAnUpdateAndARemoval(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, boardOf("a", "Roadmap", "web"), boardOf("b", "Plan", "api"))
+
+	if err := h.Update(t.Context(), "a", localboard.SaveParams{Title: "Roadmap", RepositoryIDs: []string{"docs"}}); err != nil {
+		t.Fatalf("Update() = %v, want nil", err)
+	}
+	if h.links != 1 {
+		t.Errorf("OnLinks after Update = %d calls, want 1", h.links)
+	}
+	if err := h.Remove(t.Context(), "b"); err != nil {
+		t.Fatalf("Remove() = %v, want nil", err)
+	}
+	if h.links != 2 {
+		t.Errorf("OnLinks after Remove = %d calls, want 2", h.links)
+	}
+}
+
+func TestAFailureOfTheDeploysComesBack(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, boardOf("a", "Roadmap", "web"), boardOf("b", "Plan", "api"))
+	h.linkErr = errors.New("read failed")
+
+	err := h.Update(t.Context(), "a", localboard.SaveParams{Title: "Roadmap", RepositoryIDs: []string{"docs"}})
+	if !errors.Is(err, h.linkErr) {
+		t.Errorf("Update() = %v, want the failure of OnLinks", err)
+	}
+	if err = h.Remove(t.Context(), "b"); !errors.Is(err, h.linkErr) {
+		t.Errorf("Remove() = %v, want the failure of OnLinks", err)
 	}
 }

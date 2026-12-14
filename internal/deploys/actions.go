@@ -136,12 +136,12 @@ func (s *Service) Merge(repositoryID string, position int) error {
 
 // begin checks that kind is available at position and records the action.
 func (s *Service) begin(repositoryID string, position int, kind Kind) (begun, error) {
-	repos := s.repositories()
+	w := s.look()
 
 	s.mu.Lock()
 	var m managed
 	found := false
-	for _, candidate := range s.managedLocked(repos) {
+	for _, candidate := range s.managedLocked(w) {
 		if candidate.repo.ID == repositoryID {
 			m, found = candidate, true
 		}
@@ -294,12 +294,12 @@ func (s *Service) runMerge(b begun) {
 
 // managedRepository is the managed repository of id now.
 func (s *Service) managedRepository(id string) (managed, bool) {
-	repos := s.repositories()
+	w := s.look()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for _, m := range s.managedLocked(repos) {
+	for _, m := range s.managedLocked(w) {
 		if m.repo.ID == id {
 			return m, true
 		}
@@ -406,10 +406,10 @@ func (s *Service) watch() {
 // its run, a run that ended calls OnFinished. It does nothing when there is
 // nothing to look at.
 func (s *Service) tick(ctx context.Context) {
-	repos := s.repositories()
+	w := s.look()
 
 	s.mu.Lock()
-	watches := s.watchesLocked(repos)
+	watches := s.watchesLocked(w)
 	s.mu.Unlock()
 	if len(watches) == 0 {
 		return
@@ -419,12 +419,12 @@ func (s *Service) tick(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
-	missing := s.readMissing(ctx, repos, runs)
+	missing := s.readMissing(ctx, w.repos, runs)
 	if ctx.Err() != nil {
 		return
 	}
 
-	finished, changed := s.applyRuns(repos, runs, missing)
+	finished, changed := s.applyRuns(w.repos, runs, missing)
 	for _, f := range finished {
 		s.log.Info("deploy finished", "repository", f.FullName, "environment", f.Environment, "succeeded", f.Succeeded, "run", f.RunID)
 		if s.onFinished != nil {
@@ -440,14 +440,14 @@ func (s *Service) tick(ctx context.Context) {
 // watchesLocked are the environments to look at: the configured ones whose
 // last run is active and the ones the actions in progress wait for. Callers
 // hold the mutex.
-func (s *Service) watchesLocked(repos []repository.Repository) []runWatch {
+func (s *Service) watchesLocked(w world) []runWatch {
 	var watches []runWatch
 	add := func(w runWatch) {
 		if !slices.Contains(watches, w) {
 			watches = append(watches, w)
 		}
 	}
-	for _, m := range s.managedLocked(repos) {
+	for _, m := range s.managedLocked(w) {
 		for j, env := range m.envs {
 			if r := s.environmentReadingLocked(m.repo.ID, m.envs, j); r != nil && r.LastRun != nil && r.LastRun.Active() {
 				add(runWatch{repositoryID: m.repo.ID, owner: m.repo.Owner, name: m.repo.Name, workflowID: env.WorkflowID, branch: env.Branch})
@@ -458,7 +458,7 @@ func (s *Service) watchesLocked(repos []repository.Repository) []runWatch {
 		if action.Phase != PhaseWaitingRun && action.Phase != PhaseRunning {
 			continue
 		}
-		if repo, ok := repositoryOf(repos, key.RepositoryID); ok {
+		if repo, ok := repositoryOf(w.repos, key.RepositoryID); ok {
 			add(runWatch{repositoryID: key.RepositoryID, owner: repo.Owner, name: repo.Name, workflowID: action.workflowID, branch: key.To})
 		}
 	}
