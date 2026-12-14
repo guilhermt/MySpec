@@ -30,7 +30,7 @@ const READING_TEXT = "Reading the deploys of the board…";
 const FIRST_CHECKBOX = '[data-dialog-body] [role="checkbox"]:not([aria-disabled="true"])';
 
 export interface DeploysDialogProps {
-  board: Board;
+  board: Pick<Board, "id" | "title">;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -45,7 +45,7 @@ export function DeploysDialog({ board, open, onOpenChange }: DeploysDialogProps)
 }
 
 interface DeploysFormProps {
-  board: Board;
+  board: Pick<Board, "id" | "title">;
   onOpenChange: (open: boolean) => void;
 }
 

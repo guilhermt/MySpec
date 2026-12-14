@@ -69,6 +69,7 @@ export type SlotKind = "cell" | "passage";
 
 export interface Slot {
   key: string;
+  boardId: string;
   repositoryId: string;
   position: number;
   kind: SlotKind;
@@ -92,13 +93,21 @@ export function neverRead(repo: DeployRepository): boolean {
   return repo.failure !== null && repo.readAt === "";
 }
 
-/** cellKey and passageKey are the slots of an environment. */
-export function cellKey(repositoryId: string, position: number): string {
-  return `${repositoryId}:${position}:cell`;
+/** cellKey and passageKey are the slots of an environment in the section of a board: a repository in two sections has a slot in each. */
+export function cellKey(boardId: string, repositoryId: string, position: number): string {
+  return `${boardId}:${repositoryId}:${position}:cell`;
 }
 
-export function passageKey(repositoryId: string, position: number): string {
-  return `${repositoryId}:${position}:passage`;
+export function passageKey(boardId: string, repositoryId: string, position: number): string {
+  return `${boardId}:${repositoryId}:${position}:passage`;
+}
+
+/** sectionOf is the first section, in the order of the list, that has the repository; null when none of them does. */
+export function sectionOf(boards: readonly DeployBoard[], repositoryId: string): string | null {
+  const board = boards.find((candidate) =>
+    (candidate.repositories ?? []).some((repo) => repo.id === repositoryId),
+  );
+  return board?.id ?? null;
 }
 
 /** envKey is the environment a flash and a change are about, whichever slot shows it. */
@@ -308,7 +317,12 @@ function stateFace(env: DeployEnvironment, state: DeployState, now: number): Fac
  * cellModel is what a cell of the matrix says of an environment. An action in flight wins over the
  * state; a failed action wins the word but keeps the mark of a deploy that failed.
  */
-export function cellModel(repo: DeployRepository, env: DeployEnvironment, now: number): CellModel {
+export function cellModel(
+  boardId: string,
+  repo: DeployRepository,
+  env: DeployEnvironment,
+  now: number,
+): CellModel {
   const { state, failedMark } = statusOf(env);
   const face = actionFace(env, now) ?? stateFace(env, state, now);
   const stale = repo.failure !== null;
@@ -320,7 +334,7 @@ export function cellModel(repo: DeployRepository, env: DeployEnvironment, now: n
     label += `, from the reading of ${readMoment(repo.readAt, now)}`;
   }
   return {
-    key: cellKey(repo.id, env.position),
+    key: cellKey(boardId, repo.id, env.position),
     glyph: face.glyph,
     word: face.word,
     meta: face.meta,
@@ -335,7 +349,11 @@ export function cellModel(repo: DeployRepository, env: DeployEnvironment, now: n
  * passageModel is the passage that leads into an environment, from the one before; null for the
  * first environment, which no passage leads into.
  */
-export function passageModel(repo: DeployRepository, env: DeployEnvironment): PassageModel | null {
+export function passageModel(
+  boardId: string,
+  repo: DeployRepository,
+  env: DeployEnvironment,
+): PassageModel | null {
   if (env.position === 0) {
     return null;
   }
@@ -367,7 +385,7 @@ export function passageModel(repo: DeployRepository, env: DeployEnvironment): Pa
     said = `${text} to deploy`;
   }
   return {
-    key: passageKey(repo.id, env.position),
+    key: passageKey(boardId, repo.id, env.position),
     lit,
     dashed,
     busy,
@@ -406,7 +424,8 @@ export function gridSlots(boards: readonly DeployBoard[]): Slot[][] {
         }
         const slots = environmentsOf(repo).flatMap((env): Slot[] => {
           const cell: Slot = {
-            key: cellKey(repo.id, env.position),
+            key: cellKey(board.id, repo.id, env.position),
+            boardId: board.id,
             repositoryId: repo.id,
             position: env.position,
             kind: "cell",
@@ -416,7 +435,8 @@ export function gridSlots(boards: readonly DeployBoard[]): Slot[][] {
             ? [cell]
             : [
                 {
-                  key: passageKey(repo.id, env.position),
+                  key: passageKey(board.id, repo.id, env.position),
+                  boardId: board.id,
                   repositoryId: repo.id,
                   position: env.position,
                   kind: "passage",

@@ -24,6 +24,7 @@ import {
   NO_RUN_NOTICE,
   openUrl,
   passageKey,
+  sectionOf,
 } from "@/features/deploys/deploy-matrix";
 import { panelModel } from "@/features/deploys/deploy-panel";
 import {
@@ -97,22 +98,23 @@ export function DeploysView() {
   );
   const live = useNow(RUNNING_CLOCK_MS, running);
 
-  // environmentAt is the repository and the environment of a position, when the boards shown have them.
+  // environmentAt is the repository and the environment of a position in the section of a board, when the boards shown have them.
   const environmentAt = (
+    boardId: string,
     repositoryId: string,
     position: number,
-  ): { repo: DeployRepository; env: DeployEnvironment } | null => {
-    for (const board of shown) {
-      for (const repo of board.repositories ?? []) {
-        const env = repo.id === repositoryId ? environmentsOf(repo)[position] : undefined;
-        if (env !== undefined) {
-          return { repo, env };
-        }
+  ): { board: DeployBoard; repo: DeployRepository; env: DeployEnvironment } | null => {
+    const board = shown.find((candidate) => candidate.id === boardId);
+    for (const repo of board?.repositories ?? []) {
+      const env = repo.id === repositoryId ? environmentsOf(repo)[position] : undefined;
+      if (board !== undefined && env !== undefined) {
+        return { board, repo, env };
       }
     }
     return null;
   };
-  const openEnvironment = open === null ? null : environmentAt(open.repositoryId, open.position);
+  const openEnvironment =
+    open === null ? null : environmentAt(open.boardId, open.repositoryId, open.position);
 
   // Opening the view reads the deploys again, and it goes on every minute while the view is open;
   // the stored reading shows meanwhile.
@@ -165,8 +167,17 @@ export function DeploysView() {
     if (target === undefined) {
       return;
     }
-    const key = cellKey(target.repositoryId, target.position);
-    setOpen({ repositoryId: target.repositoryId, position: target.position, from: "cell" });
+    const boardId = sectionOf(shown, target.repositoryId);
+    if (boardId === null) {
+      return;
+    }
+    const key = cellKey(boardId, target.repositoryId, target.position);
+    setOpen({
+      boardId,
+      repositoryId: target.repositoryId,
+      position: target.position,
+      from: "cell",
+    });
     setFocusKey(key);
     root.current?.querySelector<HTMLElement>(`[${SLOT_ATTRIBUTE}="${CSS.escape(key)}"]`)?.focus();
   }, [target]);
@@ -195,8 +206,8 @@ export function DeploysView() {
     if (inPanel && from !== null) {
       const key =
         from.from === "cell"
-          ? cellKey(from.repositoryId, from.position)
-          : passageKey(from.repositoryId, from.position);
+          ? cellKey(from.boardId, from.repositoryId, from.position)
+          : passageKey(from.boardId, from.repositoryId, from.position);
       root.current?.querySelector<HTMLElement>(`[${SLOT_ATTRIBUTE}="${CSS.escape(key)}"]`)?.focus();
     }
   };
@@ -222,7 +233,8 @@ export function DeploysView() {
   // activate is a click on a cell or a passage: it records the slot, and on the open one clears it.
   const activate = (slot: OpenSlot) =>
     setOpen((current) =>
-      current?.repositoryId === slot.repositoryId &&
+      current?.boardId === slot.boardId &&
+      current.repositoryId === slot.repositoryId &&
       current.position === slot.position &&
       current.from === slot.from
         ? null
@@ -266,7 +278,7 @@ export function DeploysView() {
     const panel = eventTarget.closest(".list-panel");
     const found =
       slot !== undefined
-        ? environmentAt(slot.repositoryId, slot.position)
+        ? environmentAt(slot.boardId, slot.repositoryId, slot.position)
         : panel === null
           ? null
           : openEnvironment;
@@ -277,7 +289,12 @@ export function DeploysView() {
     const key = event.key.toLowerCase();
     if (key === "enter" && slot !== undefined) {
       event.preventDefault();
-      activate({ repositoryId: slot.repositoryId, position: slot.position, from: slot.kind });
+      activate({
+        boardId: slot.boardId,
+        repositoryId: slot.repositoryId,
+        position: slot.position,
+        from: slot.kind,
+      });
     } else if (key === "d" && slot === undefined && keyNotice(found.env) === null) {
       // In the panel D with an action is its button: what it does and the refusal it shows.
       event.preventDefault();
@@ -316,7 +333,8 @@ export function DeploysView() {
         panel={
           openEnvironment !== null && (
             <DeployPanel
-              key={`${openEnvironment.repo.id}:${openEnvironment.env.position}`}
+              key={`${openEnvironment.board.id}:${openEnvironment.repo.id}:${openEnvironment.env.position}`}
+              board={openEnvironment.board}
               repo={openEnvironment.repo}
               env={openEnvironment.env}
               now={Math.max(now, live)}

@@ -401,6 +401,65 @@ describe("DeploysView", () => {
       expect(screen.getByRole("gridcell", { name: /^api · Staging/ })).toHaveFocus();
     });
 
+    describe("a repository in two sections", () => {
+      const twoSections = () =>
+        makeDeploys({
+          readAt: READ_AT,
+          boards: [
+            makeDeployBoard({
+              id: "first",
+              title: "Roadmap",
+              repositories: [makeDeployRepository(REPO)],
+            }),
+            makeDeployBoard({
+              id: "second",
+              title: "Infra",
+              repositories: [makeDeployRepository(REPO)],
+            }),
+          ],
+        });
+
+      it("opens the panel of the section that was clicked, and only that cell is selected", async () => {
+        const { user } = renderWithStore(<DeploysView />, {
+          ui: { location: { kind: "deploys" } },
+          state: makeState({ deploys: twoSections() }),
+        });
+        const second = within(screen.getByRole("grid", { name: "Infra deploys" })).getByRole(
+          "gridcell",
+          { name: /^api · Staging/ },
+        );
+        const first = within(screen.getByRole("grid", { name: "Roadmap deploys" })).getByRole(
+          "gridcell",
+          { name: /^api · Staging/ },
+        );
+
+        await user.click(second);
+
+        expect(second).toHaveAttribute("aria-selected", "true");
+        expect(first).toHaveAttribute("aria-selected", "false");
+        expect(screen.getByRole("complementary", { name: "Deploy api to Staging" })).toBeVisible();
+      });
+
+      it("opens the target on the first section and puts the focus on its cell", () => {
+        renderWithStore(<DeploysView />, {
+          ui: { location: { kind: "deploys", target: { repositoryId: "api", position: 1 } } },
+          state: makeState({ deploys: twoSections() }),
+        });
+
+        const first = within(screen.getByRole("grid", { name: "Roadmap deploys" })).getByRole(
+          "gridcell",
+          { name: /^api · Staging/ },
+        );
+        expect(first).toHaveFocus();
+        expect(first).toHaveAttribute("aria-selected", "true");
+        const second = within(screen.getByRole("grid", { name: "Infra deploys" })).getByRole(
+          "gridcell",
+          { name: /^api · Staging/ },
+        );
+        expect(second).toHaveAttribute("aria-selected", "false");
+      });
+    });
+
     it("neither flashes nor announces the first snapshot", () => {
       matrix();
 
