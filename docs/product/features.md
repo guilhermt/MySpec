@@ -51,6 +51,8 @@ Cada repositório diz como ficará ligado ao produto:
 - `Registered without a clone`: não cadastrado e sem clone encontrado; será cadastrado sem clone;
 - `<dono/nome> belongs to the board <título>.`: administrado por outro board; a caixa aparece desabilitada, com essa frase como razão.
 
+Um repositório marcado que tem configuração de deploys de boards locais, e que nenhum outro board do GitHub administra, perde essa configuração ao entrar no board: a linha dele diz `→ Its deploy configuration is removed.`, e o rodapé, ao lado do botão, diz `Its deploy configuration is removed.` (um repositório) ou `Their deploy configurations are removed.` (vários).
+
 O botão do último passo, **Add board**, confirma: o board é cadastrado, os repositórios marcados são cadastrados ou ligados a ele, e a primeira leitura dos cards começa. Confirmando, o botão diz `Adding…`, **Cancel** e **Back** ficam tracejados e o diálogo não fecha; uma falha fica no rodapé, com o diálogo aberto e o botão de volta.
 
 ### Editar e remover um board
@@ -59,7 +61,7 @@ O botão do último passo, **Add board**, confirma: o board é cadastrado, os re
 
 Os status finais vêm como o board os guarda. Quando o board mudou desde que foi salvo, uma linha afundada no alto do passo diz o que mudou: `The board changed since it was saved. Archived is gone from its statuses, and QA is new, not marked.`, e, quando o status de cards novos deixou de existir, ` New cards now start with no status.` As opções que deixaram de existir somem, e as novas aparecem desmarcadas, com a etiqueta `new`. O status de cards novos vem como está e volta a `No status` quando a opção deixou de existir.
 
-Os repositórios do board vêm marcados, e os outros repositórios das issues aparecem desmarcados. Acrescentar um repositório segue as regras do cadastro. Um repositório do board que o usuário desmarca sai do board, e a linha dele, afundada, diz para onde vai, com `→` e o texto, que também é a descrição da caixa:
+Os repositórios do board vêm marcados, e os outros repositórios das issues aparecem desmarcados. Um repositório marcado que tem configuração de deploys de boards locais tem a mesma linha e a mesma nota do cadastro. Acrescentar um repositório segue as regras do cadastro. Um repositório do board que o usuário desmarca sai do board, e a linha dele, afundada, diz para onde vai, com `→` e o texto, que também é a descrição da caixa:
 
 - vai para o grupo sem board quando tem clone, tasks ou reviews de pull request: `Moves to No board: it has a clone and 3 archived tasks. Its tasks keep working.`, com as partes que existem entre `a clone`, tasks ativas, tasks arquivadas e reviews, e um fecho só: `Its tasks keep working.` quando tem tasks, `Its reviews keep working.` quando tem só reviews, `Nothing on disk changes.` quando tem só o clone;
 - sai do produto quando não tem nada disso: `Leaves MySpec: it has no clone, tasks or reviews.`
@@ -166,9 +168,9 @@ Um board local está sempre pronto: nunca precisa de leitura, e por isso nunca m
 
 Um repositório está em qualquer número de boards locais e continua em no máximo um board do GitHub.
 
-**Editar.** **Edit…** abre o mesmo diálogo, com o nome e os repositórios atuais, confirmado por **Save**. Desmarcar um repositório o tira só do board local: ele continua cadastrado e no board do GitHub em que estiver, e nunca vai para **No board** nem sai do produto por isso. Os cards dele continuam no board, e a linha desmarcada diz quantos ficam (`3 cards stay on the board without it.`). Um repositório que sai do produto sai de todos os boards locais, e os cards dele continuam nos boards.
+**Editar.** **Edit…** abre o mesmo diálogo, com o nome e os repositórios atuais, confirmado por **Save**. Desmarcar um repositório o tira só do board local: ele continua cadastrado e no board do GitHub em que estiver, e nunca vai para **No board** nem sai do produto por isso. Os cards dele continuam no board, e a linha desmarcada diz quantos ficam (`3 cards stay on the board without it.`). Quando o board é o único que tem a configuração de deploys do repositório, a linha acrescenta ` Its deploy configuration is removed.`, e o rodapé, ao lado de **Save**, diz `Its deploy configuration is removed.` (um repositório) ou `Their deploy configurations are removed.` (vários). A razão que impede o botão tem precedência sobre a nota. Quando outro board local também tem a configuração, ela fica e nada é dito. Um repositório que sai do produto sai de todos os boards locais, e os cards dele continuam nos boards.
 
-**Remover.** **Remove…** abre uma confirmação, com o foco em **Cancel**, que diz o que acontece: `Its 15 cards are deleted. Tasks created from them keep their cards as they were, and its 2 active discussions move to No board. Nothing changes on GitHub or on disk.` A frase não tem a parte que dá zero (`1 card is deleted.`, `The board has no cards.`). Os repositórios continuam cadastrados, as tasks guardam o card como estava, e as discussões ativas e as tasks passam ao grupo **No board**. `Ctrl+Enter` não confirma.
+**Remover.** **Remove…** abre uma confirmação, com o foco em **Cancel**, que diz o que acontece: `Its 15 cards are deleted. Tasks created from them keep their cards as they were, and its 2 active discussions move to No board. Nothing changes on GitHub or on disk.` A frase não tem a parte que dá zero (`1 card is deleted.`, `The board has no cards.`). Os repositórios continuam cadastrados, as tasks guardam o card como estava, e as discussões ativas e as tasks passam ao grupo **No board**. Quando o board é o único que tem a configuração de deploys de alguns repositórios, uma linha afundada diz `The deploy configuration of 2 repositories is removed.` (`of 1 repository`). `Ctrl+Enter` não confirma.
 
 **Os cards.** Um card local tem:
 

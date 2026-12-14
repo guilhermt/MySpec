@@ -262,6 +262,13 @@ describe("localCountsLine", () => {
   });
 });
 
+describe("deploysRemovedLine", () => {
+  it("counts the repositories whose deploy configuration goes", () => {
+    expect(deploysRemovedLine(1)).toBe("The deploy configuration of 1 repository is removed.");
+    expect(deploysRemovedLine(3)).toBe("The deploy configuration of 3 repositories is removed.");
+  });
+});
+
 describe("localRemovalSentence", () => {
   const TAIL = "Nothing changes on GitHub or on disk.";
 

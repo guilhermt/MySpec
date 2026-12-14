@@ -165,6 +165,11 @@ export function localRemovalSentence(removal: LocalBoardRemoval): string {
   return `${deleted} ${kept}${moved}. Nothing changes on GitHub or on disk.`;
 }
 
+/** deploysRemovedLine is "The deploy configuration of 3 repositories is removed." */
+export function deploysRemovedLine(count: number): string {
+  return `The deploy configuration of ${pluralize(count, "repository", "repositories")} is removed.`;
+}
+
 /**
  * removalLines are "To No board: …" and "Leaves MySpec: …, with no clone, tasks or reviews", each
  * only when it has names, and, with a label of "", the sentence of the deploy configurations that

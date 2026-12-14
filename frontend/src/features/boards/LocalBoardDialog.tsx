@@ -6,10 +6,13 @@ import { Field } from "@/components/system/Field";
 import { Input } from "@/components/system/Input";
 import {
   cardsOf,
+  deploysNote,
   footerReason,
+  losesDeploys,
   onBoardLine,
   sortedRepositories,
   staysLine,
+  uncheckedLine,
 } from "@/features/boards/local-board-dialog";
 import { messageOf } from "@/lib/errors";
 import { addLocalBoard, updateLocalBoard } from "@/store/actions";
@@ -61,6 +64,14 @@ function LocalBoardForm({ boardId, onOpenChange }: LocalBoardFormProps) {
   }, [boardId, board, saving, onOpenChange]);
 
   const reason = footerReason(mode, name, checked.size);
+  // The repositories the board has and the edit unchecks; the ones it alone configures lose it.
+  const unchecked = listed.filter(
+    (each) => mode === "edit" && !checked.has(each.id) && board?.repositoryIds?.includes(each.id),
+  );
+  const note = deploysNote(
+    board === null ? 0 : unchecked.filter((each) => losesDeploys(each, board.id)).length,
+  );
+  const footerText = reason !== "" ? reason : note;
 
   const toggle = (id: string, on: boolean) =>
     setChecked((current) => {
@@ -143,12 +154,15 @@ function LocalBoardForm({ boardId, onOpenChange }: LocalBoardFormProps) {
             <ul className="divide-y divide-line-1 rounded-md border border-line-1">
               {listed.map((repository) => {
                 const on = checked.has(repository.id);
-                const stays =
+                const consequence =
                   mode === "edit" &&
                   board !== null &&
                   !on &&
                   board.repositoryIds?.includes(repository.id)
-                    ? staysLine(cardsOf(board, repository.id))
+                    ? uncheckedLine(
+                        staysLine(cardsOf(board, repository.id)),
+                        losesDeploys(repository, board.id),
+                      )
                     : "";
                 const where = onBoardLine(repository, boards);
                 return (
@@ -156,7 +170,7 @@ function LocalBoardForm({ boardId, onOpenChange }: LocalBoardFormProps) {
                     key={repository.id}
                     fullName={repository.fullName}
                     description={where}
-                    stays={stays}
+                    consequence={consequence}
                     checked={on}
                     disabled={saving}
                     onCheckedChange={(next) => toggle(repository.id, next)}
@@ -169,14 +183,16 @@ function LocalBoardForm({ boardId, onOpenChange }: LocalBoardFormProps) {
       </DialogBody>
       <DialogFooter
         {...(saveError !== null ? { refusal: saveError } : {})}
-        {...(reason !== "" ? { reason: { id: reasonId, text: reason } } : {})}
+        {...(footerText !== ""
+          ? { reason: { id: reasonId, text: footerText, lines: 2 as const } }
+          : {})}
       >
         <DialogCancel disabled={saving} />
         <Button
           variant="primary"
           shortcut="Ctrl ↵"
           disabled={reason !== ""}
-          {...(reason !== "" ? { reasonId } : {})}
+          {...(footerText !== "" ? { reasonId } : {})}
           loading={saving}
           loadingLabel={mode === "add" ? "Adding…" : "Saving…"}
           onClick={() => void save()}
@@ -192,8 +208,8 @@ interface LocalRepositoryRowProps {
   fullName: string;
   /** description is where the repository is already, "On the board Roadmap"; "" with none. */
   description: string;
-  /** stays is what unchecking leaves behind; "" with nothing. */
-  stays: string;
+  /** consequence is what unchecking does; "" with nothing. */
+  consequence: string;
   checked: boolean;
   disabled: boolean;
   onCheckedChange: (checked: boolean) => void;
@@ -202,12 +218,12 @@ interface LocalRepositoryRowProps {
 function LocalRepositoryRow({
   fullName,
   description,
-  stays,
+  consequence,
   checked,
   disabled,
   onCheckedChange,
 }: LocalRepositoryRowProps) {
-  const staysId = useId();
+  const consequenceId = useId();
   return (
     <li className="flex flex-col px-(--space-3) py-(--space-1-5)">
       <div className="flex items-center gap-(--space-3)">
@@ -215,7 +231,7 @@ function LocalRepositoryRow({
           checked={checked}
           onCheckedChange={onCheckedChange}
           disabled={disabled}
-          {...(stays !== "" ? { describedBy: staysId } : {})}
+          {...(consequence !== "" ? { describedBy: consequenceId } : {})}
           className="shrink-0"
         >
           <span className="font-medium">{fullName}</span>
@@ -226,12 +242,12 @@ function LocalRepositoryRow({
           </span>
         )}
       </div>
-      {stays !== "" && (
+      {consequence !== "" && (
         <p
-          id={staysId}
+          id={consequenceId}
           className="pb-(--space-1) pl-[calc(var(--space-2)+var(--icon)+var(--space-2))] text-(length:--text-meta) leading-(--leading-meta) text-ink-2"
         >
-          {`→ ${stays}`}
+          {`→ ${consequence}`}
         </p>
       )}
     </li>

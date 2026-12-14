@@ -270,6 +270,13 @@ describe("consequence", () => {
     expect(consequence({ ...moving, release: "", deploys: true }, null)).toBe("");
   });
 
+  it("says a checked repository with local deploys loses them, unless another board has it", () => {
+    const entering = { ...moving, checked: true, release: "" as const, localDeploys: true };
+    expect(consequence(entering, null)).toBe("Its deploy configuration is removed.");
+    expect(consequence({ ...entering, link: "other_board" }, null)).toBe("");
+    expect(consequence({ ...entering, localDeploys: false }, null)).toBe("");
+  });
+
   it("says a repository without a clone, tasks or reviews leaves MySpec", () => {
     expect(consequence({ ...moving, release: "leave" }, null)).toBe(
       "Leaves MySpec: it has no clone, tasks or reviews.",
@@ -312,6 +319,28 @@ describe("footerSum", () => {
     expect(footerSum([staying, options[2] as never], initially)).toBe(
       "acme/billing leaves MySpec.",
     );
+  });
+
+  it("tells the local deploys of the checked repositories, alone or with the clauses", () => {
+    const entering = (name: string) =>
+      makeBoardRepositoryOption({ fullName: name, checked: true, localDeploys: true });
+    expect(footerSum([entering("acme/new")], new Set())).toBe(
+      "Its deploy configuration is removed.",
+    );
+    expect(footerSum([entering("acme/new"), entering("acme/other")], new Set())).toBe(
+      "Their deploy configurations are removed.",
+    );
+    const leaving = makeBoardRepositoryOption({
+      fullName: "acme/billing",
+      checked: false,
+      release: "leave",
+      deploys: true,
+    });
+    expect(footerSum([entering("acme/new"), leaving], initially)).toBe(
+      "acme/billing leaves MySpec. Their deploy configurations are removed.",
+    );
+    const foreign = { ...entering("acme/x"), link: "other_board" as const };
+    expect(footerSum([foreign], new Set())).toBe("");
   });
 
   it("is empty with nothing unchecked", () => {

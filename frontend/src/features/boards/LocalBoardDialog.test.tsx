@@ -36,7 +36,7 @@ function add() {
   return { ...rendered, onOpenChange };
 }
 
-function edit() {
+function edit(repositories = REPOSITORIES) {
   const onOpenChange = vi.fn();
   const board = makeLocalBoard({
     title: "Notes",
@@ -49,7 +49,7 @@ function edit() {
   });
   const rendered = renderWithStore(
     <LocalBoardDialog mode="edit" boardId={board.id} open onOpenChange={onOpenChange} />,
-    { state: makeState({ repositories: REPOSITORIES, boards: [board] }) },
+    { state: makeState({ repositories, boards: [board] }) },
   );
   return { ...rendered, onOpenChange };
 }
@@ -161,6 +161,46 @@ describe("LocalBoardDialog", () => {
     );
     await user.click(screen.getByRole("checkbox", { name: /acme\/api/ }));
     expect(screen.queryByText(/stay on the board without it/)).not.toBeInTheDocument();
+  });
+
+  it("warns on the row and in the footer, only for the repositories the board alone configures", async () => {
+    const { user } = edit([
+      makeRepository({
+        id: "r-api",
+        owner: "acme",
+        name: "api",
+        fullName: "acme/api",
+        localDeployBoardIds: ["local-board-1"],
+      }),
+      makeRepository({
+        id: "r-docs",
+        owner: "acme",
+        name: "docs",
+        fullName: "acme/docs",
+        localDeployBoardIds: ["local-board-1", "local-board-2"],
+      }),
+    ]);
+
+    await user.click(screen.getByRole("checkbox", { name: /acme\/docs/ }));
+    expect(screen.getByText("→ 1 card stays on the board without it.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).not.toHaveAccessibleDescription(/deploy/);
+
+    await user.click(screen.getByRole("checkbox", { name: /acme\/api/ }));
+    expect(
+      screen.getByText(
+        "→ 2 cards stay on the board without it. Its deploy configuration is removed.",
+      ),
+    ).toBeInTheDocument();
+    // With no repository left, the reason of the primary comes before the note.
+    expect(screen.getByRole("button", { name: "Save" })).toHaveAccessibleDescription(
+      "Check at least one repository.",
+    );
+
+    await user.click(screen.getByRole("checkbox", { name: /acme\/docs/ }));
+    expect(screen.getByRole("button", { name: "Save" })).toHaveAccessibleDescription(
+      "Its deploy configuration is removed.",
+    );
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 
   it("saves the changes of the board", async () => {
