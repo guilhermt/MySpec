@@ -56,7 +56,7 @@ const (
 	documentMarkersVersion = 32
 	parallelStepsVersion   = 34
 	localBoardsVersion     = 35
-	latestVersion          = 35
+	latestVersion          = 36
 )
 
 // upgradeTime is the instant the repositories of the fake upgrades are stamped

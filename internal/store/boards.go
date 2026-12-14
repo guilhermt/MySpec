@@ -227,7 +227,9 @@ func (r *BoardsRepo) SaveFailure(ctx context.Context, boardID string, f board.Fa
 }
 
 // applyLinks ties each repository of links to a board: a registered one gets
-// the board, and its clone when it has none; a new one is registered.
+// the board, and its clone when it has none; a new one is registered. A
+// repository that enters a board of GitHub leaves the deploys of the local
+// boards.
 func applyLinks(ctx context.Context, tx *sql.Tx, boardID string, links []board.Link) error {
 	const forget = `DELETE FROM deploy_repositories WHERE repository_id = ? AND board_id <> ?`
 	const link = `UPDATE repositories SET board_id = ? WHERE id = ?`
@@ -254,7 +256,7 @@ func applyLinks(ctx context.Context, tx *sql.Tx, boardID string, links []board.L
 			return fmt.Errorf("set clone of repository %s: %w", l.RepositoryID, err)
 		}
 	}
-	return nil
+	return pruneLocalDeploys(ctx, tx)
 }
 
 // insertRepository registers the new repository of link. A repository starts
