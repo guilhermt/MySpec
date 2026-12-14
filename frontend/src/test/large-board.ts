@@ -201,6 +201,7 @@ function repository(name: string): Repository {
     archivedReviews: 0,
     archivedDiscussions: 0,
     localBoardIds: [],
+    localDeployBoardIds: [],
   };
 }
 

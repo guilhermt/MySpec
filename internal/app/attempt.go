@@ -490,7 +490,7 @@ func (a *App) bound(
 		Discussion: bindings.NewDiscussionService(a.discussionFlow, a.discussions, a.newDiscussionDrafts, repositories, cardImages, a.localBoards, log),
 		Attention:  bindings.NewAttentionService(a.attention),
 		History:    bindings.NewHistoryService(a.historySources(), log),
-		Deploy:     bindings.NewDeployService(a.deploys, repositories.List, log),
+		Deploy:     bindings.NewDeployService(a.deploys, repositories.List, boards.List, a.localBoards.List, log),
 	}
 }
 

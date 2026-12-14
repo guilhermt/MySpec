@@ -38,8 +38,22 @@ function stateOf(managed = true): DialogState {
     makeDeploySettings({
       enabled: true,
       repositories: [
-        { repositoryId: "r-web", fullName: "dev/web", managed: false, environments: ENVIRONMENTS },
-        { repositoryId: "r-api", fullName: "dev/api", managed, environments: ENVIRONMENTS },
+        {
+          repositoryId: "r-web",
+          fullName: "dev/web",
+          managed: false,
+          environments: ENVIRONMENTS,
+          githubBoard: "",
+          sharedWith: [],
+        },
+        {
+          repositoryId: "r-api",
+          fullName: "dev/api",
+          managed,
+          environments: ENVIRONMENTS,
+          githubBoard: "",
+          sharedWith: [],
+        },
       ],
     }),
   );

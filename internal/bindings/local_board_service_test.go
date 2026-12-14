@@ -272,3 +272,60 @@ func TestCheckBoardRepositoryOfALocalBoardDoesNotRefuseARepositoryOfAnotherBoard
 		t.Errorf("local boards = %d, want 1", option.LocalBoards)
 	}
 }
+
+func TestPreviewRemoveLocalBoardCountsTheDeploysOnlyItManages(t *testing.T) {
+	t.Parallel()
+
+	f, mine := localDeploysFixture(t)
+	err := f.deploySvc.SaveDeploySettings(bindings.SaveDeploySettingsRequest{
+		BoardID: mine, Enabled: true,
+		Repositories: []bindings.DeployRepositoryChoice{{
+			RepositoryID: "repo-3",
+			Environments: []bindings.DeployEnvironmentSettings{
+				{Name: "Dev", Branch: "dev", WorkflowID: 1, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml"},
+				{Name: "Prod", Branch: "main", WorkflowID: 1, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml"},
+			},
+		}, {
+			RepositoryID: "repo-2",
+			Environments: []bindings.DeployEnvironmentSettings{
+				{Name: "Dev", Branch: "dev", WorkflowID: 1, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml"},
+				{Name: "Prod", Branch: "main", WorkflowID: 1, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml"},
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("SaveDeploySettings() = %v, want nil", err)
+	}
+
+	got, err := f.boardService.PreviewRemoveLocalBoard(mine)
+	if err != nil {
+		t.Fatalf("PreviewRemoveLocalBoard() = %v, want nil", err)
+	}
+	if got.Deploys != 1 {
+		t.Errorf("Deploys = %d, want 1: dev/api is also managed by two other boards", got.Deploys)
+	}
+}
+
+func TestCheckBoardRepositoryMarksTheRepositoryWhoseDeploysOfLocalBoardsItRemoves(t *testing.T) {
+	t.Parallel()
+
+	f, _ := localDeploysFixture(t)
+	f.github.reply(`{"repository":{"nameWithOwner":"dev/api"}}`)
+
+	option, err := f.boardService.CheckBoardRepository(testBoardID, "dev/api")
+	if err != nil {
+		t.Fatalf("CheckBoardRepository(dev/api) = %v, want nil", err)
+	}
+	if !option.LocalDeploys {
+		t.Errorf("LocalDeploys = false, want true for a repository the local boards manage")
+	}
+
+	f.github.reply(`{"repository":{"nameWithOwner":"dev/lib"}}`)
+	option, err = f.boardService.CheckBoardRepository(testBoardID, "dev/lib")
+	if err != nil {
+		t.Fatalf("CheckBoardRepository(dev/lib) = %v, want nil", err)
+	}
+	if option.LocalDeploys {
+		t.Errorf("LocalDeploys = true, want false for a repository no local board manages")
+	}
+}

@@ -9,8 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -411,6 +413,7 @@ type fixture struct {
 	tasks          *bindings.TaskService
 	boardService   *bindings.BoardService
 	deploySvc      *bindings.DeployService
+	repoIDs        atomic.Int32 // the repositories the fixture registered
 	deploys        *deploys.Service
 	deployGH       *fakeDeployGitHub
 	reviewSvc      *bindings.ReviewService
@@ -506,7 +509,13 @@ func newFixture(t *testing.T) *fixture {
 		Counts:   func(id string) (int, int) { return f.taskSvc.Counts(id) },
 		Reviews:  func(id string) (int, int) { return f.prReviews.Counts(id) },
 		Log:      log,
-		NewID:    func() string { return testRepoID },
+		NewID: func() string {
+			// The first repository of a fixture is testRepoID.
+			if n := f.repoIDs.Add(1); n > 1 {
+				return "repo-" + strconv.Itoa(int(n))
+			}
+			return testRepoID
+		},
 		ScanRoot: f.scanRoot,
 	})
 	f.taskSvc, err = task.New(task.Deps{
@@ -557,7 +566,7 @@ func newFixture(t *testing.T) *fixture {
 	f.deployGH = &fakeDeployGitHub{}
 	f.deploys = deploys.New(deploys.Deps{
 		GitHub: f.deployGH, Store: st.Deploys, Settings: st.Settings,
-		Repositories: f.repositories.List, Boards: f.boards.List, Log: log,
+		Repositories: f.repositories.List, Boards: f.boards.List, LocalBoards: f.localBoards.List, Log: log,
 	})
 	t.Cleanup(f.deploys.Close)
 
@@ -654,7 +663,7 @@ func newFixture(t *testing.T) *fixture {
 		f.unseenDraftImages, f.hasConversation, log,
 	)
 	f.boardService = bindings.NewBoardService(f.boards, f.localBoards, f.cardImages, f.deploys, f.discussions, f.taskSvc, log)
-	f.deploySvc = bindings.NewDeployService(f.deploys, f.repositories.List, log)
+	f.deploySvc = bindings.NewDeployService(f.deploys, f.repositories.List, f.boards.List, f.localBoards.List, log)
 	f.reviewSvc = bindings.NewReviewService(
 		f.reviewFlow, f.prReviews, f.pullRequests, f.worktrees, f.editor.open, log,
 	)
@@ -875,12 +884,20 @@ func (f *fixture) waitStepWhere(
 func (f *fixture) register(t *testing.T, dir string) string {
 	t.Helper()
 
+	return f.registerAs(t, dir, "dev", "web")
+}
+
+// registerAs registers the clone in dir as owner/name. The first repository of
+// a fixture has the id testRepoID, the next ones repo-2, repo-3 and so on.
+func (f *fixture) registerAs(t *testing.T, dir, owner, name string) string {
+	t.Helper()
+
 	// The app checks the clone before it acts on it, so a folder the test did
 	// not clone is given the .git directory that makes it one.
 	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o750); err != nil {
 		t.Fatalf("MkdirAll(%s) = %v, want nil", dir, err)
 	}
-	f.setIdentity(dir, repository.Identity{Owner: "dev", Name: "web"})
+	f.setIdentity(dir, repository.Identity{Owner: owner, Name: name})
 	repo, err := f.repositories.Add(t.Context(), dir)
 	if err != nil {
 		t.Fatalf("Add(%s) = %v, want nil", dir, err)
@@ -1011,7 +1028,7 @@ func (f *fixture) taskArtifacts(id string) task.Artifacts {
 func (f *fixture) snapshot() bindings.State {
 	repositories := bindings.FromRepositories(
 		f.repositories.List(), f.repositories.Missing, f.taskSvc.Counts, f.prReviews.Counts,
-		f.repositories.Cloning, f.localBoards.BoardsOf,
+		f.repositories.Cloning, f.localBoards.BoardsOf, f.deploys.LocalMarks,
 	)
 	return bindings.State{
 		Repositories:        repositories,
@@ -1040,7 +1057,7 @@ func (f *fixture) snapshot() bindings.State {
 		), bindings.FromLocalBoards(
 			f.localBoards.List(), f.localBoards.Entries,
 			f.repositories.List(), f.repositories.Missing, f.taskSvc.CardTasks(), f.taskSvc.CardWork(),
-			f.discussions.CardWriters(), f.discussions.LocalCardUses,
+			f.discussions.CardWriters(), f.discussions.LocalCardUses, f.deploys.Configs(),
 		)...)),
 		Deploys: bindings.FromDeploys(f.deploys.Overview()),
 		ReviewCenter: bindings.FromReviewCenter(

@@ -138,7 +138,7 @@ func (a *App) boardStates(cardTasks map[string]task.CardTaskIDs) []bindings.Boar
 	local := bindings.FromLocalBoards(
 		a.localBoards.List(), a.localBoards.Entries,
 		repositories, a.repositories.Missing, cardTasks, a.tasks.CardWork(),
-		writers, a.discussions.LocalCardUses,
+		writers, a.discussions.LocalCardUses, a.deploys.Configs(),
 	)
 	return bindings.SortBoards(append(github, local...))
 }
@@ -153,7 +153,7 @@ func (a *App) localDiscussions() bindings.LocalDiscussions {
 func (a *App) repositoryStates() []bindings.Repository {
 	repositories := bindings.FromRepositories(
 		a.repositories.List(), a.repositories.Missing, a.tasks.Counts, a.prReviews.Counts, a.repositories.Cloning,
-		a.localBoards.BoardsOf,
+		a.localBoards.BoardsOf, a.deploys.LocalMarks,
 	)
 	counts := bindings.ArchivedDiscussionRepositories(a.discussions.ListArchived(), a.discussions.Drafts, repositories)
 	for i := range repositories {

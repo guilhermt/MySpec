@@ -8,7 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/guilhermt/myspec/internal/board"
 	"github.com/guilhermt/myspec/internal/deploys"
+	"github.com/guilhermt/myspec/internal/localboard"
 	"github.com/guilhermt/myspec/internal/repository"
 )
 
@@ -22,13 +24,22 @@ type DeployService struct {
 	late         late[DeployService]
 	deploys      *deploys.Service
 	repositories func() []repository.Repository
+	boards       func() []board.Board
+	localBoards  func() []localboard.Board
 	log          *slog.Logger
 }
 
 // NewDeployService builds the service over the deploys domain. repositories are
-// the registered ones, with their board.
-func NewDeployService(d *deploys.Service, repositories func() []repository.Repository, log *slog.Logger) *DeployService {
-	return &DeployService{deploys: d, repositories: repositories, log: log}
+// the registered ones, with their board; boards and localBoards are the boards
+// of GitHub and the local ones.
+func NewDeployService(
+	d *deploys.Service,
+	repositories func() []repository.Repository,
+	boards func() []board.Board,
+	localBoards func() []localboard.Board,
+	log *slog.Logger,
+) *DeployService {
+	return &DeployService{deploys: d, repositories: repositories, boards: boards, localBoards: localBoards, log: log}
 }
 
 // RefreshDeploys starts a reading of every managed repository. It returns at
@@ -115,6 +126,10 @@ func (s *DeployService) DeploySettings(boardID string) (DeploySettings, error) {
 		Enabled:      config.Enabled,
 		Repositories: []DeployRepositorySettings{},
 	}
+	if local, ok := s.localBoard(boardID); ok {
+		settings.Repositories = s.localDeploySettings(local, saved)
+		return settings, nil
+	}
 	for _, repo := range s.repositories() {
 		if repo.BoardID != boardID {
 			continue
@@ -128,12 +143,83 @@ func (s *DeployService) DeploySettings(boardID string) (DeploySettings, error) {
 			FullName:     repo.FullName(),
 			Managed:      managed,
 			Environments: fromDeployEnvironmentSettings(environments),
+			SharedWith:   []string{},
 		})
 	}
-	slices.SortFunc(settings.Repositories, func(a, b DeployRepositorySettings) int {
+	sortDeployRepositories(settings.Repositories)
+	return settings, nil
+}
+
+// localBoard is the local board of id.
+func (s *DeployService) localBoard(id string) (localboard.Board, bool) {
+	for _, b := range s.localBoards() {
+		if b.ID == id {
+			return b, true
+		}
+	}
+	return localboard.Board{}, false
+}
+
+// localDeploySettings are the repositories of the local board b as its deploys
+// dialog shows them. saved are the environments of this board by repository.
+// A repository on a board of GitHub can't be checked here and one that other
+// local boards manage too starts from their environments.
+func (s *DeployService) localDeploySettings(b localboard.Board, saved map[string][]deploys.Environment) []DeployRepositorySettings {
+	titles := make(map[string]string)
+	for _, other := range s.localBoards() {
+		titles[other.ID] = other.Title
+	}
+	githubTitles := make(map[string]string)
+	for _, g := range s.boards() {
+		githubTitles[g.ID] = g.Title
+	}
+
+	list := []DeployRepositorySettings{}
+	for _, repo := range s.repositories() {
+		if !slices.Contains(b.RepositoryIDs, repo.ID) {
+			continue
+		}
+		settings := DeployRepositorySettings{
+			RepositoryID: repo.ID,
+			FullName:     repo.FullName(),
+			SharedWith:   []string{},
+		}
+		if repo.BoardID != "" {
+			settings.GitHubBoard = githubTitles[repo.BoardID]
+			settings.Environments = fromDeployEnvironmentSettings(deploys.DefaultEnvironments())
+			list = append(list, settings)
+			continue
+		}
+		environments, managed := saved[repo.ID]
+		settings.Managed = managed
+		var others []string
+		for _, id := range s.deploys.LocalMarks(repo.ID) {
+			if id != b.ID {
+				others = append(others, titles[id])
+			}
+		}
+		slices.SortFunc(others, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+		if others != nil {
+			settings.SharedWith = others
+		}
+		if !managed && len(others) > 0 {
+			environments = s.deploys.Environments(repo.ID)
+		}
+		if len(environments) == 0 {
+			environments = deploys.DefaultEnvironments()
+		}
+		settings.Environments = fromDeployEnvironmentSettings(environments)
+		list = append(list, settings)
+	}
+	sortDeployRepositories(list)
+	return list
+}
+
+// sortDeployRepositories orders the repositories by full name ignoring case.
+func sortDeployRepositories(list []DeployRepositorySettings) {
+	slices.SortFunc(list, func(a, b DeployRepositorySettings) int {
 		return strings.Compare(strings.ToLower(a.FullName), strings.ToLower(b.FullName))
 	})
-	return settings, nil
 }
 
 // ReadDeployRepository reads what GitHub offers the configuration of a
