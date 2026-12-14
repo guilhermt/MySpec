@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   cardsOf,
+  deploysNote,
   footerReason,
+  losesDeploys,
   onBoardLine,
   sortedRepositories,
   staysLine,
+  uncheckedLine,
 } from "@/features/boards/local-board-dialog";
 import { makeBoard, makeBoardCard, makeLocalBoard, makeRepository } from "@/test/wails-mock";
 
@@ -56,6 +59,36 @@ describe("cardsOf and staysLine", () => {
     expect(staysLine(3)).toBe("3 cards stay on the board without it.");
     expect(staysLine(1)).toBe("1 card stays on the board without it.");
     expect(staysLine(0)).toBe("");
+  });
+});
+
+describe("losesDeploys", () => {
+  it("is true only when the board is the one that has the deploy configuration", () => {
+    expect(losesDeploys(makeRepository({ localDeployBoardIds: ["b1"] }), "b1")).toBe(true);
+    expect(losesDeploys(makeRepository({ localDeployBoardIds: ["b1", "b2"] }), "b1")).toBe(false);
+    expect(losesDeploys(makeRepository({ localDeployBoardIds: ["b2"] }), "b1")).toBe(false);
+    expect(losesDeploys(makeRepository({ localDeployBoardIds: [] }), "b1")).toBe(false);
+  });
+});
+
+describe("uncheckedLine", () => {
+  it("adds the loss of the deploy configuration to what stays", () => {
+    expect(uncheckedLine("2 cards stay on the board without it.", true)).toBe(
+      "2 cards stay on the board without it. Its deploy configuration is removed.",
+    );
+    expect(uncheckedLine("", true)).toBe("Its deploy configuration is removed.");
+    expect(uncheckedLine("2 cards stay on the board without it.", false)).toBe(
+      "2 cards stay on the board without it.",
+    );
+    expect(uncheckedLine("", false)).toBe("");
+  });
+});
+
+describe("deploysNote", () => {
+  it("is the footer note by how many lose the configuration", () => {
+    expect(deploysNote(0)).toBe("");
+    expect(deploysNote(1)).toBe("Its deploy configuration is removed.");
+    expect(deploysNote(2)).toBe("Their deploy configurations are removed.");
   });
 });
 

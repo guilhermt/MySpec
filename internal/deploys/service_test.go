@@ -2,6 +2,7 @@ package deploys_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -425,5 +426,145 @@ func TestAReadingThatBeganBeforeTheLastOneOfARepositoryDoesNotReplaceIt(t *testi
 	f.service.SaveStarted(apiID, deploys.RepositoryReading{}, readAt)
 	if got := f.repository(t, apiID); got.ReadAt.Equal(readAt) {
 		t.Errorf("ReadAt = %v after a newer reading, want it replaced", got.ReadAt)
+	}
+}
+
+func twoEnvironments() []deploys.Environment {
+	return threeEnvironments()[:2]
+}
+
+func TestSavingTheDeploysOfALocalBoardValidatesAgainstWhatItMayManage(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, withLocalBoards)
+	onGitHub := deploys.BoardConfig{BoardID: infraID, Enabled: true, Repositories: []deploys.RepositoryConfig{{RepositoryID: webID, Environments: threeEnvironments()}}}
+	if err := f.service.SaveConfig(t.Context(), onGitHub); !errors.Is(err, deploys.ErrNotOnBoard) {
+		t.Errorf("SaveConfig(repository of a board of GitHub) = %v, want ErrNotOnBoard", err)
+	}
+	notMarked := deploys.BoardConfig{BoardID: opsID, Enabled: true, Repositories: []deploys.RepositoryConfig{{RepositoryID: apiID, Environments: threeEnvironments()}}}
+	if err := f.service.SaveConfig(t.Context(), notMarked); !errors.Is(err, deploys.ErrNotOnBoard) {
+		t.Errorf("SaveConfig(repository not on the local board) = %v, want ErrNotOnBoard", err)
+	}
+	if err := f.service.SaveConfig(t.Context(), deploys.BoardConfig{BoardID: "local-9"}); !errors.Is(err, deploys.ErrBoardNotFound) {
+		t.Errorf("SaveConfig(unknown board) = %v, want ErrBoardNotFound", err)
+	}
+
+	f.saveLocal(t, infraID, true, threeEnvironments(), libID)
+	waitIdle(t, f.service)
+	if c, ok := f.service.Config(infraID); !ok || len(c.Repositories) != 1 || c.Repositories[0].RepositoryID != libID {
+		t.Errorf("Config(Infra) = %+v, %t, want the configuration of acme/lib", c, ok)
+	}
+}
+
+func TestLocalBoardsThatMarkARepositoryShareItsEnvironments(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, withLocalBoards)
+	f.saveLocal(t, infraID, true, twoEnvironments(), libID)
+	f.saveLocal(t, opsID, true, threeEnvironments(), libID)
+	waitIdle(t, f.service)
+
+	infra, _ := f.service.Config(infraID)
+	if got := len(infra.Repositories[0].Environments); got != 3 {
+		t.Errorf("environments of acme/lib on Infra = %d, want the 3 Ops saved", got)
+	}
+	if got := f.service.Environments(libID); len(got) != 3 {
+		t.Errorf("Environments(acme/lib) = %v, want 3", got)
+	}
+	if got := f.service.Environments("repo-9"); got != nil {
+		t.Errorf("Environments(unknown) = %v, want nil", got)
+	}
+}
+
+func TestARepositoryInTwoLocalSectionsIsReadOnceAndCountedOnce(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, withoutConfig, withLocalBoards, func(f *fixture) {
+		f.github.answerGraphQLRepo(pendingData)
+	})
+	f.saveLocal(t, infraID, true, threeEnvironments(), libID)
+	f.saveLocal(t, opsID, true, threeEnvironments(), libID)
+	f.refresh(t)
+
+	o := f.service.Overview()
+	if len(o.Boards) != 2 {
+		t.Fatalf("sections = %d, want Infra and Ops", len(o.Boards))
+	}
+	for _, b := range o.Boards {
+		if len(b.Repositories) != 1 || b.Repositories[0].RepositoryID != libID {
+			t.Errorf("section %s = %+v, want acme/lib", b.Title, b.Repositories)
+		}
+	}
+	if o.Waiting != 1 {
+		t.Errorf("Waiting = %d, want 1: acme/lib counts once, in two sections", o.Waiting)
+	}
+	f.github.mu.Lock()
+	queries := slices.Clone(f.github.queries)
+	f.github.mu.Unlock()
+	if last := queries[len(queries)-1]; strings.Contains(last, "r1") {
+		t.Errorf("the last query reads two repositories, want one: %s", last)
+	}
+}
+
+func TestALocalBoardTurnedOffOrWithoutARepositoryIsNotASection(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, withLocalBoards)
+	f.saveLocal(t, infraID, false, twoEnvironments(), libID)
+	f.saveLocal(t, opsID, true, twoEnvironments())
+
+	for _, b := range f.service.Overview().Boards {
+		if b.ID == infraID || b.ID == opsID {
+			t.Errorf("the view has the local board %s, want none", b.Title)
+		}
+	}
+}
+
+func TestTheFilterOnALocalBoard(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, withLocalBoards)
+	f.saveLocal(t, infraID, false, twoEnvironments(), libID)
+	if err := f.service.SetFilter(t.Context(), infraID); err != nil {
+		t.Fatalf("SetFilter() = %v, want nil", err)
+	}
+	o := f.service.Overview()
+	if o.FilterGone != deploys.FilterNoDeploys || o.Filter.Title != "Infra" {
+		t.Errorf("FilterGone = %q with title %q, want %q and Infra", o.FilterGone, o.Filter.Title, deploys.FilterNoDeploys)
+	}
+
+	f.mu.Lock()
+	f.locals = f.locals[1:]
+	f.mu.Unlock()
+	if got := f.service.Overview().FilterGone; got != deploys.FilterRemoved {
+		t.Errorf("FilterGone = %q, want %q", got, deploys.FilterRemoved)
+	}
+}
+
+func TestLocalMarksAndSoleMarks(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, withLocalBoards)
+	f.saveLocal(t, infraID, false, twoEnvironments(), libID)
+	f.saveLocal(t, opsID, true, twoEnvironments(), libID)
+
+	if diff := cmp.Diff([]string{infraID, opsID}, f.service.LocalMarks(libID)); diff != "" {
+		t.Errorf("LocalMarks(acme/lib) mismatch (-want +got):\n%s", diff)
+	}
+	if got := f.service.LocalMarks(apiID); got != nil {
+		t.Errorf("LocalMarks(acme/api) = %v, want nil", got)
+	}
+	if got := f.service.SoleMarks(infraID); got != nil {
+		t.Errorf("SoleMarks(Infra) = %v, want nil: Ops marks acme/lib too", got)
+	}
+	if got := f.service.SoleMarks(platformID); got != nil {
+		t.Errorf("SoleMarks(a board of GitHub) = %v, want nil", got)
+	}
+
+	f.mu.Lock()
+	f.locals = f.locals[:1]
+	f.mu.Unlock()
+	if diff := cmp.Diff([]string{libID}, f.service.SoleMarks(infraID)); diff != "" {
+		t.Errorf("SoleMarks(Infra) mismatch (-want +got):\n%s", diff)
 	}
 }

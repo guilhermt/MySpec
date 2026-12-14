@@ -245,10 +245,7 @@ function BoardForm({ boardId, onOpenChange }: BoardFormProps) {
     }
   };
 
-  const sum = useMemo(
-    () => (mode === "edit" ? footerSum(options, initiallyChecked) : ""),
-    [mode, options, initiallyChecked],
-  );
+  const sum = useMemo(() => footerSum(options, initiallyChecked), [options, initiallyChecked]);
 
   // An edit names its board while it is read, as the board is registered.
   const heading = waiting
@@ -386,7 +383,9 @@ function BoardForm({ boardId, onOpenChange }: BoardFormProps) {
                           option.link === "clone" ? chosenCloneOf(option, chosenClones) : ""
                         }
                         disabled={saving}
-                        consequence={mode === "edit" ? consequence(option, own) : ""}
+                        consequence={
+                          mode === "edit" || option.checked ? consequence(option, own) : ""
+                        }
                         onCheckedChange={(checked) =>
                           setOptions((current) =>
                             current.map((each) =>

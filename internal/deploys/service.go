@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/guilhermt/myspec/internal/board"
+	"github.com/guilhermt/myspec/internal/localboard"
 	"github.com/guilhermt/myspec/internal/repository"
 )
 
@@ -28,6 +29,8 @@ const (
 type Store interface {
 	ListDeployConfigs(ctx context.Context) ([]BoardConfig, error)
 	SaveDeployConfig(ctx context.Context, c BoardConfig) error
+	ListLocalDeployConfigs(ctx context.Context) ([]BoardConfig, error)
+	SaveLocalDeployConfig(ctx context.Context, c BoardConfig) error
 }
 
 // Settings persists the filter of the view; store.SettingsRepo implements it.
@@ -43,6 +46,7 @@ type Deps struct {
 	Settings     Settings
 	Repositories func() []repository.Repository // the registered ones, with their board
 	Boards       func() []board.Board           // the registered boards
+	LocalBoards  func() []localboard.Board      // the local boards, with their repositories; may be nil
 	Log          *slog.Logger
 	Now          func() time.Time // defaults to time.Now
 	OnChange     func()           // may be nil
@@ -115,6 +119,7 @@ type Service struct {
 	settings     Settings
 	repositories func() []repository.Repository
 	boards       func() []board.Board
+	localBoards  func() []localboard.Board
 	log          *slog.Logger
 	now          func() time.Time
 	onChange     func()
@@ -157,6 +162,7 @@ func New(deps Deps) *Service {
 		settings:     deps.Settings,
 		repositories: deps.Repositories,
 		boards:       deps.Boards,
+		localBoards:  deps.LocalBoards,
 		log:          log,
 		now:          now,
 		onChange:     deps.OnChange,
@@ -178,6 +184,10 @@ func (s *Service) Sync(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("list deploy configurations: %w", err)
 	}
+	local, err := s.store.ListLocalDeployConfigs(ctx)
+	if err != nil {
+		return fmt.Errorf("list local deploy configurations: %w", err)
+	}
 	raw, ok, err := s.settings.Get(ctx, filterSetting)
 	if err != nil {
 		return fmt.Errorf("read setting %s: %w", filterSetting, err)
@@ -190,8 +200,8 @@ func (s *Service) Sync(ctx context.Context) error {
 		}
 	}
 
-	byBoard := make(map[string]BoardConfig, len(configs))
-	for _, c := range configs {
+	byBoard := make(map[string]BoardConfig, len(configs)+len(local))
+	for _, c := range slices.Concat(configs, local) {
 		byBoard[c.BoardID] = cloneConfig(c)
 	}
 	s.mu.Lock()
@@ -223,27 +233,78 @@ func cloneConfig(c BoardConfig) BoardConfig {
 	return c
 }
 
-// managed is a repository whose deploys the app manages: its board has them on
-// and it has a configuration there.
-type managed struct {
-	repo  repository.Repository
-	board string
-	envs  []Environment
+// owner is a board that may hold deploys, of GitHub or local, with the
+// repositories whose deploys it may manage.
+type owner struct {
+	title    string
+	local    bool
+	eligible map[string]bool // repository ids
 }
 
-// managedLocked lists the managed repositories among repos, by id. Callers
-// hold the mutex.
-func (s *Service) managedLocked(repos []repository.Repository) []managed {
+// world is what the service reads of the outside at each call: the registered
+// repositories, by id, and the owners, by board id.
+type world struct {
+	repos  []repository.Repository
+	byID   map[string]repository.Repository
+	owners map[string]owner
+}
+
+// look reads the world. It never holds the mutex.
+func (s *Service) look() world {
+	w := world{
+		repos:  s.repositories(),
+		byID:   map[string]repository.Repository{},
+		owners: map[string]owner{},
+	}
+	for _, r := range w.repos {
+		w.byID[r.ID] = r
+	}
+	for _, b := range s.boards() {
+		o := owner{title: b.Title, eligible: map[string]bool{}}
+		for _, r := range w.repos {
+			if r.BoardID == b.ID {
+				o.eligible[r.ID] = true
+			}
+		}
+		w.owners[b.ID] = o
+	}
+	if s.localBoards == nil {
+		return w
+	}
+	for _, b := range s.localBoards() {
+		o := owner{title: b.Title, local: true, eligible: map[string]bool{}}
+		for _, id := range b.RepositoryIDs {
+			if r, ok := w.byID[id]; ok && r.BoardID == "" {
+				o.eligible[id] = true
+			}
+		}
+		w.owners[b.ID] = o
+	}
+	return w
+}
+
+// managed is a repository whose deploys the app manages: a board that owns it
+// has them on and a configuration there.
+type managed struct {
+	repo repository.Repository
+	envs []Environment
+}
+
+// managedLocked lists the managed repositories, by id, each once however many
+// boards manage it. Callers hold the mutex.
+func (s *Service) managedLocked(w world) []managed {
 	var found []managed
-	for _, repo := range repos {
-		cfg, ok := s.configs[repo.BoardID]
-		if !ok || !cfg.Enabled {
+	seen := map[string]bool{}
+	for _, id := range slices.Sorted(maps.Keys(s.configs)) {
+		cfg := s.configs[id]
+		o, ok := w.owners[id]
+		if !cfg.Enabled || !ok {
 			continue
 		}
 		for _, rc := range cfg.Repositories {
-			if rc.RepositoryID == repo.ID {
-				found = append(found, managed{repo: repo, board: cfg.BoardID, envs: rc.Environments})
-				break
+			if o.eligible[rc.RepositoryID] && !seen[rc.RepositoryID] {
+				seen[rc.RepositoryID] = true
+				found = append(found, managed{repo: w.byID[rc.RepositoryID], envs: rc.Environments})
 			}
 		}
 	}
@@ -261,10 +322,10 @@ func targetOf(m managed) target {
 // runs is coalesced into one reading after it. Without a managed repository
 // it does nothing, and gh isn't called.
 func (s *Service) Refresh() {
-	repos := s.repositories()
+	w := s.look()
 
 	s.mu.Lock()
-	if s.ctx.Err() != nil || len(s.managedLocked(repos)) == 0 {
+	if s.ctx.Err() != nil || len(s.managedLocked(w)) == 0 {
 		s.mu.Unlock()
 		return
 	}
@@ -284,10 +345,10 @@ func (s *Service) Refresh() {
 // RefreshRepository asks for a reading of one repository: the Try again of a
 // row. It does nothing for a repository that is not managed.
 func (s *Service) RefreshRepository(repositoryID string) {
-	repos := s.repositories()
+	w := s.look()
 
 	s.mu.Lock()
-	if s.ctx.Err() != nil || !slices.ContainsFunc(s.managedLocked(repos), func(m managed) bool { return m.repo.ID == repositoryID }) {
+	if s.ctx.Err() != nil || !slices.ContainsFunc(s.managedLocked(w), func(m managed) bool { return m.repo.ID == repositoryID }) {
 		s.mu.Unlock()
 		return
 	}
@@ -347,11 +408,11 @@ func (s *Service) runReads() {
 // runRead reads every managed repository when all is true, and the managed
 // ones among ids otherwise.
 func (s *Service) runRead(all bool, ids []string) {
-	repos := s.repositories()
+	w := s.look()
 
 	s.mu.Lock()
 	var targets []target
-	for _, m := range s.managedLocked(repos) {
+	for _, m := range s.managedLocked(w) {
 		if all || slices.Contains(ids, m.repo.ID) {
 			targets = append(targets, targetOf(m))
 		}
@@ -502,17 +563,16 @@ func (s *Service) Reading() bool {
 }
 
 // SaveConfig validates and stores the deploys of a board, then asks for a
-// reading: the environments changed.
+// reading: the environments changed. On a local board, the environments of
+// each repository hold for every local board that manages it, so the whole
+// configuration is read again.
 func (s *Service) SaveConfig(ctx context.Context, c BoardConfig) error {
-	if !slices.ContainsFunc(s.boards(), func(b board.Board) bool { return b.ID == c.BoardID }) {
+	w := s.look()
+	o, ok := w.owners[c.BoardID]
+	if !ok {
 		return fmt.Errorf("board %s: %w", c.BoardID, ErrBoardNotFound)
 	}
-	var onBoard []string
-	for _, repo := range s.repositories() {
-		if repo.BoardID == c.BoardID {
-			onBoard = append(onBoard, repo.ID)
-		}
-	}
+	onBoard := slices.Sorted(maps.Keys(o.eligible))
 
 	c = cloneConfig(c)
 	for i := range c.Repositories {
@@ -524,13 +584,21 @@ func (s *Service) SaveConfig(ctx context.Context, c BoardConfig) error {
 	if err := Validate(c, onBoard); err != nil {
 		return err
 	}
-	if err := s.store.SaveDeployConfig(ctx, c); err != nil {
-		return fmt.Errorf("save deploy configuration: %w", err)
+	if o.local {
+		if err := s.store.SaveLocalDeployConfig(ctx, c); err != nil {
+			return fmt.Errorf("save local deploy configuration: %w", err)
+		}
+		if err := s.Sync(ctx); err != nil {
+			return err
+		}
+	} else {
+		if err := s.store.SaveDeployConfig(ctx, c); err != nil {
+			return fmt.Errorf("save deploy configuration: %w", err)
+		}
+		s.mu.Lock()
+		s.configs[c.BoardID] = c
+		s.mu.Unlock()
 	}
-
-	s.mu.Lock()
-	s.configs[c.BoardID] = c
-	s.mu.Unlock()
 
 	s.changed()
 	s.Refresh()
@@ -540,40 +608,41 @@ func (s *Service) SaveConfig(ctx context.Context, c BoardConfig) error {
 // Config is a copy of the deploys of a board, with the repositories that are
 // still of the board; false when the board has none saved.
 func (s *Service) Config(boardID string) (BoardConfig, bool) {
-	repos := s.repositories()
+	w := s.look()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	c, ok := s.configs[boardID]
-	if !ok {
+	o, owned := w.owners[boardID]
+	if !ok || !owned {
 		return BoardConfig{}, false
 	}
-	return stillOnBoard(c, repos), true
+	return stillOnBoard(c, o.eligible), true
 }
 
 // Configs are the deploys of every board that has them, by board id.
 func (s *Service) Configs() []BoardConfig {
-	repos := s.repositories()
+	w := s.look()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	configs := make([]BoardConfig, 0, len(s.configs))
 	for _, id := range slices.Sorted(maps.Keys(s.configs)) {
-		configs = append(configs, stillOnBoard(s.configs[id], repos))
+		if o, ok := w.owners[id]; ok {
+			configs = append(configs, stillOnBoard(s.configs[id], o.eligible))
+		}
 	}
 	return configs
 }
 
-// stillOnBoard is a copy of c without the repositories that left its board,
-// which the store still has until the next reload.
-func stillOnBoard(c BoardConfig, repos []repository.Repository) BoardConfig {
+// stillOnBoard is a copy of c without the repositories its board may no longer
+// manage, which the store still has until the next reload.
+func stillOnBoard(c BoardConfig, eligible map[string]bool) BoardConfig {
 	c = cloneConfig(c)
 	c.Repositories = slices.DeleteFunc(c.Repositories, func(rc RepositoryConfig) bool {
-		return !slices.ContainsFunc(repos, func(r repository.Repository) bool {
-			return r.ID == rc.RepositoryID && r.BoardID == c.BoardID
-		})
+		return !eligible[rc.RepositoryID]
 	})
 	return c
 }
@@ -591,11 +660,7 @@ func (s *Service) SetFilter(ctx context.Context, boardID string) error {
 	filter := Filter{}
 	if boardID != "" {
 		filter.BoardID = boardID
-		for _, b := range s.boards() {
-			if b.ID == boardID {
-				filter.Title = b.Title
-			}
-		}
+		filter.Title = s.look().owners[boardID].title
 	}
 	raw, err := json.Marshal(filter)
 	if err != nil {
@@ -686,15 +751,7 @@ func (s *Service) viewLocked(repositoryID string, envs []Environment, j int) Vie
 // Overview is the view the screen draws, derived from the configuration, the
 // last readings and the actions in flight.
 func (s *Service) Overview() Overview {
-	repos := s.repositories()
-	titles := map[string]string{}
-	for _, b := range s.boards() {
-		titles[b.ID] = b.Title
-	}
-	repoByID := make(map[string]repository.Repository, len(repos))
-	for _, r := range repos {
-		repoByID[r.ID] = r
-	}
+	w := s.look()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -710,25 +767,29 @@ func (s *Service) Overview() Overview {
 		o.Failure = &failure
 	}
 
+	counted := map[string]bool{}
 	for _, id := range slices.Sorted(maps.Keys(s.configs)) {
 		cfg := s.configs[id]
-		title, registered := titles[id]
+		owner, registered := w.owners[id]
 		if !cfg.Enabled || !registered {
 			continue
 		}
-		bo := BoardOverview{ID: id, Title: title, Repositories: []RepositoryOverview{}}
+		bo := BoardOverview{ID: id, Title: owner.title, Repositories: []RepositoryOverview{}}
 		for _, rc := range cfg.Repositories {
-			repo, ok := repoByID[rc.RepositoryID]
-			if !ok || repo.BoardID != id {
+			repo, ok := w.byID[rc.RepositoryID]
+			if !ok || !owner.eligible[rc.RepositoryID] {
 				continue
 			}
 			ro := s.repositoryOverviewLocked(repo, rc.Environments)
-			for _, e := range ro.Environments {
-				if Waiting(e.View) {
-					o.Waiting++
-				}
-				if e.View.Failed {
-					o.Failed = true
+			if !counted[repo.ID] {
+				counted[repo.ID] = true
+				for _, e := range ro.Environments {
+					if Waiting(e.View) {
+						o.Waiting++
+					}
+					if e.View.Failed {
+						o.Failed = true
+					}
 				}
 			}
 			bo.Repositories = append(bo.Repositories, ro)
@@ -757,7 +818,7 @@ func (s *Service) Overview() Overview {
 	}
 	if !listed {
 		o.FilterGone = FilterNoDeploys
-		if _, registered := titles[o.Filter.BoardID]; !registered {
+		if _, registered := w.owners[o.Filter.BoardID]; !registered {
 			o.FilterGone = FilterRemoved
 		}
 	}
@@ -796,6 +857,65 @@ func (s *Service) repositoryOverviewLocked(repo repository.Repository, envs []En
 		ro.Environments[j] = eo
 	}
 	return ro
+}
+
+// LocalMarks are the ids of the local boards that manage the deploys of the
+// repository, by id; nil when none does. A mark counts while the repository is
+// eligible on the board.
+func (s *Service) LocalMarks(repositoryID string) []string {
+	w := s.look()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.localMarksLocked(w, repositoryID)
+}
+
+// localMarksLocked is LocalMarks. Callers hold the mutex.
+func (s *Service) localMarksLocked(w world, repositoryID string) []string {
+	var ids []string
+	for _, id := range slices.Sorted(maps.Keys(s.configs)) {
+		o, ok := w.owners[id]
+		if !ok || !o.local || !o.eligible[repositoryID] {
+			continue
+		}
+		if slices.ContainsFunc(s.configs[id].Repositories, func(rc RepositoryConfig) bool { return rc.RepositoryID == repositoryID }) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// SoleMarks are the repositories whose deploys only the local board of boardID
+// manages, by id: removing the board, or the repository from it, erases their
+// configuration. Nil for none.
+func (s *Service) SoleMarks(boardID string) []string {
+	w := s.look()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	o, ok := w.owners[boardID]
+	if !ok || !o.local {
+		return nil
+	}
+	var ids []string
+	for _, rc := range stillOnBoard(s.configs[boardID], o.eligible).Repositories {
+		if marks := s.localMarksLocked(w, rc.RepositoryID); len(marks) == 1 && marks[0] == boardID {
+			ids = append(ids, rc.RepositoryID)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// Environments are a copy of the environments configured for the repository,
+// in order; nil when it has none.
+func (s *Service) Environments(repositoryID string) []Environment {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return slices.Clone(s.environmentsLocked(repositoryID))
 }
 
 // Start begins watching the runs the app started. Close ends it.

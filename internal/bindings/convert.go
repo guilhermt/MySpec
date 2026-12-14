@@ -43,7 +43,8 @@ import (
 
 // FromRepositories converts the registered repositories, with what the last
 // check found about each clone, whether a clone of it runs, how many tasks
-// and reviews it holds and the local boards it is on (localBoards, which may be
+// and reviews it holds, the local boards it is on (localBoards, which may be
+// nil) and the local boards that manage its deploys (localDeploys, which may be
 // nil). It always returns a slice so the frontend never sees null.
 func FromRepositories(
 	list []repository.Repository,
@@ -52,6 +53,7 @@ func FromRepositories(
 	reviews func(id string) (int, int),
 	cloning func(id string) (bool, string),
 	localBoards func(id string) []string,
+	localDeploys func(id string) []string,
 ) []Repository {
 	converted := make([]Repository, len(list))
 	for i, repo := range list {
@@ -76,6 +78,8 @@ func FromRepositories(
 			ActiveReviews:      activeReviews,
 			ArchivedReviews:    archivedReviews,
 			LocalBoardIDs:      localBoardIDsOf(localBoards, repo.ID),
+
+			LocalDeployBoardIDs: localBoardIDsOf(localDeploys, repo.ID),
 		}
 	}
 	return converted

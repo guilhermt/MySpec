@@ -6,6 +6,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/guilhermt/myspec/internal/bindings"
+	"github.com/guilhermt/myspec/internal/deploys"
 	"github.com/guilhermt/myspec/internal/discussion"
 	"github.com/guilhermt/myspec/internal/flow"
 	"github.com/guilhermt/myspec/internal/localboard"
@@ -39,6 +40,7 @@ func convertLocal(
 		func(id string) bool { return id == "r-missing" },
 		cardTasks, cardWork, map[string]discussion.Writer{},
 		func(string) map[int]discussion.CardUse { return uses },
+		nil,
 	)[0]
 }
 
@@ -58,6 +60,30 @@ func TestFromLocalBoardsCarriesTheBoardWithItsThreeStatuses(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("FromLocalBoards() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestFromLocalBoardsSumsUpTheDeploysOfTheBoard(t *testing.T) {
+	t.Parallel()
+
+	b := localboard.Board{ID: localBoardID, Title: "Mine", RepositoryIDs: []string{"r-web"}}
+	configs := []deploys.BoardConfig{
+		{BoardID: "other", Enabled: true, Repositories: []deploys.RepositoryConfig{{RepositoryID: "r-1"}, {RepositoryID: "r-2"}}},
+		{BoardID: localBoardID, Enabled: true, Repositories: []deploys.RepositoryConfig{{RepositoryID: "r-web"}}},
+	}
+	convert := func(configs []deploys.BoardConfig) bindings.BoardDeploys {
+		return bindings.FromLocalBoards(
+			[]localboard.Board{b}, func(string) []localboard.Entry { return nil }, nil,
+			func(string) bool { return false }, nil, nil, nil,
+			func(string) map[int]discussion.CardUse { return nil }, configs,
+		)[0].Deploys
+	}
+
+	if got, want := convert(configs), (bindings.BoardDeploys{Configured: true, Enabled: true, Repositories: 1}); got != want {
+		t.Errorf("Deploys = %+v, want %+v", got, want)
+	}
+	if got := convert(nil); got != (bindings.BoardDeploys{}) {
+		t.Errorf("Deploys without a configuration = %+v, want the zero value", got)
 	}
 }
 
@@ -152,7 +178,7 @@ func TestFromLocalBoardsChoosesWhatStartTaskDoes(t *testing.T) {
 	board := localboard.Board{ID: localBoardID, Title: "Mine", RepositoryIDs: []string{"r-missing"}}
 	got := bindings.FromLocalBoards(
 		[]localboard.Board{board}, func(string) []localboard.Entry { return web }, missing,
-		func(id string) bool { return id == "r-missing" }, nil, nil, nil, func(string) map[int]discussion.CardUse { return nil },
+		func(id string) bool { return id == "r-missing" }, nil, nil, nil, func(string) map[int]discussion.CardUse { return nil }, nil,
 	)[0].Cards[0].Action
 	if got != "clone_missing" {
 		t.Errorf("action with the clone missing = %q, want clone_missing", got)
@@ -231,10 +257,14 @@ func TestFromRepositoriesCarriesTheLocalBoardsOfARepository(t *testing.T) {
 		func(string) (int, int) { return 0, 0 },
 		func(string) (bool, string) { return false, "" },
 		func(string) []string { return []string{"lb-1", "lb-2"} },
+		func(string) []string { return []string{"lb-2"} },
 	)
 
 	if diff := cmp.Diff([]string{"lb-1", "lb-2"}, got[0].LocalBoardIDs); diff != "" {
 		t.Errorf("LocalBoardIDs mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"lb-2"}, got[0].LocalDeployBoardIDs); diff != "" {
+		t.Errorf("LocalDeployBoardIDs mismatch (-want +got):\n%s", diff)
 	}
 }
 

@@ -21,6 +21,10 @@ export interface RepositoryState {
   repositoryId: string;
   fullName: string;
   managed: boolean;
+  /** githubBoard is the title of the GitHub board that owns the deploys of the repository, or "". */
+  githubBoard: string;
+  /** sharedWith are the titles of the other local boards that share its environments. */
+  sharedWith: string[];
   environments: DeployEnvironmentSettings[];
   options: OptionsState;
 }
@@ -42,7 +46,9 @@ export function initialState(settings: DeploySettings): DialogState {
       .map((repository) => ({
         repositoryId: repository.repositoryId,
         fullName: repository.fullName,
-        managed: repository.managed,
+        managed: repository.githubBoard === "" && repository.managed,
+        githubBoard: repository.githubBoard,
+        sharedWith: [...(repository.sharedWith ?? [])],
         environments: [...(repository.environments ?? [])],
         options: { status: "reading" as const },
       }))
@@ -63,16 +69,31 @@ function withRepository(
   };
 }
 
-/** withChecked makes a repository managed or not; its environments are kept for the dialog's life. */
+/** withChecked makes a repository managed or not, unless a GitHub board owns it; its environments are kept for the dialog's life. */
 export function withChecked(
   state: DialogState,
   repositoryId: string,
   checked: boolean,
 ): DialogState {
-  return withRepository(state, repositoryId, (repository) => ({
-    ...repository,
-    managed: checked,
-  }));
+  return withRepository(state, repositoryId, (repository) =>
+    repository.githubBoard !== "" ? repository : { ...repository, managed: checked },
+  );
+}
+
+/** ownedElsewhere is why a repository cannot be set here, or "" when no GitHub board owns it. */
+export function ownedElsewhere(repository: RepositoryState): string {
+  return repository.githubBoard === ""
+    ? ""
+    : `Deploys of ${repository.fullName} are set in the board ${repository.githubBoard}.`;
+}
+
+/** sharedLine tells which other local boards share the environments of a repository, or "". */
+export function sharedLine(repository: RepositoryState): string {
+  const titles = repository.sharedWith;
+  if (titles.length === 0) {
+    return "";
+  }
+  return `Its environments are shared with the ${titles.length === 1 ? "board" : "boards"} ${titles.join(", ")}.`;
 }
 
 /** withEnvironment changes the fields of one environment. */

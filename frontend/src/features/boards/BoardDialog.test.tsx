@@ -173,6 +173,33 @@ describe("BoardDialog, adding", () => {
     expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
   });
 
+  it("says a checked repository with local deploys loses them, beside it and in the footer", async () => {
+    vi.mocked(api.previewBoard).mockResolvedValue(
+      makeBoardPreview({
+        hasStatus: false,
+        statuses: [],
+        repositories: [
+          makeBoardRepositoryOption({ checked: true, localDeploys: true }),
+          makeBoardRepositoryOption({
+            name: "docs",
+            fullName: "dev/docs",
+            repositoryId: "repo-2",
+            checked: true,
+          }),
+        ],
+      }),
+    );
+    const { user } = dialog();
+
+    await readBoard(user);
+
+    expect(await screen.findByText("→ Its deploy configuration is removed.")).toBeInTheDocument();
+    expect(screen.getByText("Its deploy configuration is removed.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("checkbox", { name: /dev\/web/ }));
+    expect(screen.queryByText(/deploy configuration/)).not.toBeInTheDocument();
+  });
+
   it("shows how each repository ties, and takes the clone the user picks", async () => {
     vi.mocked(api.previewBoard).mockResolvedValue(
       makeBoardPreview({

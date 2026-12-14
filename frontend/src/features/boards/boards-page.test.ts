@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   boardRowName,
   deploysLine,
+  deploysRemovedLine,
   finalsLine,
+  localBoardRowName,
   localCountsLine,
   localRemovalSentence,
   localRepositoriesLine,
@@ -260,6 +262,13 @@ describe("localCountsLine", () => {
   });
 });
 
+describe("deploysRemovedLine", () => {
+  it("counts the repositories whose deploy configuration goes", () => {
+    expect(deploysRemovedLine(1)).toBe("The deploy configuration of 1 repository is removed.");
+    expect(deploysRemovedLine(3)).toBe("The deploy configuration of 3 repositories is removed.");
+  });
+});
+
 describe("localRemovalSentence", () => {
   const TAIL = "Nothing changes on GitHub or on disk.";
 
@@ -301,5 +310,21 @@ describe("removalLines with local boards", () => {
     expect(removalLines(makeBoard(), removal, repositories)).toEqual([
       { label: "To No board:", names: "api (2 local boards), docs, web (1 local board)" },
     ]);
+  });
+});
+
+describe("localBoardRowName", () => {
+  it("ends with the deploys of the board", () => {
+    const board = makeLocalBoard({ title: "Notes", cards: [makeBoardCard()] });
+
+    expect(localBoardRowName(board, 2)).toBe(
+      "Notes, local board, 2 repositories, 1 card, Deploys not set up",
+    );
+    expect(
+      localBoardRowName(
+        makeLocalBoard({ deploys: { configured: true, enabled: true, repositories: 4 } }),
+        1,
+      ),
+    ).toBe("Notes, local board, 1 repository, 0 cards, Deploys · 4 repositories");
   });
 });

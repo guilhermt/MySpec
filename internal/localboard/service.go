@@ -36,9 +36,13 @@ type Store interface {
 	ListLocalCards(ctx context.Context) ([]Card, error)
 	// InsertLocalBoard stores a board with its repositories.
 	InsertLocalBoard(ctx context.Context, b Board) error
-	// UpdateLocalBoard stores the title and replaces the repositories.
+	// UpdateLocalBoard stores the title and replaces the repositories. The
+	// deploy marks of the repositories that leave the board go with them
+	// (pruneLocalDeploys).
 	UpdateLocalBoard(ctx context.Context, b Board) error
-	// DeleteLocalBoard removes the board, its cards and its New discussion drafts.
+	// DeleteLocalBoard removes the board, its cards, its New discussion drafts
+	// and its deploy marks, and the environments no other board marks
+	// (pruneLocalDeploys).
 	DeleteLocalBoard(ctx context.Context, id string) error
 	// AddLocalBoardRepository registers the repository of link when it has no
 	// id, then adds it to the board. It returns the id of the repository.
@@ -72,6 +76,9 @@ type Deps struct {
 	// any change to them: a recording, a reconciliation, a deletion; may be nil.
 	OnCards  func(boardID string, entries []Entry)
 	OnRemove func(boardID string) // after a board is removed; may be nil
+	// OnLinks runs after a write that changes the repositories of a board, for
+	// the deploys to follow; may be nil.
+	OnLinks func(ctx context.Context) error
 }
 
 // SaveParams is what the user chose for a local board.
@@ -127,6 +134,7 @@ type Service struct {
 	onChange     func()
 	onCards      func(boardID string, entries []Entry)
 	onRemove     func(boardID string)
+	onLinks      func(ctx context.Context) error
 
 	// writeMu serialises every write, so a reload never replaces the cache
 	// with a reading that predates a change another write made. It is taken
@@ -163,6 +171,7 @@ func New(deps Deps) *Service {
 		onChange:     deps.OnChange,
 		onCards:      deps.OnCards,
 		onRemove:     deps.OnRemove,
+		onLinks:      deps.OnLinks,
 		cards:        map[string][]Card{},
 	}
 }
@@ -330,7 +339,21 @@ func (s *Service) Update(ctx context.Context, id string, p SaveParams) error {
 	}
 	s.mu.Unlock()
 
+	if err := s.syncDeploys(ctx); err != nil {
+		return err
+	}
 	s.changed()
+	return nil
+}
+
+// syncDeploys tells whoever keeps data per repository that the links changed.
+func (s *Service) syncDeploys(ctx context.Context) error {
+	if s.onLinks == nil {
+		return nil
+	}
+	if err := s.onLinks(ctx); err != nil {
+		return fmt.Errorf("sync deploys: %w", err)
+	}
 	return nil
 }
 
@@ -419,6 +442,9 @@ func (s *Service) Remove(ctx context.Context, id string) error {
 	delete(s.cards, id)
 	s.mu.Unlock()
 
+	if err := s.syncDeploys(ctx); err != nil {
+		return err
+	}
 	s.log.Info("local board removed", "board", id, "title", b.Title)
 	if s.onRemove != nil {
 		s.onRemove(id)

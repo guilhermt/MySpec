@@ -43,8 +43,22 @@ function settings(managed: boolean) {
     configured: managed,
     enabled: managed,
     repositories: [
-      { repositoryId: "r-web", fullName: "dev/web", managed: false, environments: DEFAULTS },
-      { repositoryId: "r-api", fullName: "dev/api", managed, environments: DEFAULTS },
+      {
+        repositoryId: "r-web",
+        fullName: "dev/web",
+        managed: false,
+        environments: DEFAULTS,
+        githubBoard: "",
+        sharedWith: [],
+      },
+      {
+        repositoryId: "r-api",
+        fullName: "dev/api",
+        managed,
+        environments: DEFAULTS,
+        githubBoard: "",
+        sharedWith: [],
+      },
     ],
   });
 }
@@ -275,8 +289,17 @@ describe("DeploysDialog", () => {
             fullName: "dev/api",
             managed: true,
             environments: [environment("Dev", "dev", 7), environment("Prod", "main", 9)],
+            githubBoard: "",
+            sharedWith: [],
           },
-          { repositoryId: "r-web", fullName: "dev/web", managed: false, environments: DEFAULTS },
+          {
+            repositoryId: "r-web",
+            fullName: "dev/web",
+            managed: false,
+            environments: DEFAULTS,
+            githubBoard: "",
+            sharedWith: [],
+          },
         ],
       }),
     );
@@ -307,6 +330,8 @@ describe("DeploysDialog", () => {
             fullName: "dev/api",
             managed: true,
             environments: [environment("Dev", "dev", 7), environment("Prod", "main", 9)],
+            githubBoard: "",
+            sharedWith: [],
           },
         ],
       }),
@@ -331,6 +356,8 @@ describe("DeploysDialog", () => {
             fullName: "dev/api",
             managed: false,
             environments: DEFAULTS,
+            githubBoard: "",
+            sharedWith: [],
           },
         ],
       }),
@@ -343,5 +370,58 @@ describe("DeploysDialog", () => {
     await user.keyboard("{Control>}{Enter}{/Control}");
 
     await waitFor(() => expect(api.saveDeploySettings).toHaveBeenCalled());
+  });
+
+  it("disables a repository owned by a GitHub board, with the reason", async () => {
+    vi.mocked(api.deploySettings).mockResolvedValue(
+      makeDeploySettings({
+        enabled: true,
+        repositories: [
+          {
+            repositoryId: "r-api",
+            fullName: "dev/api",
+            managed: true,
+            environments: DEFAULTS,
+            githubBoard: "Platform Roadmap",
+            sharedWith: [],
+          },
+        ],
+      }),
+    );
+    const { user } = dialog();
+
+    const box = await screen.findByRole("checkbox", { name: /^dev\/api/ });
+    await user.click(box);
+
+    expect(box).toHaveAttribute("aria-disabled", "true");
+    expect(box).not.toBeChecked();
+    expect(
+      screen.getByText("Deploys of dev/api are set in the board Platform Roadmap."),
+    ).toBeInTheDocument();
+    expect(api.readDeployRepository).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: NAME(1) })).toBeNull();
+  });
+
+  it("describes a repository by the boards it shares its environments with", async () => {
+    vi.mocked(api.deploySettings).mockResolvedValue(
+      makeDeploySettings({
+        enabled: true,
+        repositories: [
+          {
+            repositoryId: "r-api",
+            fullName: "dev/api",
+            managed: false,
+            environments: DEFAULTS,
+            githubBoard: "",
+            sharedWith: ["Infra"],
+          },
+        ],
+      }),
+    );
+    dialog();
+
+    const box = await screen.findByRole("checkbox", { name: /^dev\/api/ });
+
+    expect(box).toHaveAccessibleDescription("Its environments are shared with the board Infra.");
   });
 });

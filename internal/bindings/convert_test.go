@@ -2605,16 +2605,17 @@ func TestFromRepositoriesCarriesTheBoardAndTheCloneOfARepositoryWithoutOne(t *te
 		func(string) (int, int) { return 0, 0 },
 		func(id string) (bool, string) { return id == "r-1", map[string]string{"r-1": "exit status 1"}[id] },
 		nil,
+		nil,
 	)
 
 	want := []bindings.Repository{
 		{
 			ID: "r-1", Owner: "acme", Name: "web", FullName: "acme/web",
-			BoardID: "board-1", Cloning: true, CloneError: "exit status 1", LocalBoardIDs: []string{},
+			BoardID: "board-1", Cloning: true, CloneError: "exit status 1", LocalBoardIDs: []string{}, LocalDeployBoardIDs: []string{},
 		},
 		{
 			ID: "r-2", Owner: "acme", Name: "api", FullName: "acme/api", Path: "/src/api",
-			Missing: true, Cloned: true, LocalBoardIDs: []string{},
+			Missing: true, Cloned: true, LocalBoardIDs: []string{}, LocalDeployBoardIDs: []string{},
 		},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {

@@ -76,6 +76,8 @@ Um board local vive só no banco e na pasta `local-boards/`, e nada dele vai ao 
 - `local_cards` guarda um card por linha, com a chave `(board_id, número)`: o repositório como `owner` e `name`, sem chave estrangeira, para o card continuar no board quando o repositório sai dele, o título, o corpo, o status guardado (`todo`, `in_progress` ou `done`), o épico, que é o número de outro card do mesmo board, e `epic_draft`, que marca o card gravado de um rascunho de épico, um épico mesmo sem filhos. O status guardado de um épico nunca é lido: o do épico é derivado dos filhos;
 - `local_card_dependencies` guarda de que cards um card depende, na ordem em que as discussões as acrescentaram. As duas pontas apontam para `local_cards` com `ON DELETE CASCADE`, então apagar um card retira as dependências que apontam para ele.
 
+Os deploys do board local ficam na seção Deploys.
+
 `task_cards.local` diz que o card de uma task é de um board local: o `board_id` é o id do board local, o número é o do card no board e o endereço é vazio. O card fica na task como estava quando o card ou o board somem. A chave de um card local é `<id do board>#<número>`, que nunca colide com `dono/nome#N`.
 
 As imagens do corpo de um card local ficam em `local-boards/<board>/images/<uuid>.<ext>`, e o corpo as referencia como `images/<uuid>.<ext>`, a forma de uma imagem de rascunho. A gravação de uma discussão copia o arquivo da pasta da discussão para a pasta do board, e criar uma task ou uma discussão de um card copia a imagem para a pasta do item com o mesmo nome, então o corpo do card continua válido lá. As imagens de um card apagado ficam na pasta do board até a remoção do board, que apaga a pasta.
@@ -87,6 +89,10 @@ As imagens do corpo de um card local ficam em `local-boards/<board>/images/<uuid
 ### Deploys
 
 `board_deploys` guarda, por board, se os deploys estão ligados (`enabled`), com `board_id` como chave e `ON DELETE CASCADE`. `deploy_repositories` guarda, por repositório gerenciado, o `board_id` a que a configuração pertence e os ambientes em JSON (`environments`: nome, branch e workflow de cada um, em ordem, dois no mínimo). Os ambientes só existem na ordem da lista, que define as promoções, então ficam numa linha só e nunca são consultados um a um. Um repositório que sai do board ou do app perde a linha (`applyReleases` e `applyLinks` a apagam), um que troca de board perde a configuração do antigo, e um board removido leva as duas tabelas pela chave estrangeira. A leitura dos deploys no GitHub não é guardada: vive em memória.
+
+O board local tem três tabelas próprias. `local_board_deploys` guarda, por board local, se os deploys estão ligados, com `ON DELETE CASCADE`. `local_deploy_repositories` guarda os repositórios que cada board local marca, com a chave `(board_id, repository_id)` e `ON DELETE CASCADE` nos dois lados. `local_deploy_environments` guarda os ambientes em JSON de cada repositório, com `repository_id` como chave: os ambientes são compartilhados por todos os boards locais que marcam o repositório, e um repositório só em boards locais tem uma configuração só. Ela existe enquanto algum board local marca o repositório.
+
+`local_deploy_repositories` não tem chave estrangeira para `local_board_repositories`, porque `UpdateLocalBoard` apaga e reinsere as linhas dessa tabela a cada edição e uma cascata ali apagaria todas as marcações. Quem mantém a regra "a marcação só existe num repositório que continua no board local e que não está em nenhum board do GitHub, e os ambientes só existem enquanto uma marcação os guarda" é `pruneLocalDeploys`, que roda no fim da transação de `SaveLocalDeployConfig`, de `UpdateLocalBoard`, de `DeleteLocalBoard` e de `applyLinks`. Por isso um repositório que entra num board do GitHub, no cadastro ou na edição, perde as marcações e os ambientes locais na mesma transação. A saída do repositório do app é coberta pelas chaves estrangeiras.
 
 ### Prompts
 

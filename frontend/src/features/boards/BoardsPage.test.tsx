@@ -80,11 +80,12 @@ describe("BoardsPage", () => {
     const rows = within(screen.getByRole("list", { name: "Boards" })).getAllByRole("listitem");
     expect(rows.map((item) => item.getAttribute("aria-label"))).toEqual([
       expect.stringMatching(/^Alpha, dev, 1 repository/),
-      "Notes, local board, 1 repository, 1 card",
+      "Notes, local board, 1 repository, 1 card, Deploys not set up",
     ]);
     expect(within(rows[1] as HTMLElement).getByText("Local board")).toBeInTheDocument();
     expect(within(rows[1] as HTMLElement).getByText("1 repository: web")).toBeInTheDocument();
     expect(within(rows[1] as HTMLElement).getByText("1 Todo")).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText("Deploys not set up")).toBeInTheDocument();
   });
 
   it("opens the dialog that adds a local board", async () => {
@@ -104,6 +105,14 @@ describe("BoardsPage", () => {
     await user.click(screen.getByRole("button", { name: "Remove Notes" }));
 
     expect(await screen.findByRole("alertdialog", { name: "Remove Notes?" })).toBeInTheDocument();
+  });
+
+  it("opens the deploys of a local board", async () => {
+    const { user } = page(makeState({ boards: [makeLocalBoard()], repositories: [] }));
+
+    await user.click(screen.getByRole("button", { name: "Deploys of Notes" }));
+
+    expect(await screen.findByRole("dialog", { name: "Deploys of Notes" })).toBeInTheDocument();
   });
 
   it("opens the dialog that edits a board", async () => {

@@ -15,6 +15,7 @@ import (
 	"github.com/guilhermt/myspec/internal/board"
 	"github.com/guilhermt/myspec/internal/deploys"
 	"github.com/guilhermt/myspec/internal/gh"
+	"github.com/guilhermt/myspec/internal/localboard"
 	"github.com/guilhermt/myspec/internal/repository"
 )
 
@@ -191,6 +192,9 @@ const (
 	webID      = "repo-2" // acme/web, on the Mobile board
 	platformID = "board-1"
 	mobileID   = "board-2"
+	libID      = "repo-3"  // acme/lib, on no board of GitHub
+	infraID    = "local-1" // the local board Infra
+	opsID      = "local-2" // the local board Ops
 )
 
 // pollTimeout and pollStep bound how long a test waits for what runs in the
@@ -248,6 +252,7 @@ type fixture struct {
 	clock  time.Time // what the service reads as now
 	repos  []repository.Repository
 	boards []board.Board
+	locals []localboard.Board
 }
 
 // fixtureOption changes the fixture before the service syncs.
@@ -255,6 +260,17 @@ type fixtureOption func(*fixture)
 
 // withoutConfig leaves both boards without deploys saved.
 func withoutConfig(f *fixture) { f.store.configs = map[string]deploys.BoardConfig{} }
+
+// withLocalBoards registers acme/lib, on no board of GitHub, and the local
+// boards Infra, with acme/lib and acme/web, and Ops, with acme/lib. Neither has
+// deploys saved.
+func withLocalBoards(f *fixture) {
+	f.repos = append(f.repos, repository.Repository{ID: libID, Owner: "acme", Name: "lib", CreatedAt: base})
+	f.locals = []localboard.Board{
+		{ID: infraID, Title: "Infra", RepositoryIDs: []string{libID, webID}},
+		{ID: opsID, Title: "Ops", RepositoryIDs: []string{libID}},
+	}
+}
 
 // newFixture registers the repositories and the boards, saves their deploys,
 // has the fake answer quiet repositories with one succeeded run per workflow,
@@ -297,6 +313,7 @@ func newFixture(t *testing.T, opts ...fixtureOption) *fixture {
 		Settings:     f.settings,
 		Repositories: f.repositories,
 		Boards:       f.boardList,
+		LocalBoards:  f.localBoardList,
 		Log:          slog.New(slog.NewTextHandler(f.logs, nil)),
 		Now:          f.now,
 		OnChange:     f.changes.inc,
@@ -339,6 +356,28 @@ func (f *fixture) boardList() []board.Board {
 	defer f.mu.Unlock()
 
 	return slices.Clone(f.boards)
+}
+
+// localBoardList is the local boards now.
+func (f *fixture) localBoardList() []localboard.Board {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.locals)
+}
+
+// saveLocal saves the deploys of a local board, on with two environments for
+// each repository.
+func (f *fixture) saveLocal(t *testing.T, boardID string, enabled bool, envs []deploys.Environment, repositoryIDs ...string) {
+	t.Helper()
+
+	c := deploys.BoardConfig{BoardID: boardID, Enabled: enabled, Repositories: []deploys.RepositoryConfig{}}
+	for _, id := range repositoryIDs {
+		c.Repositories = append(c.Repositories, deploys.RepositoryConfig{RepositoryID: id, Environments: envs})
+	}
+	if err := f.service.SaveConfig(t.Context(), c); err != nil {
+		t.Fatalf("SaveConfig(%s) = %v, want nil", boardID, err)
+	}
 }
 
 // refresh reads every managed repository and waits for the reading to end.
@@ -429,7 +468,52 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 type memStore struct {
 	mu      sync.Mutex
 	configs map[string]deploys.BoardConfig
-	err     error // what both methods fail with, when set
+	local   map[string]deploys.BoardConfig // the deploys of the local boards
+	err     error                          // what the methods fail with, when set
+}
+
+func (s *memStore) ListLocalDeployConfigs(context.Context) ([]deploys.BoardConfig, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.err != nil {
+		return nil, s.err
+	}
+	configs := make([]deploys.BoardConfig, 0, len(s.local))
+	for _, c := range s.local {
+		configs = append(configs, c)
+	}
+	return configs, nil
+}
+
+// SaveLocalDeployConfig stores c, and gives its environments to the other
+// local boards that mark the same repositories, as the real store shares them.
+func (s *memStore) SaveLocalDeployConfig(_ context.Context, c deploys.BoardConfig) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.err != nil {
+		return s.err
+	}
+	if s.local == nil {
+		s.local = map[string]deploys.BoardConfig{}
+	}
+	s.local[c.BoardID] = c
+	for id, other := range s.local {
+		if id == c.BoardID {
+			continue
+		}
+		other.Repositories = slices.Clone(other.Repositories)
+		for i, rc := range other.Repositories {
+			for _, saved := range c.Repositories {
+				if saved.RepositoryID == rc.RepositoryID {
+					other.Repositories[i].Environments = saved.Environments
+				}
+			}
+		}
+		s.local[id] = other
+	}
+	return nil
 }
 
 func (s *memStore) ListDeployConfigs(context.Context) ([]deploys.BoardConfig, error) {

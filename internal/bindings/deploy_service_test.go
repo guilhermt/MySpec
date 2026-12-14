@@ -134,6 +134,7 @@ func TestDeploySettingsOffersTheDefaultEnvironmentsToARepositoryNotYetManaged(t 
 		Repositories: []bindings.DeployRepositorySettings{{
 			RepositoryID: testRepoID,
 			FullName:     "dev/web",
+			SharedWith:   []string{},
 			Environments: []bindings.DeployEnvironmentSettings{
 				{Name: "Development", Branch: "dev"},
 				{Name: "Staging", Branch: "staging"},
@@ -167,7 +168,7 @@ func TestDeploySettingsReturnsWhatWasSaved(t *testing.T) {
 		BoardID: testBoardID, Configured: true, Enabled: true,
 		Repositories: []bindings.DeployRepositorySettings{{
 			RepositoryID: testRepoID, FullName: "dev/web", Managed: true,
-			Environments: req.Repositories[0].Environments,
+			Environments: req.Repositories[0].Environments, SharedWith: []string{},
 		}},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
@@ -216,5 +217,105 @@ func TestSetDeployFilterShowsInTheState(t *testing.T) {
 	want := bindings.DeployFilter{BoardID: testBoardID, Title: "Roadmap"}
 	if got := f.state.GetState().Deploys.Filter; got != want {
 		t.Errorf("Deploys.Filter = %+v, want %+v", got, want)
+	}
+}
+
+// localDeploysFixture registers dev/web on the board of GitHub Roadmap, dev/api
+// and dev/lib on no board, and the local board Mine with the three. It saves
+// the deploys of the local boards Zeta and alpha, which manage dev/api.
+func localDeploysFixture(t *testing.T) (f *fixture, mine string) {
+	t.Helper()
+
+	f = newFixture(t)
+	f.register(t, t.TempDir())
+	apiID := f.registerAs(t, t.TempDir(), "dev", "api")
+	libID := f.registerAs(t, t.TempDir(), "dev", "lib")
+	f.registerBoard(t, true)
+	f.deployGH.fail(gh.ErrNotAuthenticated)
+
+	mine = f.addLocalBoard(t, "Mine", testRepoID, apiID, libID)
+	for _, title := range []string{"Zeta", "alpha"} {
+		id := f.addLocalBoard(t, title, apiID)
+		err := f.deploySvc.SaveDeploySettings(bindings.SaveDeploySettingsRequest{
+			BoardID: id, Enabled: true,
+			Repositories: []bindings.DeployRepositoryChoice{{
+				RepositoryID: apiID,
+				Environments: []bindings.DeployEnvironmentSettings{
+					{Name: "QA", Branch: "qa", WorkflowID: 1, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml"},
+					{Name: "Live", Branch: "live", WorkflowID: 2, WorkflowName: "Release", WorkflowPath: ".github/workflows/release.yml"},
+				},
+			}},
+		})
+		if err != nil {
+			t.Fatalf("SaveDeploySettings(%s) = %v, want nil", title, err)
+		}
+	}
+	return f, mine
+}
+
+func TestDeploySettingsOfALocalBoardTellsWhoElseManagesEachRepository(t *testing.T) {
+	t.Parallel()
+
+	f, mine := localDeploysFixture(t)
+
+	got, err := f.deploySvc.DeploySettings(mine)
+	if err != nil {
+		t.Fatalf("DeploySettings() = %v, want nil", err)
+	}
+
+	defaults := []bindings.DeployEnvironmentSettings{
+		{Name: "Development", Branch: "dev"},
+		{Name: "Staging", Branch: "staging"},
+		{Name: "Production", Branch: "main"},
+	}
+	want := bindings.DeploySettings{
+		BoardID: mine,
+		Repositories: []bindings.DeployRepositorySettings{
+			{
+				RepositoryID: "repo-2", FullName: "dev/api", SharedWith: []string{"alpha", "Zeta"},
+				Environments: []bindings.DeployEnvironmentSettings{
+					{Name: "QA", Branch: "qa", WorkflowID: 1, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml"},
+					{Name: "Live", Branch: "live", WorkflowID: 2, WorkflowName: "Release", WorkflowPath: ".github/workflows/release.yml"},
+				},
+			},
+			{RepositoryID: "repo-3", FullName: "dev/lib", SharedWith: []string{}, Environments: defaults},
+			{RepositoryID: testRepoID, FullName: "dev/web", GitHubBoard: "Roadmap", SharedWith: []string{}, Environments: defaults},
+		},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("DeploySettings() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestDeploySettingsOfALocalBoardKeepsWhatItSavedAndNamesTheOthers(t *testing.T) {
+	t.Parallel()
+
+	f, mine := localDeploysFixture(t)
+	saved := []bindings.DeployEnvironmentSettings{
+		{Name: "Dev", Branch: "dev", WorkflowID: 3, WorkflowName: "Mine", WorkflowPath: ".github/workflows/mine.yml"},
+		{Name: "Prod", Branch: "main", WorkflowID: 3, WorkflowName: "Mine", WorkflowPath: ".github/workflows/mine.yml"},
+	}
+	err := f.deploySvc.SaveDeploySettings(bindings.SaveDeploySettingsRequest{
+		BoardID: mine, Enabled: true,
+		Repositories: []bindings.DeployRepositoryChoice{{RepositoryID: "repo-2", Environments: saved}},
+	})
+	if err != nil {
+		t.Fatalf("SaveDeploySettings() = %v, want nil", err)
+	}
+
+	got, err := f.deploySvc.DeploySettings(mine)
+	if err != nil {
+		t.Fatalf("DeploySettings() = %v, want nil", err)
+	}
+
+	api := got.Repositories[0]
+	if !api.Managed || !got.Configured || !got.Enabled {
+		t.Errorf("settings = %+v, want dev/api managed on a configured board", got)
+	}
+	if diff := cmp.Diff(saved, api.Environments); diff != "" {
+		t.Errorf("environments mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"alpha", "Zeta"}, api.SharedWith); diff != "" {
+		t.Errorf("SharedWith mismatch (-want +got):\n%s", diff)
 	}
 }

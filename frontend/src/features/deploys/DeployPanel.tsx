@@ -11,13 +11,14 @@ import { PanelSection } from "@/components/system/PanelSection";
 import { StateGlyph } from "@/components/system/StateGlyph";
 import { SunkenLine } from "@/components/system/SunkenLine";
 import { useArrivedLater } from "@/components/system/useArrivedLater";
+import { DeploysDialog } from "@/features/boards/DeploysDialog";
 import { actionModel, type PanelRunLine, panelModel } from "@/features/deploys/deploy-panel";
 import { cn } from "@/lib/utils";
-import type { DeployEnvironment, DeployRepository } from "@/lib/wails";
+import type { DeployBoard, DeployEnvironment, DeployRepository } from "@/lib/wails";
 import { deployInPlace, mergeInPlace, openExternal } from "@/store/actions";
-import { useAppStore } from "@/store/app-store";
 
 export interface DeployPanelProps {
+  board: DeployBoard;
   repo: DeployRepository;
   env: DeployEnvironment;
   now: number;
@@ -49,8 +50,8 @@ function RunLine({ line }: { line: PanelRunLine }) {
  * DeployPanel is the environment open in the matrix: what waits to be promoted and the pull requests
  * in it, the deploy pull request, the run, and the action that moves the code on. Never the commits.
  */
-export function DeployPanel({ repo, env, now, onClose }: DeployPanelProps) {
-  const go = useAppStore((state) => state.go);
+export function DeployPanel({ board, repo, env, now, onClose }: DeployPanelProps) {
+  const [editing, setEditing] = useState(false);
   const model = panelModel(repo, env, now);
   const action = actionModel(env);
   // The refusal of a call that Go answers at once, kept for the environment as it was when refused:
@@ -90,7 +91,7 @@ export function DeployPanel({ repo, env, now, onClose }: DeployPanelProps) {
         }
       }}
       onClose={onClose}
-      scrollKey={`${repo.id}:${env.position}`}
+      scrollKey={`${board.id}:${repo.id}:${env.position}`}
       openShortcut="O"
     >
       <div className="flex flex-col gap-(--space-4) px-(--space-4) pt-(--space-3) pb-(--space-6)">
@@ -99,12 +100,8 @@ export function DeployPanel({ repo, env, now, onClose }: DeployPanelProps) {
             title={model.problem.text}
             role={problemArrived ? "alert" : undefined}
             action={
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => go({ kind: "settings", section: "boards" })}
-              >
-                Edit the deploys in Settings…
+              <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
+                Edit the deploys…
               </Button>
             }
           />
@@ -245,6 +242,7 @@ export function DeployPanel({ repo, env, now, onClose }: DeployPanelProps) {
           </PanelSection>
         )}
       </div>
+      <DeploysDialog board={board} open={editing} onOpenChange={setEditing} />
     </ListPanel>
   );
 }

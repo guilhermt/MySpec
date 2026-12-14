@@ -66,7 +66,9 @@ func (s *BoardService) PreviewBoard(url string) (BoardPreview, error) {
 	if err != nil {
 		return BoardPreview{}, s.fail("PreviewBoard", err)
 	}
-	return FromBoardPreview(preview), nil
+	converted := FromBoardPreview(preview)
+	s.markLocalDeploys(converted.Repositories)
+	return converted, nil
 }
 
 // PreviewEditBoard reads a registered board again for editing it.
@@ -83,6 +85,7 @@ func (s *BoardService) PreviewEditBoard(id string) (BoardPreview, error) {
 		return BoardPreview{}, s.fail("PreviewEditBoard", err)
 	}
 	converted := FromBoardPreview(preview)
+	s.markLocalDeploys(converted.Repositories)
 	if config, ok := s.deploys.Config(id); ok {
 		for i, option := range converted.Repositories {
 			converted.Repositories[i].Deploys = slices.ContainsFunc(config.Repositories, func(rc deploys.RepositoryConfig) bool {
@@ -114,7 +117,21 @@ func (s *BoardService) CheckBoardRepository(boardID, fullName string) (BoardRepo
 	if err != nil {
 		return BoardRepositoryOption{}, s.fail("CheckBoardRepository", err)
 	}
-	return FromBoardRepositoryOption(option), nil
+	converted := []BoardRepositoryOption{FromBoardRepositoryOption(option)}
+	s.markLocalDeploys(converted)
+	return converted[0], nil
+}
+
+// markLocalDeploys sets LocalDeploys on the options whose repository has a
+// deploy configuration of local boards, which checking it on a board of GitHub
+// removes. A repository on another board of GitHub is not taken by this one.
+func (s *BoardService) markLocalDeploys(options []BoardRepositoryOption) {
+	for i, option := range options {
+		if option.RepositoryID == "" || option.Link == string(board.LinkOtherBoard) {
+			continue
+		}
+		options[i].LocalDeploys = len(s.deploys.LocalMarks(option.RepositoryID)) > 0
+	}
 }
 
 // AddBoard registers the board at url with what the user chose, then reads it.
@@ -374,7 +391,9 @@ func (s *BoardService) PreviewRemoveLocalBoard(id string) (LocalBoardRemoval, er
 			discussions++
 		}
 	}
-	return LocalBoardRemoval{Cards: removal.Cards, Discussions: discussions}, nil
+	return LocalBoardRemoval{
+		Cards: removal.Cards, Discussions: discussions, Deploys: len(s.deploys.SoleMarks(id)),
+	}, nil
 }
 
 // RemoveLocalBoard removes a local board with its cards.

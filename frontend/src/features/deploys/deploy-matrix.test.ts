@@ -8,6 +8,7 @@ import {
   moveFocus,
   openUrl,
   passageModel,
+  sectionOf,
 } from "@/features/deploys/deploy-matrix";
 import type { DeployEnvironment, DeployRepository, DeployRun } from "@/lib/wails";
 import {
@@ -69,11 +70,11 @@ const deployPr = (overrides = {}) => ({
 });
 
 describe("cellModel", () => {
-  const cell = (env: DeployEnvironment, r = repo()) => cellModel(r, env, NOW);
+  const cell = (env: DeployEnvironment, r = repo()) => cellModel("b1", r, env, NOW);
 
   it("is Deployed, quiet, with the age of the last run", () => {
     expect(cell(staging({ state: "up_to_date", lastRun: run() }))).toMatchObject({
-      key: "api:1:cell",
+      key: "b1:api:1:cell",
       glyph: "done",
       word: "Deployed",
       meta: "2h ago",
@@ -305,7 +306,7 @@ describe("cellModel", () => {
 });
 
 describe("passageModel", () => {
-  const passage = (env: DeployEnvironment) => passageModel(repo(), env);
+  const passage = (env: DeployEnvironment) => passageModel("b1", repo(), env);
 
   it("is null for the first environment", () => {
     expect(passage(makeDeployEnvironment())).toBeNull();
@@ -313,7 +314,7 @@ describe("passageModel", () => {
 
   it("is quiet with nothing to deploy", () => {
     expect(passage(staging())).toEqual({
-      key: "api:1:passage",
+      key: "b1:api:1:passage",
       lit: false,
       dashed: false,
       busy: false,
@@ -432,40 +433,69 @@ describe("gridSlots and moveFocus", () => {
 
   it("lists the cells and the passages of the shown boards, and no row that failed with nothing read", () => {
     expect(rows.map((row) => row.map((slot) => slot.key))).toEqual([
-      ["r1:0:cell", "r1:1:passage", "r1:1:cell", "r1:2:passage", "r1:2:cell"],
-      ["r2:0:cell", "r2:1:passage", "r2:1:cell"],
-      ["r3:0:cell", "r3:1:passage", "r3:1:cell", "r3:2:passage", "r3:2:cell"],
+      ["a:r1:0:cell", "a:r1:1:passage", "a:r1:1:cell", "a:r1:2:passage", "a:r1:2:cell"],
+      ["a:r2:0:cell", "a:r2:1:passage", "a:r2:1:cell"],
+      ["b:r3:0:cell", "b:r3:1:passage", "b:r3:1:cell", "b:r3:2:passage", "b:r3:2:cell"],
     ]);
     expect(rows[0]?.map((slot) => slot.column)).toEqual([0, 1, 2, 3, 4]);
   });
 
+  it("gives a repository in two sections a slot in each", () => {
+    const twice = gridSlots([
+      makeDeployBoard({ id: "x", repositories: [repo({ id: "r", environments: envs(1) })] }),
+      makeDeployBoard({ id: "y", repositories: [repo({ id: "r", environments: envs(1) })] }),
+    ]);
+
+    expect(twice.map((row) => row.map((slot) => [slot.key, slot.boardId]))).toEqual([
+      [["x:r:0:cell", "x"]],
+      [["y:r:0:cell", "y"]],
+    ]);
+  });
+
   it("moves along the row with the left and right arrows, and stops at the ends", () => {
-    expect(moveFocus(rows, "r1:0:cell", "ArrowRight")).toBe("r1:1:passage");
-    expect(moveFocus(rows, "r1:1:passage", "ArrowRight")).toBe("r1:1:cell");
-    expect(moveFocus(rows, "r1:1:cell", "ArrowLeft")).toBe("r1:1:passage");
-    expect(moveFocus(rows, "r1:0:cell", "ArrowLeft")).toBeNull();
-    expect(moveFocus(rows, "r1:2:cell", "ArrowRight")).toBeNull();
+    expect(moveFocus(rows, "a:r1:0:cell", "ArrowRight")).toBe("a:r1:1:passage");
+    expect(moveFocus(rows, "a:r1:1:passage", "ArrowRight")).toBe("a:r1:1:cell");
+    expect(moveFocus(rows, "a:r1:1:cell", "ArrowLeft")).toBe("a:r1:1:passage");
+    expect(moveFocus(rows, "a:r1:0:cell", "ArrowLeft")).toBeNull();
+    expect(moveFocus(rows, "a:r1:2:cell", "ArrowRight")).toBeNull();
   });
 
   it("moves between rows on the same column, or the greatest column below it", () => {
-    expect(moveFocus(rows, "r1:1:cell", "ArrowDown")).toBe("r2:1:cell");
-    expect(moveFocus(rows, "r1:2:cell", "ArrowDown")).toBe("r2:1:cell");
-    expect(moveFocus(rows, "r2:1:passage", "ArrowDown")).toBe("r3:1:passage");
-    expect(moveFocus(rows, "r3:1:cell", "ArrowUp")).toBe("r2:1:cell");
-    expect(moveFocus(rows, "r1:0:cell", "ArrowUp")).toBeNull();
-    expect(moveFocus(rows, "r3:2:cell", "ArrowDown")).toBeNull();
+    expect(moveFocus(rows, "a:r1:1:cell", "ArrowDown")).toBe("a:r2:1:cell");
+    expect(moveFocus(rows, "a:r1:2:cell", "ArrowDown")).toBe("a:r2:1:cell");
+    expect(moveFocus(rows, "a:r2:1:passage", "ArrowDown")).toBe("b:r3:1:passage");
+    expect(moveFocus(rows, "b:r3:1:cell", "ArrowUp")).toBe("a:r2:1:cell");
+    expect(moveFocus(rows, "a:r1:0:cell", "ArrowUp")).toBeNull();
+    expect(moveFocus(rows, "b:r3:2:cell", "ArrowDown")).toBeNull();
   });
 
   it("goes to the ends of the row with Home and End, and of the grid with Ctrl", () => {
-    expect(moveFocus(rows, "r1:1:cell", "Home")).toBe("r1:0:cell");
-    expect(moveFocus(rows, "r1:1:cell", "End")).toBe("r1:2:cell");
-    expect(moveFocus(rows, "r2:1:passage", "Home", true)).toBe("r1:0:cell");
-    expect(moveFocus(rows, "r1:0:cell", "End", true)).toBe("r3:2:cell");
+    expect(moveFocus(rows, "a:r1:1:cell", "Home")).toBe("a:r1:0:cell");
+    expect(moveFocus(rows, "a:r1:1:cell", "End")).toBe("a:r1:2:cell");
+    expect(moveFocus(rows, "a:r2:1:passage", "Home", true)).toBe("a:r1:0:cell");
+    expect(moveFocus(rows, "a:r1:0:cell", "End", true)).toBe("b:r3:2:cell");
   });
 
   it("does nothing for a key it does not own or a slot it does not know", () => {
-    expect(moveFocus(rows, "r1:0:cell", "x")).toBeNull();
+    expect(moveFocus(rows, "a:r1:0:cell", "x")).toBeNull();
     expect(moveFocus(rows, "nope", "ArrowRight")).toBeNull();
+  });
+});
+
+describe("sectionOf", () => {
+  const boards = [
+    makeDeployBoard({ id: "a", repositories: [repo({ id: "r1" })] }),
+    makeDeployBoard({ id: "b", repositories: [repo({ id: "r1" }), repo({ id: "r2" })] }),
+  ];
+
+  it("is the first section, in the order of the list, that has the repository", () => {
+    expect(sectionOf(boards, "r1")).toBe("a");
+    expect(sectionOf(boards, "r2")).toBe("b");
+  });
+
+  it("is null when no section has it", () => {
+    expect(sectionOf(boards, "nope")).toBeNull();
+    expect(sectionOf([], "r1")).toBeNull();
   });
 });
 

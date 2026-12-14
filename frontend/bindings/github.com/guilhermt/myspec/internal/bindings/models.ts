@@ -735,6 +735,12 @@ export interface BoardRepositoryOption {
      * LocalBoards is how many local boards the repository is on.
      */
     "localBoards": number;
+
+    /**
+     * LocalDeploys is set when the repository has a deploy configuration of
+     * local boards, which checking it on this board of GitHub removes.
+     */
+    "localDeploys": boolean;
 }
 
 /**
@@ -1409,6 +1415,18 @@ export interface DeployRepositorySettings {
      * the saved ones, or DefaultEnvironments; never nil
      */
     "environments": DeployEnvironmentSettings[] | null;
+
+    /**
+     * GitHubBoard is, in the dialog of a local board, the title of the board of
+     * GitHub the repository is on: it can't be checked. "" otherwise.
+     */
+    "githubBoard": string;
+
+    /**
+     * SharedWith are the titles of the other local boards that manage its
+     * deploys, by title ignoring case; never nil.
+     */
+    "sharedWith": string[] | null;
 }
 
 /**
@@ -2284,6 +2302,12 @@ export interface LocalBoardRemoval {
      * the active ones, which move to No board
      */
     "discussions": number;
+
+    /**
+     * Deploys is how many repositories have a deploy configuration that goes
+     * with the board.
+     */
+    "deploys": number;
 }
 
 /**
@@ -3442,6 +3466,12 @@ export interface Repository {
      * nil.
      */
     "localBoardIds": string[] | null;
+
+    /**
+     * LocalDeployBoardIDs are the local boards that manage the deploys of the
+     * repository, by id; never nil.
+     */
+    "localDeployBoardIds": string[] | null;
 }
 
 /**

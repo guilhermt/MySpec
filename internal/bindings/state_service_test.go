@@ -25,7 +25,7 @@ func TestGetStateHandsTheFrontendTheSnapshot(t *testing.T) {
 		Path:     dir,
 		Cloned:   true,
 
-		LocalBoardIDs: []string{},
+		LocalBoardIDs: []string{}, LocalDeployBoardIDs: []string{},
 	}}
 	if diff := cmp.Diff(want, got.Repositories); diff != "" {
 		t.Errorf("repositories mismatch (-want +got):\n%s", diff)

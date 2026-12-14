@@ -171,13 +171,17 @@ const ITS_DEPLOYS = "Its deploy configuration is removed.";
 const THEIR_DEPLOYS = "Their deploy configurations are removed.";
 
 /**
- * consequence is "Moves to No board: it has a clone and 3 archived tasks. Its tasks keep working."
- * or "Leaves MySpec: it has no clone, tasks or reviews.", each with " Its deploy configuration is
- * removed." when it has one; "" for a repository that stays or isn't the board's own.
+ * consequence is, for a checked repository that has the deploy configuration of local boards,
+ * "Its deploy configuration is removed."; for an unchecked one, "Moves to No board: it has a clone
+ * and 3 archived tasks. Its tasks keep working." or "Leaves MySpec: it has no clone, tasks or
+ * reviews.", each with " Its deploy configuration is removed." when it has one; "" otherwise.
  */
 export function consequence(option: BoardRepositoryOption, repository: Repository | null): string {
   const release = asReleaseKind(option.release);
-  if (option.checked || release === "") {
+  if (option.checked) {
+    return option.localDeploys && option.link !== "other_board" ? ITS_DEPLOYS : "";
+  }
+  if (release === "") {
     return "";
   }
   const deploys = option.deploys ? ` ${ITS_DEPLOYS}` : "";
@@ -224,7 +228,10 @@ function releaseConsequence(
   return `Moves to No board: it has ${listOf(has)}.${closing}`;
 }
 
-/** footerSum is "acme/docs moves to No board, and acme/billing leaves MySpec."; "" with nothing unchecked. */
+/**
+ * footerSum is "acme/docs moves to No board, and acme/billing leaves MySpec.", followed by the note
+ * of the deploy configurations that go; "" with nothing to say.
+ */
 export function footerSum(
   options: readonly BoardRepositoryOption[],
   initiallyChecked: ReadonlySet<string>,
@@ -246,12 +253,16 @@ export function footerSum(
       ? [`${listOf(leaving)} ${leaving.length === 1 ? "leaves" : "leave"} MySpec`]
       : []),
   ];
-  if (clauses.length === 0) {
-    return "";
-  }
-  const deploys = unchecked.some(
+  const releasing = unchecked.some(
     (option) => option.deploys && asReleaseKind(option.release) !== "",
   );
-  const note = moving.length + leaving.length > 1 ? THEIR_DEPLOYS : ITS_DEPLOYS;
-  return `${clauses.join(", and ")}.${deploys ? ` ${note}` : ""}`;
+  const entering = options.filter(
+    (option) => option.checked && option.localDeploys && option.link !== "other_board",
+  ).length;
+  const many = (releasing ? moving.length + leaving.length : 0) + entering;
+  const note = releasing || entering > 0 ? (many > 1 ? THEIR_DEPLOYS : ITS_DEPLOYS) : "";
+  if (clauses.length === 0) {
+    return note;
+  }
+  return `${clauses.join(", and ")}.${note === "" ? "" : ` ${note}`}`;
 }

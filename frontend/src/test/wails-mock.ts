@@ -667,6 +667,7 @@ export function makeRepository(overrides: Partial<Repository> = {}): Repository 
     archivedReviews: 0,
     archivedDiscussions: 0,
     localBoardIds: [],
+    localDeployBoardIds: [],
     ...overrides,
   };
 }
@@ -857,6 +858,7 @@ export function makeBoardRepositoryOption(
     release: "",
     deploys: false,
     localBoards: 0,
+    localDeploys: false,
     ...overrides,
   };
 }
@@ -875,7 +877,7 @@ export function makeBoardRemoval(overrides: Partial<BoardRemoval> = {}): BoardRe
 export function makeLocalBoardRemoval(
   overrides: Partial<LocalBoardRemoval> = {},
 ): LocalBoardRemoval {
-  return { cards: 0, discussions: 0, ...overrides };
+  return { cards: 0, discussions: 0, deploys: 0, ...overrides };
 }
 
 export function makeCardDeletion(overrides: Partial<CardDeletion> = {}): CardDeletion {

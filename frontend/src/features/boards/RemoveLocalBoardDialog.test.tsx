@@ -33,6 +33,25 @@ describe("RemoveLocalBoardDialog", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus());
   });
 
+  it("says the deploy configurations that go with the board", async () => {
+    vi.mocked(api.previewRemoveLocalBoard).mockResolvedValue(
+      makeLocalBoardRemoval({ cards: 1, deploys: 2 }),
+    );
+    dialog();
+
+    expect(
+      await screen.findByText("The deploy configuration of 2 repositories is removed."),
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing of deploys when the board has none", async () => {
+    vi.mocked(api.previewRemoveLocalBoard).mockResolvedValue(makeLocalBoardRemoval({ cards: 1 }));
+    dialog();
+
+    await screen.findByText(/1 card is deleted/);
+    expect(screen.queryByText(/deploy configuration/)).not.toBeInTheDocument();
+  });
+
   it("removes the board, says it was removed and closes", async () => {
     const { user, onOpenChange, onRemoved } = dialog();
 

@@ -184,7 +184,7 @@ func (r *LocalBoardsRepo) InsertLocalBoard(ctx context.Context, b localboard.Boa
 }
 
 // UpdateLocalBoard stores the title and replaces the repositories, in one
-// transaction.
+// transaction. The deploys of a repository that leaves the board go with it.
 func (r *LocalBoardsRepo) UpdateLocalBoard(ctx context.Context, b localboard.Board) error {
 	const stmt = `UPDATE local_boards SET title = ? WHERE id = ?`
 	const clearRepositories = `DELETE FROM local_board_repositories WHERE board_id = ?`
@@ -202,6 +202,9 @@ func (r *LocalBoardsRepo) UpdateLocalBoard(ctx context.Context, b localboard.Boa
 		return fmt.Errorf("clear repositories of local board %s: %w", b.ID, err)
 	}
 	if err = insertLocalBoardRepositories(ctx, tx, b); err != nil {
+		return err
+	}
+	if err = pruneLocalDeploys(ctx, tx); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {
@@ -222,7 +225,9 @@ func insertLocalBoardRepositories(ctx context.Context, tx *sql.Tx, b localboard.
 }
 
 // DeleteLocalBoard removes the board and its New discussion drafts, in one
-// transaction. The repositories, the cards and the dependencies go by cascade.
+// transaction. The repositories, the cards, the dependencies and the deploys
+// of the board go by cascade; the environments no other local board marks go
+// with them.
 func (r *LocalBoardsRepo) DeleteLocalBoard(ctx context.Context, id string) error {
 	const dropDrafts = `DELETE FROM new_discussion_drafts WHERE board_id = ?`
 	const stmt = `DELETE FROM local_boards WHERE id = ?`
@@ -238,6 +243,9 @@ func (r *LocalBoardsRepo) DeleteLocalBoard(ctx context.Context, id string) error
 	}
 	if _, err = tx.ExecContext(ctx, stmt, id); err != nil {
 		return fmt.Errorf("delete local board %s: %w", id, err)
+	}
+	if err = pruneLocalDeploys(ctx, tx); err != nil {
+		return err
 	}
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("commit delete local board %s: %w", id, err)

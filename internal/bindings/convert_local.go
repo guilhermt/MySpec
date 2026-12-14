@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/guilhermt/myspec/internal/board"
+	"github.com/guilhermt/myspec/internal/deploys"
 	"github.com/guilhermt/myspec/internal/discussion"
 	"github.com/guilhermt/myspec/internal/localboard"
 	"github.com/guilhermt/myspec/internal/repository"
@@ -59,7 +60,7 @@ func localStatuses() []BoardStatus {
 // FromLocalBoards converts the local boards with their cards, the repositories
 // each one manages and, for every card, the tasks created from it, the
 // discussion that wrote it, what Start task does for it and why it can't be
-// deleted. The slices are always allocated so the frontend never sees null.
+// deleted, and the deploys of the boards that have them. The slices are always allocated so the frontend never sees null.
 func FromLocalBoards(
 	boards []localboard.Board,
 	entries func(id string) []localboard.Entry,
@@ -69,7 +70,12 @@ func FromLocalBoards(
 	cardWork map[string]task.CardWork,
 	writers map[string]discussion.Writer,
 	uses func(boardID string) map[int]discussion.CardUse,
+	configs []deploys.BoardConfig,
 ) []Board {
+	configsByBoard := make(map[string]deploys.BoardConfig, len(configs))
+	for _, c := range configs {
+		configsByBoard[c.BoardID] = c
+	}
 	repositoriesByKey := make(map[string]repository.Repository, len(repositories))
 	for _, repo := range repositories {
 		repositoriesByKey[strings.ToLower(repo.FullName())] = repo
@@ -96,6 +102,9 @@ func FromLocalBoards(
 			RepositoryIDs: append([]string{}, b.RepositoryIDs...),
 			Cards:         cards,
 			NewCardStatus: string(localboard.StatusTodo),
+		}
+		if c, ok := configsByBoard[b.ID]; ok {
+			converted[i].Deploys = BoardDeploys{Configured: true, Enabled: c.Enabled, Repositories: len(c.Repositories)}
 		}
 	}
 	return converted

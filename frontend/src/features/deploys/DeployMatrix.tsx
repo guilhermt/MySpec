@@ -22,6 +22,7 @@ import { refreshDeployRepository } from "@/store/actions";
 
 /** OpenSlot is the environment whose panel is open, and the slot that opened it. */
 export interface OpenSlot {
+  boardId: string;
   repositoryId: string;
   position: number;
   from: "cell" | "passage";
@@ -51,6 +52,7 @@ function narrowColumns(count: number): string {
 }
 
 interface RowProps {
+  boardId: string;
   repo: DeployRepository;
   headers: readonly ColumnHeader[];
   names: readonly (string | null)[];
@@ -63,6 +65,7 @@ interface RowProps {
 }
 
 function RepositoryRow({
+  boardId,
   repo,
   headers,
   names,
@@ -101,10 +104,13 @@ function RepositoryRow({
               </Fragment>
             );
           }
-          const cell = cellModel(repo, env, now);
-          const passage = passageModel(repo, env);
-          const isOpen = open?.repositoryId === repo.id && open.position === position;
-          const slot = { repositoryId: repo.id, position };
+          const cell = cellModel(boardId, repo, env, now);
+          const passage = passageModel(boardId, repo, env);
+          const isOpen =
+            open?.boardId === boardId &&
+            open.repositoryId === repo.id &&
+            open.position === position;
+          const slot = { boardId, repositoryId: repo.id, position };
           return (
             <Fragment key={position}>
               {passage !== null && (
@@ -224,6 +230,7 @@ export function DeployMatrix({
               {repositories.map((repo) => (
                 <RepositoryRow
                   key={repo.id}
+                  boardId={board.id}
                   repo={repo}
                   headers={headers}
                   names={names}

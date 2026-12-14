@@ -2,9 +2,8 @@ import { act, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { DeployPanel } from "@/features/deploys/DeployPanel";
 import { api, type DeployEnvironment, type DeployRepository, type DeployRun } from "@/lib/wails";
-import { useAppStore } from "@/store/app-store";
 import { renderWithStore } from "@/test/render";
-import { makeDeployEnvironment, makeDeployRepository } from "@/test/wails-mock";
+import { makeDeployBoard, makeDeployEnvironment, makeDeployRepository } from "@/test/wails-mock";
 
 const NOW = Date.parse("2026-09-16T12:00:00Z");
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
@@ -64,6 +63,7 @@ function panel(env: DeployEnvironment, repo: Partial<DeployRepository> = {}) {
   const onClose = vi.fn();
   const result = renderWithStore(
     <DeployPanel
+      board={makeDeployBoard({ id: "board-1", title: "Roadmap" })}
       repo={makeDeployRepository({ id: "api", name: "api", fullName: "dev/api", ...repo })}
       env={env}
       now={NOW}
@@ -226,6 +226,7 @@ describe("DeployPanel", () => {
     act(() => {
       rerender(
         <DeployPanel
+          board={makeDeployBoard({ id: "board-1", title: "Roadmap" })}
           repo={makeDeployRepository({ id: "api", name: "api", fullName: "dev/api" })}
           env={staging({
             action: { kind: "merge", phase: "failed", failure: "Base branch was modified", pr: 88 },
@@ -245,15 +246,16 @@ describe("DeployPanel", () => {
     expect(screen.getByText("Development's last deploy failed")).toBeInTheDocument();
   });
 
-  it("shows the problem, with the way to the configuration", async () => {
+  it("shows the problem, with the way to edit the deploys of the board in place", async () => {
     const { user } = panel(
       staging({ state: "problem", problem: "branch_missing", available: "", promotion: null }),
     );
 
     expect(screen.getByText("Branch staging doesn't exist on GitHub.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Edit the deploys in Settings…" }));
+    await user.click(screen.getByRole("button", { name: "Edit the deploys…" }));
 
-    expect(useAppStore.getState().location).toEqual({ kind: "settings", section: "boards" });
+    expect(await screen.findByRole("dialog", { name: "Deploys of Roadmap" })).toBeInTheDocument();
+    expect(api.deploySettings).toHaveBeenCalledWith("board-1");
   });
 
   it("shows the failure of the reading of the repository", () => {

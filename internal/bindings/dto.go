@@ -66,6 +66,9 @@ type Repository struct {
 	// LocalBoardIDs are the local boards the repository is on, by title; never
 	// nil.
 	LocalBoardIDs []string `json:"localBoardIds"`
+	// LocalDeployBoardIDs are the local boards that manage the deploys of the
+	// repository, by id; never nil.
+	LocalDeployBoardIDs []string `json:"localDeployBoardIds"`
 }
 
 // RepositoryCandidate is a clone of a GitHub repository the scan found under
@@ -1612,6 +1615,9 @@ type BoardRepositoryOption struct {
 	Deploys bool `json:"deploys"`
 	// LocalBoards is how many local boards the repository is on.
 	LocalBoards int `json:"localBoards"`
+	// LocalDeploys is set when the repository has a deploy configuration of
+	// local boards, which checking it on this board of GitHub removes.
+	LocalDeploys bool `json:"localDeploys"`
 }
 
 // SaveLocalBoardRequest is what the dialog of a local board saves.
@@ -1630,6 +1636,9 @@ type SaveLocalBoardResult struct {
 type LocalBoardRemoval struct {
 	Cards       int `json:"cards"`
 	Discussions int `json:"discussions"` // the active ones, which move to No board
+	// Deploys is how many repositories have a deploy configuration that goes
+	// with the board.
+	Deploys int `json:"deploys"`
 }
 
 // CardDeletion is what deleting a card of a local board does.
@@ -2443,6 +2452,12 @@ type DeployRepositorySettings struct {
 	FullName     string                      `json:"fullName"`
 	Managed      bool                        `json:"managed"`
 	Environments []DeployEnvironmentSettings `json:"environments"` // the saved ones, or DefaultEnvironments; never nil
+	// GitHubBoard is, in the dialog of a local board, the title of the board of
+	// GitHub the repository is on: it can't be checked. "" otherwise.
+	GitHubBoard string `json:"githubBoard"`
+	// SharedWith are the titles of the other local boards that manage its
+	// deploys, by title ignoring case; never nil.
+	SharedWith []string `json:"sharedWith"`
 }
 
 // DeployEnvironmentSettings is one environment as the dialog edits it.

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/system/Button";
 import { Dialog, DialogBody, DialogCancel, DialogFooter } from "@/components/system/Dialog";
-import { localRemovalSentence } from "@/features/boards/boards-page";
+import { SunkenLine } from "@/components/system/SunkenLine";
+import { deploysRemovedLine, localRemovalSentence } from "@/features/boards/boards-page";
 import { messageOf } from "@/lib/errors";
 import type { Board, LocalBoardRemoval } from "@/lib/wails";
 import { previewRemoveLocalBoard, removeLocalBoard } from "@/store/actions";
@@ -91,6 +92,9 @@ export function RemoveLocalBoardDialog({
             ? localRemovalSentence(preview.removal)
             : "The board and its cards are deleted."}
         </p>
+        {preview.status === "ready" && preview.removal.deploys > 0 && (
+          <SunkenLine>{deploysRemovedLine(preview.removal.deploys)}</SunkenLine>
+        )}
         {preview.status === "failed" && (
           <p className="text-ink-3">
             {`Couldn't tell what happens to its cards: ${preview.message}`}
